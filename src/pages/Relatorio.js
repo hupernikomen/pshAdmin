@@ -1,4 +1,11 @@
-// src/screens/Relatorio.js
+/**
+ * RESPONSABILIDADE DESTE ARQUIVO (Page):
+ * Tela de Relatórios e Exportação PDF.
+ * - Permite selecionar o mês e ano para filtragem de dados financeiros.
+ * - Calcula o resumo do período (entradas, saídas, dízimos, saldos e projeções).
+ * - Processa a série temporal para gráficos e histórico de movimentações.
+ * - Integra-se com o serviço de PDF para exportar relatórios completos (verificando status Premium).
+ */
 import { useContext, useMemo, useState } from "react";
 import {
   View,
@@ -10,7 +17,6 @@ import {
 } from "react-native";
 import { useTheme } from "@react-navigation/native";
 import Ionicons from "react-native-vector-icons/Ionicons";
-import { AppContext } from "../context/AppContext";
 import { useAuth } from "../context/AuthContext";
 import { useAppAlert } from "../context/AlertContext";
 import Load from "../componentes/Load";
@@ -25,6 +31,11 @@ import {
   valorAReceberAte,
   valorAPagarAte,
 } from "../utils/financeiro";
+
+// 👈 Importando os novos hooks especializados
+import { useFinanceiro } from "../context/FinanceiroContext";
+import { useIgreja } from "../context/IgrejaContext";
+import { usePreferencias } from "../context/PreferenciasContext";
 
 const MESES = [
   "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
@@ -309,14 +320,11 @@ function noMes(ts, ano, mes) {
 }
 
 export default function Relatorio({ navigation }) {
-  const {
-    dadosFinancas,
-    caixinhas, // 👈 Caixinhas consumidas do AppContext
-    financasProntas,
-    formatoMoeda,
-    igrejaAtiva,
-    ocultarNomesDoadores,
-  } = useContext(AppContext);
+  // 👈 Consumindo dos novos hooks especializados
+  const { dadosFinancas, caixinhas, financasProntas, formatoMoeda } = useFinanceiro();
+  const { igrejaAtiva } = useIgreja();
+  const { ocultarNomesDoadores } = usePreferencias();
+
   const { showAlert } = useAppAlert();
   const { user, authPronto } = useAuth();
   const { colors, dark } = useTheme();
@@ -333,7 +341,6 @@ export default function Relatorio({ navigation }) {
   const bg = colors.background;
   const border = colors.border || (dark ? "#333" : "#ececec");
 
-  // Verifica se a assinatura está ativa
   const statusAssinatura = verificarStatusAssinatura(igrejaAtiva);
 
   const intervalo = useMemo(() => {
@@ -535,7 +542,7 @@ export default function Relatorio({ navigation }) {
         seriesGraficos,
         historicoPeriodo,
         dadosFinancas,
-        caixinhasList: caixinhas, // 👈 Enviando a lista de caixinhas para o gerador de PDF
+        caixinhasList: caixinhas,
         formatoMoeda,
         comentario,
         nomeTesoureiro: user?.displayName || user?.email || "Tesoureiro",
@@ -579,7 +586,6 @@ export default function Relatorio({ navigation }) {
             </Text>
           </View>
 
-          {/* Botão original de Gerar Relatório */}
           <TouchableOpacity
             style={[
               styles.pdfBtn,
@@ -600,13 +606,11 @@ export default function Relatorio({ navigation }) {
             )}
           </TouchableOpacity>
 
-          {/* Timer sutil abaixo do botão caso o usuário esteja no plano Premium */}
           {statusAssinatura.isPremium && (
             <Text style={styles.textoTimer}>{statusAssinatura.tempoRestanteTexto}</Text>
           )}
         </View>
 
-        {/* Texto chamativo posicionado FORA do bloco de cima, logo abaixo de tudo */}
         <View style={styles.containerChamativo}>
           <Ionicons name="sparkles-outline" size={18} color={'#FFB74D'} />
           <Text style={[styles.textoChamativo, { color: muted }]}>

@@ -1,7 +1,6 @@
-import { useContext, useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import {
   View,
-  Text,
   StyleSheet,
   Animated,
   PanResponder,
@@ -9,8 +8,9 @@ import {
   Pressable,
 } from "react-native";
 import Ionicons from "react-native-vector-icons/Ionicons";
-import { AppContext } from "../context/AppContext";
+import { usePreferencias } from "../context/PreferenciasContext";
 import { useTheme } from "@react-navigation/native";
+import AppText from "./AppText";
 import ValorOculto from "./ValorOculto";
 
 const ACTION_WIDTH = 64;
@@ -31,7 +31,7 @@ export default function SwipeCard({
   canEdit = false,
 }) {
   const { colors, dark } = useTheme();
-  const { ocultarValores } = useContext(AppContext);
+  const { ocultarValores } = usePreferencias();
 
   const muted = colors.muted || "#888";
   const text = colors.text || "#1f2933";
@@ -107,12 +107,10 @@ export default function SwipeCard({
     })
   ).current;
 
-  // Cor de fundo do "container interno" que simula o fundo escuro/caixa onde os botões moram
   const backgroundContainer = dark ? "#292929" : "#eaeef2";
 
   return (
     <View style={styles.wrap}>
-      {/* Container de fundo (A "caixa" onde os botões aparecem revelando o fundo) */}
       {qtd > 0 && (
         <View
           style={[
@@ -140,9 +138,9 @@ export default function SwipeCard({
                   color="#fff"
                 />
                 {!!a.label && (
-                  <Text style={styles.actionLabel} numberOfLines={1}>
+                  <AppText variant="medium" style={styles.actionLabel} numberOfLines={1}>
                     {a.label}
-                  </Text>
+                  </AppText>
                 )}
               </TouchableOpacity>
             ))}
@@ -164,26 +162,27 @@ export default function SwipeCard({
 
           <View style={styles.center}>
             <View style={styles.titleRow}>
-              <Text style={[styles.title, { color: text }]} numberOfLines={1}>
+              <AppText variant="medium" style={[styles.title, { color: text }]} numberOfLines={1}>
                 {title}
-              </Text>
+              </AppText>
               {ocultarValores ? (
                 <ValorOculto size="medium" style={{ alignSelf: "center" }} />
               ) : (
-                <Text style={[styles.value, { color: text }]} numberOfLines={1}>
+                <AppText variant="bold" style={[styles.value, { color: text }]} numberOfLines={1}>
                   {value}
-                </Text>
+                </AppText>
               )}
             </View>
 
             <View style={styles.subRow}>
-              <Text
+              <AppText
+                variant="light"
                 style={[styles.subtitle, { color: muted }]}
                 numberOfLines={2}
                 ellipsizeMode="tail"
               >
                 {subtitle}
-              </Text>
+              </AppText>
               <View style={styles.badges}>
                 {hasRecibo && (
                   <Ionicons
@@ -215,7 +214,7 @@ const styles = StyleSheet.create({
     position: "relative",
     marginBottom: 0,
     overflow: "hidden",
-    borderRadius: 18, // Garante que a "caixa" de fundo respeite o arredondamento do card
+    borderRadius: 18,
   },
   actionsContainer: {
     position: "absolute",
@@ -231,13 +230,13 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "flex-end",
     height: "100%",
-    paddingHorizontal: 4, // Dá um respiro simulando estar dentro de uma caixa
+    paddingHorizontal: 4,
     gap: 4,
   },
   actionBtn: {
     width: ACTION_WIDTH - 8,
-    height: "82%", // Deixa os botões um pouco menor verticalmente, dando o efeito de "dentro de uma caixa"
-    borderRadius: 12, // Botões com bordas arredondadas individuais
+    height: "82%",
+    borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 2,
@@ -245,7 +244,6 @@ const styles = StyleSheet.create({
   actionLabel: {
     marginTop: 2,
     fontSize: 10,
-    fontFamily: "Roboto-Medium",
     color: "#fff",
   },
   card: {
@@ -279,11 +277,9 @@ const styles = StyleSheet.create({
   title: {
     flex: 1,
     fontSize: 14,
-    fontFamily: "Roboto-Medium",
   },
   value: {
-    fontSize: 14,
-    fontFamily: "Roboto-Medium",
+    fontSize: 13,
   },
   subRow: {
     marginTop: 2,
@@ -295,7 +291,6 @@ const styles = StyleSheet.create({
   subtitle: {
     flex: 1,
     fontSize: 12,
-    fontFamily: "Roboto-Light",
     lineHeight: 16,
   },
   badges: {

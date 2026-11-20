@@ -1,4 +1,10 @@
-// src/screens/EditarRegistro.js
+/**
+ * RESPONSABILIDADE DESTE ARQUIVO (Page):
+ * Tela de Edição e Exclusão de Registros Financeiros.
+ * - Permite editar descrição, valor total, data e observações de entradas ou saídas recentes (janela de 24h).
+ * - Trata o recálculo automático de parcelas e alinhamento de datas em pagamentos parciais.
+ * - Gerencia a exclusão segura do registro, incluindo estorno de valores para caixinhas e remoção de recibos na nuvem.
+ */
 import { useContext, useEffect, useState } from "react";
 import {
   View,
@@ -19,153 +25,45 @@ import {
   addDoc,
   collection,
 } from "firebase/firestore";
-import { ref, deleteObject } from "firebase/storage";
-import { db, storage } from "../firebaseConnection";
-import { AppContext } from "../context/AppContext";
+import { db } from "../firebaseConnection";
 import { useAppAlert } from "../context/AlertContext";
 import Load from "../componentes/Load";
 import { LIMITE_MS } from "../utils/registroEdit";
 
+// 👈 Importando os novos hooks especializados
+import { useFinanceiro } from "../context/FinanceiroContext";
+import { useIgreja } from "../context/IgrejaContext";
 
-function parseNumero(txt) {
-  if (txt === null || txt === undefined) return 0;
-  let s = String(txt).trim();
-  if (!s) return 0;
-  if (s.includes(",") && s.includes(".")) {
-    s = s.replace(/\./g, "").replace(",", ".");
-  } else if (s.includes(",")) {
-    s = s.replace(",", ".");
-  } else if (s.includes(".")) {
-    const parts = s.split(".");
-    if (!(parts.length === 2 && parts[1].length <= 2)) {
-      s = s.replace(/\./g, "");
-    }
-  }
-  const n = Number(s);
-  return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
-}
-
-function arred(v) {
-  return Math.round((Number(v) || 0) * 100) / 100;
-}
-
-function tsParaDate(ts) {
-  const n = Number(ts) || 0;
-  const d = n ? new Date(n) : new Date();
-  return Number.isNaN(d.getTime()) ? new Date() : d;
-}
-
-function formatarData(d) {
-  if (!d) return "";
-  return d.toLocaleDateString("pt-BR");
-}
-
-function alinharDatasLista(lista, dataAntiga, dataNova) {
-  if (!Array.isArray(lista) || lista.length === 0) return lista;
-  if (lista.length === 1) {
-    return [{ ...lista[0], data: dataNova }];
-  }
-  return lista.map((p) => {
-    const ts = Number(p?.data || 0);
-    if (!ts || ts === dataAntiga) return { ...p, data: dataNova };
-    return p;
-  });
-}
-
-function alinharParcelasPagas(parcelas, dataAntiga, dataNova) {
-  if (!Array.isArray(parcelas) || parcelas.length === 0) return parcelas;
-  const pagas = parcelas.filter(
-    (p) => p?.status === "paga" || p?.status === "quitada" || p?.pago
-  );
-  return parcelas.map((p) => {
-    const paga = p?.status === "paga" || p?.status === "quitada" || p?.pago;
-    if (!paga) return p;
-    const ts = Number(p.dataPagamento || p.pagoEm || 0);
-    const unica = pagas.length === 1;
-    if (unica || !ts || ts === dataAntiga) {
-      return { ...p, dataPagamento: dataNova, pagoEm: dataNova };
-    }
-    return p;
-  });
-}
-
-function recalcularParcelas(parcelasAntigas, novoValorTotal) {
-  if (!Array.isArray(parcelasAntigas) || parcelasAntigas.length === 0) return [];
-  const n = parcelasAntigas.length;
-  const base = arred(novoValorTotal / n);
-
-  return parcelasAntigas.map((p, index) => {
-    const valorAjustado = index === n - 1 ? arred(novoValorTotal - base * (n - 1)) : base;
-    return {
-      ...p,
-      valor: valorAjustado,
-    };
-  });
-}
-
-function montarDevolucoesCaixinha(item) {
-  const map = new Map();
-  const add = (cxId, valor) => {
-    if (!cxId || !(valor > 0)) return;
-    map.set(cxId, arred((map.get(cxId) || 0) + valor));
-  };
-
-  const pagos = Array.isArray(item.valoresPagos) ? item.valoresPagos : [];
-  pagos.forEach((p) => {
-    if (p?.origemPagamento === "caixinha" && p.caixinhaId) {
-      add(p.caixinhaId, Number(p.valor) || 0);
-    }
-  });
-
-  const parcelas = Array.isArray(item.parcelas) ? item.parcelas : [];
-  parcelas.forEach((p) => {
-    if (
-      p?.status === "paga" &&
-      p?.origemPagamento === "caixinha" &&
-      p.caixinhaId
-    ) {
-      const jaNoPagos = pagos.some(
-        (vp) =>
-          vp.parcelaNumero === p.numero &&
-          vp.origemPagamento === "caixinha" &&
-          vp.caixinhaId === p.caixinhaId
-      );
-      if (!jaNoPagos) {
-        add(p.caixinhaId, Number(p.valor) || 0);
-      }
-    }
-  });
-
-  if (
-    item.tipoMovimento === "saida" &&
-    item.origemPagamento === "caixinha" &&
-    item.caixinhaId &&
-    pagos.length === 0
-  ) {
-    add(
-      item.caixinhaId,
-      Number(item.valorPagoTotal) || Number(item.valorTotal) || 0
-    );
-  }
-
-  return map;
-}
+// 👈 Importando o serviço isolado de edição de registro
+import {
+  parseNumero,
+  arred,
+  tsParaDate,
+  formatarData,
+  alinharDatasLista,
+  alinharParcelasPagas,
+  recalcularParcelas,
+  devolverParaCaixinhas,
+  removerReciboDoStorage,
+} from "../services/editarRegistroService";
 
 export default function EditarRegistro() {
   const { id } = useRoute().params || {};
   const navigation = useNavigation();
   const { colors, dark } = useTheme();
   const { showAlert } = useAppAlert();
+
+  // 👈 Consumindo do FinanceiroContext
   const {
     HistoricoMovimentos,
     ResumoFinanceiro,
     formatoMoeda,
-    getIgrejaId,
-    igrejaAtiva,
-    podeEditarFinanceiro,
     CarregarCaixinhas,
     DepositarNaCaixinha,
-  } = useContext(AppContext);
+  } = useFinanceiro();
+
+  // 👈 Consumindo do IgrejaContext
+  const { getIgrejaId, igrejaAtiva, podeEditarFinanceiro } = useIgreja();
 
   const [load, setLoad] = useState(true);
   const [salvando, setSalvando] = useState(false);
@@ -261,14 +159,14 @@ export default function EditarRegistro() {
     if (Platform.OS === "android") setShowDate(false);
     if (event?.type === "dismissed") return;
     if (selected) {
-      // Se veio da projeção, impede selecionar uma data posterior a hoje
       if (item?.veioDaProjecao) {
         const hoje = new Date();
         hoje.setHours(23, 59, 59, 999);
         if (selected.getTime() > hoje.getTime()) {
           showAlert({
             title: "Data inválida",
-            message: "Não é permitido definir uma data futura para gastos vindos da projeção.",
+            message:
+              "Não é permitido definir uma data futura para gastos vindos da projeção.",
           });
           return;
         }
@@ -322,7 +220,6 @@ export default function EditarRegistro() {
       return;
     }
 
-    // Validação extra caso venha da projeção para garantir que a data não seja futura
     if (item?.veioDaProjecao) {
       const hoje = new Date();
       hoje.setHours(23, 59, 59, 999);
@@ -335,11 +232,13 @@ export default function EditarRegistro() {
       }
     }
 
-    const pagoAtual = Number(item.valorPagoTotal || item.valorRecebidoTotal || 0) || 0;
-    
-    const ehQuitadoSimples = 
-      (!item.parcelas || item.parcelas.length === 0) && 
-      (item.status === "quitada" || pagoAtual >= Number(item.valorTotal || 0) * 0.99);
+    const pagoAtual =
+      Number(item.valorPagoTotal || item.valorRecebidoTotal || 0) || 0;
+
+    const ehQuitadoSimples =
+      (!item.parcelas || item.parcelas.length === 0) &&
+      (item.status === "quitada" ||
+        pagoAtual >= Number(item.valorTotal || 0) * 0.99);
 
     const novoValorEfetivo = ehQuitadoSimples ? novoTotal : pagoAtual;
 
@@ -369,15 +268,18 @@ export default function EditarRegistro() {
       };
 
       if (item.tipoMovimento === "entrada") {
-        if (Array.isArray(item.valoresRecebidos) && item.valoresRecebidos.length > 0) {
-          patch.valoresRecebidos = item.valoresRecebidos.map((r, index) => 
+        if (
+          Array.isArray(item.valoresRecebidos) &&
+          item.valoresRecebidos.length > 0
+        ) {
+          patch.valoresRecebidos = item.valoresRecebidos.map((r, index) =>
             index === 0 ? { ...r, valor: novoTotal, data: dataNova } : r
           );
         }
         patch.valorRecebidoTotal = novoTotal;
       } else if (item.tipoMovimento === "saida") {
         if (Array.isArray(item.valoresPagos) && item.valoresPagos.length > 0) {
-          patch.valoresPagos = item.valoresPagos.map((p, index) => 
+          patch.valoresPagos = item.valoresPagos.map((p, index) =>
             index === 0 ? { ...p, valor: novoTotal, data: dataNova } : p
           );
         }
@@ -386,20 +288,37 @@ export default function EditarRegistro() {
 
       if (Array.isArray(item.parcelas) && item.parcelas.length > 0) {
         patch.parcelas = recalcularParcelas(item.parcelas, novoTotal);
-        patch.parcelas = alinharParcelasPagas(patch.parcelas, dataAntiga, dataNova);
+        patch.parcelas = alinharParcelasPagas(
+          patch.parcelas,
+          dataAntiga,
+          dataNova
+        );
       }
 
-      if (Array.isArray(item.valoresPagos) && item.valoresPagos.length > 1) {
-        patch.valoresPagos = alinharDatasLista(item.valoresPagos, dataAntiga, dataNova);
+      if (
+        Array.isArray(item.valoresPagos) &&
+        item.valoresPagos.length > 1
+      ) {
+        patch.valoresPagos = alinharDatasLista(
+          item.valoresPagos,
+          dataAntiga,
+          dataNova
+        );
       }
 
-      if (Array.isArray(item.valoresRecebidos) && item.valoresRecebidos.length > 1) {
-        patch.valoresRecebidos = alinharDatasLista(item.valoresRecebidos, dataAntiga, dataNova);
+      if (
+        Array.isArray(item.valoresRecebidos) &&
+        item.valoresRecebidos.length > 1
+      ) {
+        patch.valoresRecebidos = alinharDatasLista(
+          item.valoresRecebidos,
+          dataAntiga,
+          dataNova
+        );
       }
 
       await updateDoc(doc(db, "registros", item.id), patch);
 
-      // SE VEIO DA PROJEÇÃO: Remove o item da coleção gastosProjetados após ser efetivado
       if (item.projecaoId) {
         try {
           await deleteDoc(doc(db, "gastosProjetados", item.projecaoId));
@@ -455,51 +374,12 @@ export default function EditarRegistro() {
     });
   }
 
-  async function devolverParaCaixinhas(itemAtual) {
-    const devolucoes = montarDevolucoesCaixinha(itemAtual);
-    if (devolucoes.size === 0) return;
-
-    for (const [caixinhaId, valor] of devolucoes.entries()) {
-      if (typeof DepositarNaCaixinha === "function") {
-        await DepositarNaCaixinha(caixinhaId, valor);
-      } else {
-        const refDoc = doc(db, "caixinhas", caixinhaId);
-        const snap = await getDoc(refDoc);
-        if (!snap.exists()) continue;
-        const atual = Number(snap.data().valor) || 0;
-        await updateDoc(refDoc, {
-          valor: arred(atual + valor),
-          atualizadoEm: Date.now(),
-        });
-      }
-    }
-  }
-
-  async function removerReciboDoStorage(reciboUrl) {
-    if (!reciboUrl || !storage) return;
-    try {
-      const decodedUrl = decodeURIComponent(reciboUrl);
-      const startIndex = decodedUrl.indexOf("/o/");
-      if (startIndex === -1) return;
-      
-      const endIndex = decodedUrl.indexOf("?");
-      const pathWithO = decodedUrl.substring(startIndex + 3, endIndex !== -1 ? endIndex : undefined);
-      
-      if (pathWithO) {
-        const imageRef = ref(storage, pathWithO);
-        await deleteObject(imageRef);
-      }
-    } catch (e) {
-      console.log("Aviso: Não foi possível apagar o recibo do Storage ou ele já não existe.", e);
-    }
-  }
-
   async function excluir() {
     if (!item) return;
 
     setExcluindo(true);
     try {
-      await devolverParaCaixinhas(item);
+      await devolverParaCaixinhas(item, DepositarNaCaixinha);
 
       if (item.reciboUrl) {
         await removerReciboDoStorage(item.reciboUrl);
@@ -528,7 +408,8 @@ export default function EditarRegistro() {
 
       showAlert({
         title: "Excluído",
-        message: "Registro removido, saldo atualizado e recibo limpo da nuvem.",
+        message:
+          "Registro removido, saldo atualizado e recibo limpo da nuvem.",
       });
       navigation.goBack();
     } catch (e) {
@@ -558,14 +439,15 @@ export default function EditarRegistro() {
         disabled={ocupado}
       >
         <Text style={[styles.label, { color: muted }]}>Data</Text>
-        <Text style={[styles.input, { color: text }]}>{formatarData(data)}</Text>
+        <Text style={[styles.input, { color: text }]}>
+          {formatarData(data)}
+        </Text>
       </TouchableOpacity>
 
       {showDate && (
         <DateTimePicker
           value={data}
           mode="date"
-          // Trava a data máxima para hoje APENAS se o item veio da projeção de gastos
           maximumDate={item?.veioDaProjecao ? new Date() : undefined}
           display={Platform.OS === "ios" ? "spinner" : "default"}
           onChange={onChangeData}

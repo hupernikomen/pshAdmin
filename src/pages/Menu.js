@@ -1,8 +1,13 @@
-// src/screens/MenuScreen.js
-import React, { useContext, useEffect } from "react";
+/**
+ * RESPONSABILIDADE DESTE ARQUIVO (Screen):
+ * Tela de Menu Lateral / Gaveta de Opções do App.
+ * - Exibe informações da conta do usuário logado (foto, nome, e-mail).
+ * - Mostra a igreja ativa atual e atalhos para gestão de membros, projeção de gastos, troca de igrejas e configurações.
+ * - Exibe o status dinâmico do plano (Grátis, Trial, Premium, Vitalício ou Expirado) e o botão de logout.
+ */
+import React, { useEffect } from "react";
 import {
   View,
-  Text,
   StyleSheet,
   Image,
   TouchableOpacity,
@@ -11,10 +16,13 @@ import {
 import { useTheme, useNavigation } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Ionicons from "react-native-vector-icons/Ionicons";
-import { AppContext } from "../context/AppContext";
 import { useAuth } from "../context/AuthContext";
 import { useAppAlert } from "../context/AlertContext";
 import { PLAN_CONFIG } from "../constants/appConfig";
+import AppText from "../componentes/AppText";
+
+// 👈 Importando o novo hook especializado da Igreja
+import { useIgreja } from "../context/IgrejaContext";
 
 export default function MenuScreen() {
   const { colors, dark } = useTheme();
@@ -22,7 +30,9 @@ export default function MenuScreen() {
   const insets = useSafeAreaInsets();
   const { user, logout } = useAuth();
   const { showAlert } = useAppAlert();
-  const { igrejaAtiva, igrejasDoUsuario } = useContext(AppContext);
+
+  // 👈 Consumindo do IgrejaContext
+  const { igrejaAtiva, igrejasDoUsuario } = useIgreja();
 
   const foto = user?.photoURL || null;
   const nome = user?.displayName || "Conta";
@@ -53,28 +63,27 @@ export default function MenuScreen() {
     }
   }
 
-  // 🧠 Lógica dinâmica para o botão do Menu baseado no status centralizado
   const statusPlano = PLAN_CONFIG.verificarStatus(igrejaAtiva);
   let menuPremiumTitulo = "Seja Premium";
   let menuPremiumSub = "Desbloqueie todos os recursos";
-  let menuPremiumColor = "#10b981"; // Verde (Chamada pra ação padrão)
+  let menuPremiumColor = "#10b981";
 
   if (statusPlano.tipo === "VITALICIO") {
     menuPremiumTitulo = "Premium Vitalício";
     menuPremiumSub = "Seu acesso é ilimitado e definitivo";
-    menuPremiumColor = "#f59e0b"; // Dourado/Amarelo
+    menuPremiumColor = "#f59e0b";
   } else if (statusPlano.tipo === "PAGO") {
     menuPremiumTitulo = "Plano Premium";
     menuPremiumSub = `Ativo · Restam ${statusPlano.diasRestantes} dias`;
-    menuPremiumColor = "#3b82f6"; // Azul
+    menuPremiumColor = "#3b82f6";
   } else if (statusPlano.tipo === "TRIAL") {
     menuPremiumTitulo = "Período de Teste";
     menuPremiumSub = `Restam ${statusPlano.diasRestantes} dias gratuitos`;
-    menuPremiumColor = "#8b5cf6"; // Roxo
+    menuPremiumColor = "#8b5cf6";
   } else if (statusPlano.tipo === "EXPIRADO") {
     menuPremiumTitulo = "Plano Expirado";
     menuPremiumSub = "Toque para reativar seu acesso";
-    menuPremiumColor = "#ef4444"; // Vermelho
+    menuPremiumColor = "#ef4444";
   }
 
   return (
@@ -86,7 +95,6 @@ export default function MenuScreen() {
           { paddingBottom: Math.max(insets.bottom, 20) + 20 },
         ]}
       >
-        {/* PARTE DO USUÁRIO INTEGRADA AO BG DA TELA */}
         <View style={[styles.headerUsuario, { borderBottomColor: border }]}>
           <View style={styles.headerTopRow}>
             <View style={styles.profileRow}>
@@ -104,12 +112,20 @@ export default function MenuScreen() {
                 </View>
               )}
               <View style={styles.profileTexts}>
-                <Text style={[styles.profileName, { color: text }]} numberOfLines={1}>
+                <AppText
+                  variant="bold"
+                  style={[styles.profileName, { color: text }]}
+                  numberOfLines={1}
+                >
                   {nome}
-                </Text>
-                <Text style={[styles.profileEmail, { color: muted }]} numberOfLines={1}>
+                </AppText>
+                <AppText
+                  variant="regular"
+                  style={[styles.profileEmail, { color: muted }]}
+                  numberOfLines={1}
+                >
                   {user?.email || ""}
-                </Text>
+                </AppText>
               </View>
             </View>
 
@@ -125,19 +141,27 @@ export default function MenuScreen() {
 
           {!!igrejaAtiva?.nome && (
             <View style={[styles.igrejaInfoRow, { backgroundColor: principal + "12" }]}>
-              <Text style={[styles.igrejaNomeText, { color: text }]} numberOfLines={1}>
+              <AppText
+                variant="medium"
+                style={[styles.igrejaNomeText, { color: text }]}
+                numberOfLines={1}
+              >
                 {igrejaAtiva.nome}
-              </Text>
-              <Text style={[styles.igrejaPapelBadge, { color: principal }]}>
+              </AppText>
+              <AppText
+                variant="bold"
+                style={[styles.igrejaPapelBadge, { color: principal }]}
+              >
                 {igrejaAtiva.papel}
-              </Text>
+              </AppText>
             </View>
           )}
         </View>
 
-        {/* LISTA DE OPÇÕES */}
         <View style={styles.listaContainer}>
-          <Text style={[styles.sectionTitle, { color: muted }]}>GESTÃO</Text>
+          <AppText variant="bold" style={[styles.sectionTitle, { color: muted }]}>
+            GESTÃO
+          </AppText>
 
           {isAdmin && (
             <TouchableOpacity
@@ -149,8 +173,12 @@ export default function MenuScreen() {
                 <Ionicons name="people" size={20} color="#3b82f6" />
               </View>
               <View style={styles.menuItemTextos}>
-                <Text style={[styles.menuItemTitulo, { color: text }]}>Acessos</Text>
-                <Text style={[styles.menuItemSub, { color: muted }]}>Gerencie acessos e permissões</Text>
+                <AppText variant="medium" style={[styles.menuItemTitulo, { color: text }]}>
+                  Acessos
+                </AppText>
+                <AppText variant="regular" style={[styles.menuItemSub, { color: muted }]}>
+                  Gerencie acessos e permissões
+                </AppText>
               </View>
               <Ionicons name="chevron-forward" size={18} color={muted} />
             </TouchableOpacity>
@@ -165,8 +193,12 @@ export default function MenuScreen() {
               <Ionicons name="trending-up" size={20} color="#f59e0b" />
             </View>
             <View style={styles.menuItemTextos}>
-              <Text style={[styles.menuItemTitulo, { color: text }]}>Projeção de Gastos</Text>
-              <Text style={[styles.menuItemSub, { color: muted }]}>Planejamento financeiro futuro</Text>
+              <AppText variant="medium" style={[styles.menuItemTitulo, { color: text }]}>
+                Projeção de Gastos
+              </AppText>
+              <AppText variant="regular" style={[styles.menuItemSub, { color: muted }]}>
+                Planejamento financeiro futuro
+              </AppText>
             </View>
             <Ionicons name="chevron-forward" size={18} color={muted} />
           </TouchableOpacity>
@@ -181,14 +213,23 @@ export default function MenuScreen() {
                 <Ionicons name="swap-horizontal" size={20} color="#8b5cf6" />
               </View>
               <View style={styles.menuItemTextos}>
-                <Text style={[styles.menuItemTitulo, { color: text }]}>Trocar de Igreja</Text>
-                <Text style={[styles.menuItemSub, { color: muted }]}>Alternar entre congregações</Text>
+                <AppText variant="medium" style={[styles.menuItemTitulo, { color: text }]}>
+                  Trocar de Igreja
+                </AppText>
+                <AppText variant="regular" style={[styles.menuItemSub, { color: muted }]}>
+                  Alternar entre congregações
+                </AppText>
               </View>
               <Ionicons name="chevron-forward" size={18} color={muted} />
             </TouchableOpacity>
           )}
 
-          <Text style={[styles.sectionTitle, { color: muted, marginTop: 18 }]}>CONTA E AJUSTES</Text>
+          <AppText
+            variant="bold"
+            style={[styles.sectionTitle, { color: muted, marginTop: 18 }]}
+          >
+            CONTA E AJUSTES
+          </AppText>
 
           <TouchableOpacity
             style={styles.menuItem}
@@ -199,13 +240,16 @@ export default function MenuScreen() {
               <Ionicons name="settings" size={20} color={principal} />
             </View>
             <View style={styles.menuItemTextos}>
-              <Text style={[styles.menuItemTitulo, { color: text }]}>Configurações</Text>
-              <Text style={[styles.menuItemSub, { color: muted }]}>Ajustes gerais do aplicativo</Text>
+              <AppText variant="medium" style={[styles.menuItemTitulo, { color: text }]}>
+                Configurações
+              </AppText>
+              <AppText variant="regular" style={[styles.menuItemSub, { color: muted }]}>
+                Ajustes gerais do aplicativo
+              </AppText>
             </View>
             <Ionicons name="chevron-forward" size={18} color={muted} />
           </TouchableOpacity>
 
-          {/* BOTÃO PREMIUM DINÂMICO */}
           <TouchableOpacity
             style={styles.menuItem}
             onPress={() => navigation.navigate("Paywall")}
@@ -215,13 +259,16 @@ export default function MenuScreen() {
               <Ionicons name={lockConfig.icon || "sparkles"} size={20} color={menuPremiumColor} />
             </View>
             <View style={styles.menuItemTextos}>
-              <Text style={[styles.menuItemTitulo, { color: text }]}>{menuPremiumTitulo}</Text>
-              <Text style={[styles.menuItemSub, { color: muted }]}>{menuPremiumSub}</Text>
+              <AppText variant="medium" style={[styles.menuItemTitulo, { color: text }]}>
+                {menuPremiumTitulo}
+              </AppText>
+              <AppText variant="regular" style={[styles.menuItemSub, { color: muted }]}>
+                {menuPremiumSub}
+              </AppText>
             </View>
             <Ionicons name="chevron-forward" size={18} color={muted} />
           </TouchableOpacity>
 
-          {/* BOTÃO SAIR */}
           <TouchableOpacity
             style={styles.menuItem}
             onPress={handleLogout}
@@ -231,8 +278,12 @@ export default function MenuScreen() {
               <Ionicons name="log-out-outline" size={20} color={text} />
             </View>
             <View style={styles.menuItemTextos}>
-              <Text style={[styles.menuItemTitulo, { color: text }]}>Sair da conta</Text>
-              <Text style={[styles.menuItemSub, { color: muted }]}>Encerrar sessão atual</Text>
+              <AppText variant="medium" style={[styles.menuItemTitulo, { color: text }]}>
+                Sair da conta
+              </AppText>
+              <AppText variant="regular" style={[styles.menuItemSub, { color: muted }]}>
+                Encerrar sessão atual
+              </AppText>
             </View>
           </TouchableOpacity>
         </View>
@@ -276,11 +327,9 @@ const styles = StyleSheet.create({
   },
   profileName: {
     fontSize: 17,
-    fontFamily: "Roboto-Bold",
   },
   profileEmail: {
     fontSize: 13,
-    fontFamily: "Roboto-Regular",
     marginTop: 2,
   },
   closeBtn: {
@@ -302,11 +351,9 @@ const styles = StyleSheet.create({
   igrejaNomeText: {
     flex: 1,
     fontSize: 13,
-    fontFamily: "Roboto-Medium",
   },
   igrejaPapelBadge: {
     fontSize: 11,
-    fontFamily: "Roboto-Bold",
     textTransform: "uppercase",
   },
   listaContainer: {
@@ -314,7 +361,6 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     fontSize: 11,
-    fontFamily: "Roboto-Bold",
     letterSpacing: 1,
     marginBottom: 6,
     marginTop: 10,
@@ -338,11 +384,9 @@ const styles = StyleSheet.create({
   },
   menuItemTitulo: {
     fontSize: 15,
-    fontFamily: "Roboto-Medium",
   },
   menuItemSub: {
     fontSize: 12,
-    fontFamily: "Roboto-Regular",
     marginTop: 1,
   },
 });

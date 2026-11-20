@@ -1,4 +1,10 @@
-// src/screens/Registro.js
+/**
+ * RESPONSABILIDADE DESTE ARQUIVO (Page):
+ * Tela de Cadastro de Novos Lançamentos (Entradas e Saídas).
+ * - Permite registrar dízimos, ofertas, despesas fixas, avulsas ou compras parceladas.
+ * - Suporta vinculação de ministérios, seleção de caixinhas para pagamento e upload opcional de recibos (Premium).
+ * - Trata preenchimento automático caso o lançamento venha de uma projeção de gastos.
+ */
 import { useContext, useState, useEffect } from "react";
 import {
   View,
@@ -16,10 +22,8 @@ import {
 import { useTheme, useNavigation, useRoute } from "@react-navigation/native";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { launchImageLibrary } from "react-native-image-picker";
-import { AppContext } from "../context/AppContext";
-import { db, storage } from "../firebaseConnection";
+import { db } from "../firebaseConnection";
 import { collection, addDoc, deleteDoc, doc } from "firebase/firestore";
-import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import Load from "../componentes/Load";
 import Ionicons from "react-native-vector-icons/Ionicons";
 import { useAuth } from "../context/AuthContext";
@@ -27,117 +31,20 @@ import { useAppAlert } from "../context/AlertContext";
 import { MINISTERIOS } from "../constants/ministerios";
 import { verificarStatusAssinatura } from "../utils/assinatura";
 
-function parseNumero(txt) {
-  if (txt === null || txt === undefined) return 0;
-  let s = String(txt).trim();
-  if (!s) return 0;
-  if (s.includes(",") && s.includes(".")) {
-    s = s.replace(/\./g, "").replace(",", ".");
-  } else if (s.includes(",")) {
-    s = s.replace(",", ".");
-  } else if (s.includes(".")) {
-    const parts = s.split(".");
-    if (!(parts.length === 2 && parts[1].length <= 2)) {
-      s = s.replace(/\./g, "");
-    }
-  }
-  const n = Number(s);
-  return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
-}
+// 👈 Importando os novos hooks especializados
+import { useFinanceiro } from "../context/FinanceiroContext";
+import { useIgreja } from "../context/IgrejaContext";
 
-function arred(v) {
-  return Math.round((Number(v) || 0) * 100) / 100;
-}
-
-function inicioDoDia(d) {
-  const x = new Date(d);
-  x.setHours(0, 0, 0, 0);
-  return x.getTime();
-}
-
-function maisUmMes(d) {
-  const x = new Date(d);
-  x.setMonth(x.getMonth() + 1);
-  return x;
-}
-
-function isDataFutura(d) {
-  const hoje = new Date();
-  hoje.setHours(0, 0, 0, 0);
-  const dia = new Date(d || new Date());
-  dia.setHours(0, 0, 0, 0);
-  return dia.getTime() > hoje.getTime();
-}
-
-function montarParcelas({
-  valorTotal,
-  qtd,
-  dataBase,
-  valorPagoAgora,
-  origemPagamento,
-  caixinhaId,
-  caixinhaNome,
-}) {
-  const total = arred(valorTotal);
-  const n = Math.max(1, parseInt(qtd, 10) || 1);
-  const base = arred(total / n);
-  let pagoRestante = arred(valorPagoAgora);
-  const lista = [];
-  const pagamentos = [];
-
-  for (let i = 1; i <= n; i++) {
-    const valor = i === n ? arred(total - base * (n - 1)) : base;
-    const venc = new Date(dataBase);
-    venc.setMonth(venc.getMonth() + (i - 1));
-    const vencTs = venc.getTime();
-
-    const cobre = pagoRestante >= valor - 0.001;
-    if (cobre) {
-      pagoRestante = arred(pagoRestante - valor);
-      lista.push({
-        numero: i,
-        valor,
-        vencimento: vencTs,
-        status: "paga",
-        pagoEm: inicioDoDia(dataBase),
-        origemPagamento: origemPagamento || null,
-        caixinhaId: origemPagamento === "caixinha" ? caixinhaId : null,
-        caixinhaNome: origemPagamento === "caixinha" ? caixinhaNome : null,
-      });
-      pagamentos.push({
-        valor,
-        data: inicioDoDia(dataBase),
-        id: `${Date.now()}_${i}`,
-        parcelaNumero: i,
-        origemPagamento: origemPagamento || null,
-        caixinhaId: origemPagamento === "caixinha" ? caixinhaId : null,
-        caixinhaNome: origemPagamento === "caixinha" ? caixinhaNome : null,
-      });
-    } else {
-      lista.push({
-        numero: i,
-        valor,
-        vencimento: vencTs,
-        status: "aberta",
-        pagoEm: null,
-        origemPagamento: null,
-        caixinhaId: null,
-        caixinhaNome: null,
-      });
-    }
-  }
-
-  const valorPagoTotal = arred(
-    lista.filter((p) => p.status === "paga").reduce((a, p) => a + p.valor, 0)
-  );
-
-  return {
-    parcelas: lista,
-    valoresPagos: pagamentos,
-    valorPagoTotal,
-    status: valorPagoTotal >= total - 0.001 ? "quitada" : "aberta",
-  };
-}
+// 👈 Importando o serviço isolado de Registro
+import {
+  parseNumero,
+  arred,
+  inicioDoDia,
+  maisUmMes,
+  isDataFutura,
+  montarParcelas,
+  salvarImagemNoStorage,
+} from "../services/registroService";
 
 const TIPOS_ENTRADA = [
   { id: "Dízimo", exemplo: "" },
@@ -157,6 +64,7 @@ export default function Registro() {
   const navigation = useNavigation();
   const route = useRoute();
 
+  // 👈 Consumindo do FinanceiroContext
   const {
     setAviso,
     load,
@@ -168,10 +76,10 @@ export default function Registro() {
     RetirarDaCaixinha,
     CarregarCaixinhas,
     formatoMoeda,
-    getIgrejaId,
-    podeEditarFinanceiro,
-    igrejaAtiva,
-  } = useContext(AppContext);
+  } = useFinanceiro();
+
+  // 👈 Consumindo do IgrejaContext
+  const { getIgrejaId, podeEditarFinanceiro, igrejaAtiva } = useIgreja();
 
   const { showAlert } = useAppAlert();
   const { uid } = useAuth();
@@ -217,7 +125,7 @@ export default function Registro() {
       setMinisterio(gasto.ministerio || "");
       setObservacao(gasto.observacao || "");
       if (gasto.quantidadeParcelas) setQtdParcelas(gasto.quantidadeParcelas);
-      
+
       if (gasto.data) {
         setData(new Date(gasto.data));
       } else {
@@ -267,38 +175,13 @@ export default function Registro() {
     return total;
   }
 
-  async function salvarImagemNoStorage(uri) {
-    if (!uri) return null;
-    try {
-      const response = await fetch(uri);
-      const blob = await response.blob();
-
-      const idSeguro = igrejaId || "sem_igreja";
-      const nomeArquivo = `recibos/${idSeguro}_${Date.now()}.jpg`;
-      const storageRef = ref(storage, nomeArquivo);
-
-      const uploadPromise = uploadBytes(storageRef, blob);
-      const timeoutPromise = new Promise((_, reject) =>
-        setTimeout(() => reject(new Error("Timeout no upload")), 20000)
-      );
-
-      const snapshot = await Promise.race([uploadPromise, timeoutPromise]);
-      if (blob.close) blob.close();
-
-      const downloadUrl = await getDownloadURL(snapshot.ref);
-      return downloadUrl;
-    } catch (e) {
-      console.log("Erro no upload do recibo:", e);
-      throw new Error("Falha ao enviar o recibo. Verifique sua conexão com a internet.");
-    }
-  }
-
   async function escolherDaGaleria() {
     const statusAssinatura = verificarStatusAssinatura(igrejaAtiva);
     if (!statusAssinatura.isPremium) {
       showAlert({
         title: "Recurso Premium",
-        message: "O envio de recibos e comprovantes é exclusivo para assinantes Premium.",
+        message:
+          "O envio de recibos e comprovantes é exclusivo para assinantes Premium.",
       });
       navigation.navigate("Paywall");
       return;
@@ -382,7 +265,8 @@ export default function Registro() {
       showAlert({ title: "Atenção", message: "Nenhuma igreja selecionada." });
       return;
     }
-    if (podeEditarFinanceiro && !podeEditarFinanceiro()) {
+    const podeEditar = podeEditarFinanceiro?.() !== false;
+    if (!podeEditar) {
       showAlert({
         title: "Sem permissão",
         message: "Seu perfil é somente leitura nesta igreja.",
@@ -394,14 +278,18 @@ export default function Registro() {
       return;
     }
     if (!tipo || !descricao || !valorTotal) {
-      showAlert({ title: "Atenção", message: "Preencha os campos obrigatórios." });
+      showAlert({
+        title: "Atenção",
+        message: "Preencha os campos obrigatórios.",
+      });
       return;
     }
 
     if (isDataFutura(data)) {
       showAlert({
         title: "Data inválida",
-        message: "Não é permitido registrar lançamentos com data superior a hoje.",
+        message:
+          "Não é permitido registrar lançamentos com data superior a hoje.",
       });
       return;
     }
@@ -410,7 +298,8 @@ export default function Registro() {
     if (reciboUri && !statusAssinatura.isPremium) {
       showAlert({
         title: "Recurso Premium",
-        message: "Sua igreja precisa do plano Premium para anexar recibos aos lançamentos.",
+        message:
+          "Sua igreja precisa do plano Premium para anexar recibos aos lançamentos.",
       });
       navigation.navigate("Paywall");
       return;
@@ -456,7 +345,9 @@ export default function Registro() {
           caixinhaNome: caixinhaSel?.nome || null,
         });
 
-        const reciboUrlCloud = reciboUri ? await salvarImagemNoStorage(reciboUri) : null;
+        const reciboUrlCloud = reciboUri
+          ? await salvarImagemNoStorage(reciboUri, igrejaId)
+          : null;
 
         await addDoc(collection(db, "registros"), {
           igrejaId,
@@ -513,7 +404,9 @@ export default function Registro() {
     if (!validarOrigemSaida(parcial)) return;
     setLoad(true);
     try {
-      const reciboUrlCloud = reciboUri ? await salvarImagemNoStorage(reciboUri) : null;
+      const reciboUrlCloud = reciboUri
+        ? await salvarImagemNoStorage(reciboUri, igrejaId)
+        : null;
 
       const base = {
         igrejaId,
@@ -534,7 +427,13 @@ export default function Registro() {
       if (tipoMovimento === "entrada") {
         base.valoresRecebidos =
           parcial > 0
-            ? [{ valor: parcial, data: inicioDoDia(data), id: Date.now().toString() }]
+            ? [
+                {
+                  valor: parcial,
+                  data: inicioDoDia(data),
+                  id: Date.now().toString(),
+                },
+              ]
             : [];
         base.valorRecebidoTotal = parcial;
       } else {
@@ -615,7 +514,6 @@ export default function Registro() {
         <View style={[styles.segment, { backgroundColor: card }]}>
           {["entrada", "saida"].map((item) => {
             const ativo = tipoMovimento === item;
-            // Se veio da projeção, desativa AMBOS os botões (tanto entrada quanto saída ficam travados)
             const desativado = veioDaProjecao;
 
             return (
@@ -704,7 +602,10 @@ export default function Registro() {
                         onPress={() => setCaixinhaId(cx.id)}
                       >
                         <View
-                          style={[styles.selectIcon, { backgroundColor: surface }]}
+                          style={[
+                            styles.selectIcon,
+                            { backgroundColor: surface },
+                          ]}
                         >
                           <Ionicons
                             name="wallet-outline"
@@ -730,7 +631,10 @@ export default function Registro() {
             <View style={styles.section}>
               <Text style={[styles.sectionTitle, { color: muted }]}>Dados</Text>
               <TouchableOpacity
-                style={[styles.field, { backgroundColor: card, marginBottom: 24 }]}
+                style={[
+                  styles.field,
+                  { backgroundColor: card, marginBottom: 24 },
+                ]}
                 onPress={() => setModalTipo(true)}
                 activeOpacity={0.8}
               >
@@ -769,7 +673,8 @@ export default function Registro() {
                       if (isDataFutura(selected)) {
                         showAlert({
                           title: "Data inválida",
-                          message: "Não é permitido escolher uma data superior a hoje.",
+                          message:
+                            "Não é permitido escolher uma data superior a hoje.",
                         });
                         return;
                       }
@@ -870,7 +775,8 @@ export default function Registro() {
                           if (isDataFutura(selected)) {
                             showAlert({
                               title: "Data inválida",
-                              message: "Não é permitido escolher uma data superior a hoje.",
+                              message:
+                                "Não é permitido escolher uma data superior a hoje.",
                             });
                             return;
                           }
@@ -896,13 +802,30 @@ export default function Registro() {
                   <View style={styles.reciboContainer}>
                     {reciboUri ? (
                       <View style={styles.reciboPreviewRow}>
-                        <Image source={{ uri: reciboUri }} style={styles.reciboMini} />
+                        <Image
+                          source={{ uri: reciboUri }}
+                          style={styles.reciboMini}
+                        />
                         <View style={{ flex: 1, gap: 4 }}>
                           <TouchableOpacity onPress={escolherDaGaleria}>
-                            <Text style={[styles.reciboAcaoText, { color: principal }]}>Trocar foto</Text>
+                            <Text
+                              style={[
+                                styles.reciboAcaoText,
+                                { color: principal },
+                              ]}
+                            >
+                              Trocar foto
+                            </Text>
                           </TouchableOpacity>
                           <TouchableOpacity onPress={() => setReciboUri(null)}>
-                            <Text style={[styles.reciboAcaoText, { color: danger }]}>Remover foto</Text>
+                            <Text
+                              style={[
+                                styles.reciboAcaoText,
+                                { color: danger },
+                              ]}
+                            >
+                              Remover foto
+                            </Text>
                           </TouchableOpacity>
                         </View>
                       </View>
@@ -911,15 +834,26 @@ export default function Registro() {
                         style={[styles.uploadBtn, { borderColor: muted }]}
                         onPress={escolherDaGaleria}
                       >
-                        <Ionicons name="camera-outline" size={20} color={principal} />
-                        <Text style={[styles.uploadText, { color: text }]}>Adicionar foto do recibo</Text>
+                        <Ionicons
+                          name="camera-outline"
+                          size={20}
+                          color={principal}
+                        />
+                        <Text style={[styles.uploadText, { color: text }]}>
+                          Adicionar foto do recibo
+                        </Text>
                       </TouchableOpacity>
                     )}
                   </View>
                 </View>
               )}
 
-              <View style={[styles.field, { minHeight: 88, backgroundColor: card }]}>
+              <View
+                style={[
+                  styles.field,
+                  { minHeight: 88, backgroundColor: card },
+                ]}
+              >
                 <Text style={[styles.fieldLabel, { color: muted }]}>
                   Observação
                 </Text>
@@ -951,7 +885,10 @@ export default function Registro() {
         animationType="fade"
         onRequestClose={() => setModalTipo(false)}
       >
-        <Pressable style={styles.modalOverlay} onPress={() => setModalTipo(false)}>
+        <Pressable
+          style={styles.modalOverlay}
+          onPress={() => setModalTipo(false)}
+        >
           <Pressable
             style={[styles.modalCard, { backgroundColor: card }]}
             onPress={() => {}}
@@ -1033,7 +970,9 @@ export default function Registro() {
                   setModalMinisterio(false);
                 }}
               >
-                <Text style={[styles.modalItemText, { color: muted }]}>Nenhum</Text>
+                <Text style={[styles.modalItemText, { color: muted }]}>
+                  Nenhum
+                </Text>
                 {!ministerio && (
                   <Ionicons name="checkmark" size={18} color={principal} />
                 )}
@@ -1057,7 +996,9 @@ export default function Registro() {
                       setModalMinisterio(false);
                     }}
                   >
-                    <Text style={[styles.modalItemText, { color: text }]}>{m}</Text>
+                    <Text style={[styles.modalItemText, { color: text }]}>
+                      {m}
+                    </Text>
                     {ativo && (
                       <Ionicons name="checkmark" size={18} color={principal} />
                     )}
@@ -1147,7 +1088,12 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   uploadText: { fontSize: 14, fontFamily: "Roboto-Medium" },
-  reciboPreviewRow: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 4 },
+  reciboPreviewRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    marginTop: 4,
+  },
   reciboMini: { width: 48, height: 60, borderRadius: 8, backgroundColor: "#eee" },
   reciboAcaoText: { fontSize: 13, fontFamily: "Roboto-Medium" },
   saveBtn: {

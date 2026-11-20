@@ -1,5 +1,5 @@
-// src/screens/Historico.js
-import { useContext, useMemo, useState } from "react";
+// src/pages/Historico.js
+import { useMemo, useState } from "react";
 import {
   View,
   FlatList,
@@ -15,15 +15,26 @@ import {
 import { useNavigation, useTheme } from "@react-navigation/native";
 import Ionicons from "react-native-vector-icons/Ionicons";
 import RNFS from "react-native-fs";
-import { AppContext } from "../context/AppContext";
 import { useAuth } from "../context/AuthContext";
 import { useAppAlert } from "../context/AlertContext";
 import Load from "../componentes/Load";
 import SwipeCard from "../componentes/SwipeCard";
-import ValorOculto from "../componentes/ValorOculto"; 
+import ValorOculto from "../componentes/ValorOculto";
 import { podeEditarRegistro } from "../utils/registroEdit";
 import { verificarStatusAssinatura } from "../utils/assinatura";
 import { PLAN_CONFIG } from "../constants/appConfig";
+
+// 👈 Importando os hooks especializados
+import { useFinanceiro } from "../context/FinanceiroContext";
+import { useIgreja } from "../context/IgrejaContext";
+import { usePreferencias } from "../context/PreferenciasContext";
+
+import {
+  normalizarUri,
+  caminhoSemPrefixo,
+  textoOrigem,
+  montarLinhasHistorico,
+} from "../services/historicoService";
 
 const LIMITES = [
   { n: 15, label: "Últimos 15", premium: false },
@@ -31,236 +42,34 @@ const LIMITES = [
   { n: 90, label: "Últimos 90", premium: true },
 ];
 
-function normalizarUri(uri) {
-  if (!uri) return null;
-  if (
-    uri.startsWith("file://") ||
-    uri.startsWith("content://") ||
-    uri.startsWith("http")
-  ) {
-    return uri;
-  }
-  return `file://${uri}`;
-}
-
-function caminhoSemPrefixo(uri) {
-  if (!uri) return null;
-  return uri.replace("file://", "");
-}
-
-function textoOrigem(item) {
-  if (item.tipoMovimento !== "saida" && item.kind !== "pagamento") return null;
-
-  if (item.origemPagamento === "caixinha") {
-    return item.caixinhaNome || "Caixinha";
-  }
-  if (item.origemPagamento === "geral") {
-    return "Caixa livre";
-  }
-
-  const pagos = item.valoresPagos || [];
-  if (pagos.length > 0) {
-    const ultimo = pagos[pagos.length - 1];
-    if (ultimo?.origemPagamento === "caixinha") {
-      return ultimo.caixinhaNome || "Caixinha";
-    }
-    if (ultimo?.origemPagamento === "geral") {
-      return "Caixa livre";
-    }
-  }
-
-  return null;
-}
-
-function ehSaidaParcelada(item, parcelas) {
-  if (item?.tipoMovimento !== "saida") return false;
-  if (Array.isArray(parcelas) && parcelas.length > 1) return true;
-  if ((Number(item.quantidadeParcelas) || 0) > 1) return true;
-  return false;
-}
-
-function montarLinhasHistorico(dadosFinancas, podeEditarEscrita, ocultarNomesApp, ocultarNomesLeitores, isLeitor) {
-  const linhas = [];
-
-  (dadosFinancas || []).forEach((item) => {
-    if (item.tipo === "Saldo inicial") return;
-
-    const statusGeral = item.status || "quitada";
-    if (statusGeral === "aberta" && (!item.valoresPagos || item.valoresPagos.length === 0) && (!item.valoresRecebidos || item.valoresRecebidos.length === 0) && (!item.parcelas || item.parcelas.length === 0)) {
-      return;
-    }
-
-    const sortBase = Number(item.data || item.reg || item.createdAt || 0) || 0;
-    const createdAtPai = Number(item.createdAt || item.reg || sortBase) || 0;
-    const pagos = Array.isArray(item.valoresPagos) ? item.valoresPagos : [];
-    const recebidos = Array.isArray(item.valoresRecebidos)
-      ? item.valoresRecebidos
-      : [];
-    const parcelas = Array.isArray(item.parcelas) ? item.parcelas : [];
-
-    const totalParcelasRaw =
-      Number(item.quantidadeParcelas) ||
-      (parcelas.length > 0 ? parcelas.length : 0);
-    const isParcelada = totalParcelasRaw > 1;
-    const totalParcelas = isParcelada ? totalParcelasRaw : null;
-
-    // --- LÓGICA DE OCULTAR NOME DO DIZIMISTA NO APP E PARA LEITORES ---
-    const isDizimo = item.tipo === "Dízimo";
-    const ocultarDizimista = isDizimo && (ocultarNomesApp || (isLeitor && ocultarNomesLeitores)); 
-
-    let descricaoFinal = item.descricao || item.tipo || "Sem descrição";
-    if (ocultarDizimista) {
-        descricaoFinal = "Dízimo"; 
-    }
-
-    if (item.tipoMovimento === "saida" && pagos.length > 0) {
-      pagos.forEach((p, idx) => {
-        const tsPag = Number(p.data || sortBase) || sortBase;
-        const nParc = isParcelada
-          ? p.parcelaNumero != null
-            ? p.parcelaNumero
-            : idx + 1
-          : null;
-
-        linhas.push({
-          kind: "pagamento",
-          rowId: `${item.id}_pag_${p.id || idx}`,
-          id: item.id,
-          tipoMovimento: "saida",
-          tipo: item.tipo || "Pagamento",
-          descricao: descricaoFinal,
-          data: tsPag,
-          valorTotal: Number(p.valor) || 0,
-          valorPagoTotal: Number(p.valor) || 0,
-          status: "quitada",
-          observacao: item.observacao || null,
-          origemPagamento: p.origemPagamento || item.origemPagamento || null,
-          caixinhaNome: p.caixinhaNome || item.caixinhaNome || null,
-          caixinhaId: p.caixinhaId || item.caixinhaId || null,
-          parcelaNumero: nParc,
-          parcelaTotal: totalParcelas,
-          registroPaiId: item.id,
-          reg: createdAtPai,
-          sortKey: tsPag,
-          createdAt: createdAtPai,
-          reciboUrl: item.reciboUrl || null,
-          ocultarDizimista,
-        });
-      });
-      return;
-    }
-
-    if (item.tipoMovimento === "saida" && parcelas.length > 0) {
-      const pagas = parcelas.filter(
-        (p) => p.status === "paga" || p.status === "quitada" || !!p.pago
-      );
-      if (pagas.length > 0) {
-        pagas.forEach((p, idx) => {
-          const tsPag =
-            Number(p.dataPagamento || p.pagoEm || p.data || sortBase) ||
-            sortBase;
-          linhas.push({
-            kind: "pagamento",
-            rowId: `${item.id}_parc_${p.numero || p.id || idx}`,
-            id: item.id,
-            tipoMovimento: "saida",
-            tipo: item.tipo || "Pagamento",
-            descricao: descricaoFinal,
-            data: tsPag,
-            valorTotal: Number(p.valor) || 0,
-            valorPagoTotal: Number(p.valor) || 0,
-            status: "quitada",
-            observacao: item.observacao || null,
-            origemPagamento: p.origemPagamento || item.origemPagamento || null,
-            caixinhaNome: p.caixinhaNome || item.caixinhaNome || null,
-            caixinhaId: p.caixinhaId || item.caixinhaId || null,
-            parcelaNumero: isParcelada
-              ? p.numero != null
-                ? p.numero
-                : idx + 1
-              : null,
-            parcelaTotal: totalParcelas,
-            registroPaiId: item.id,
-            reg: createdAtPai,
-            sortKey: tsPag,
-            createdAt: createdAtPai,
-            reciboUrl: item.reciboUrl || null,
-            ocultarDizimista,
-          });
-        });
-        return;
-      }
-    }
-
-    if (ehSaidaParcelada(item, parcelas)) {
-      return;
-    }
-
-    if (item.tipoMovimento === "entrada" && recebidos.length > 0) {
-      recebidos.forEach((p, idx) => {
-        const tsRec = Number(p.data || sortBase) || sortBase;
-        linhas.push({
-          kind: "recebimento",
-          rowId: `${item.id}_rec_${p.id || idx}`,
-          id: item.id,
-          tipoMovimento: "entrada",
-          tipo: item.tipo || "Recebimento",
-          descricao: descricaoFinal,
-          data: tsRec,
-          observacao: item.observacao || null,
-          valorTotal: Number(p.valor) || 0,
-          valorRecebidoTotal: Number(p.valor) || 0,
-          status: "quitada",
-          registroPaiId: item.id,
-          reg: createdAtPai,
-          sortKey: tsRec,
-          createdAt: createdAtPai,
-          reciboUrl: item.reciboUrl || null,
-          ocultarDizimista,
-        });
-      });
-      return;
-    }
-
-    if (statusGeral !== "quitada" && statusGeral !== "paga") {
-      return;
-    }
-
-    linhas.push({
-      ...item,
-      kind: "registro",
-      rowId: item.id,
-      sortKey: sortBase,
-      createdAt: createdAtPai,
-      observacao: item.observacao || null,
-      reg: createdAtPai,
-      parcelaNumero: null,
-      parcelaTotal: null,
-      descricao: descricaoFinal,
-      ocultarDizimista,
-    });
-  });
-
-  return linhas.sort((a, b) => {
-    const da = Number(a.sortKey || a.data || a.reg || 0) || 0;
-    const db = Number(b.sortKey || b.data || b.reg || 0) || 0;
-    if (db !== da) return db - da;
-    return String(b.rowId || "").localeCompare(String(a.rowId || ""));
-  });
-}
-
 export default function Historico() {
+  // 👈 Consumindo do FinanceiroContext
   const {
     dadosFinancas,
     load,
     financasProntas,
     HistoricoMovimentos,
     formatoMoeda,
-    podeEditarFinanceiro,
-    igrejaAtiva,
-    ocultarNomesApp,
-    ocultarNomesLeitores, // 👈 Consumido do contexto
-  } = useContext(AppContext);
+  } = useFinanceiro();
+
+  // 👈 Consumindo do IgrejaContext
+  const { igrejaAtiva, podeEditarFinanceiro } = useIgreja();
+
+  // 👈 Fallback de PreferenciasContext caso igrejaAtiva.privacidade ainda não tenha o campo
+  const {
+    ocultarNomesApp: prefOcultarNomesApp,
+    ocultarNomesLeitores: prefOcultarNomesLeitores,
+  } = usePreferencias();
+
+  const privacidadeIgreja = igrejaAtiva?.privacidade;
+  const ocultarNomesApp =
+    typeof privacidadeIgreja?.ocultarNomesApp === "boolean"
+      ? privacidadeIgreja.ocultarNomesApp
+      : !!prefOcultarNomesApp;
+  const ocultarNomesLeitores =
+    typeof privacidadeIgreja?.ocultarNomesLeitores === "boolean"
+      ? privacidadeIgreja.ocultarNomesLeitores
+      : !!prefOcultarNomesLeitores;
 
   const { showAlert } = useAppAlert();
   const { uid, authPronto } = useAuth();
@@ -291,7 +100,7 @@ export default function Historico() {
   };
 
   const podeEditarPapel = podeEditarFinanceiro?.() !== false;
-  const isLeitor = igrejaAtiva?.papel === "leitura"; // 👈 Identifica se o usuário atual é leitor
+  const isLeitor = igrejaAtiva?.papel === "leitura";
 
   async function abrirRecibo(reciboUrl) {
     if (!reciboUrl) return;
@@ -319,8 +128,21 @@ export default function Historico() {
   }
 
   const linhas = useMemo(
-    () => montarLinhasHistorico(dadosFinancas, podeEditarPapel, ocultarNomesApp, ocultarNomesLeitores, isLeitor),
-    [dadosFinancas, podeEditarPapel, ocultarNomesApp, ocultarNomesLeitores, isLeitor]
+    () =>
+      montarLinhasHistorico(
+        dadosFinancas,
+        podeEditarPapel,
+        ocultarNomesApp,
+        ocultarNomesLeitores,
+        isLeitor
+      ),
+    [
+      dadosFinancas,
+      podeEditarPapel,
+      ocultarNomesApp,
+      ocultarNomesLeitores,
+      isLeitor,
+    ]
   );
 
   const linhasLimitadas = useMemo(
@@ -363,7 +185,8 @@ export default function Historico() {
             >
               {LIMITES.map((itemFiltro) => {
                 const ativo = limite === itemFiltro.n;
-                const isBloqueado = itemFiltro.premium && !statusAssinatura.isPremium;
+                const isBloqueado =
+                  itemFiltro.premium && !statusAssinatura.isPremium;
 
                 return (
                   <TouchableOpacity
@@ -371,8 +194,12 @@ export default function Historico() {
                     style={[
                       styles.filtroChip,
                       { backgroundColor: card, borderColor: border },
-                      ativo && { backgroundColor: principal, borderColor: principal },
-                      isBloqueado && !ativo && { borderColor: lockColor + "60" },
+                      ativo && {
+                        backgroundColor: principal,
+                        borderColor: principal,
+                      },
+                      isBloqueado &&
+                        !ativo && { borderColor: lockColor + "60" },
                     ]}
                     onPress={() => {
                       if (isBloqueado) {
@@ -396,7 +223,8 @@ export default function Historico() {
                           styles.filtroChipText,
                           { color: text },
                           ativo && { color: "#fff", fontFamily: "Roboto-Bold" },
-                          isBloqueado && !ativo && { fontFamily: "Roboto-Medium" },
+                          isBloqueado &&
+                            !ativo && { fontFamily: "Roboto-Medium" },
                         ]}
                       >
                         {itemFiltro.label}
@@ -483,7 +311,10 @@ export default function Historico() {
           const iconSaida = dark ? "#E57373" : "#C62828";
 
           const TituloItem = item.ocultarDizimista ? (
-            <ValorOculto size="small" style={{ alignSelf: 'flex-start', marginVertical: 4 }} />
+            <ValorOculto
+              size="small"
+              style={{ alignSelf: "flex-start", marginVertical: 4 }}
+            />
           ) : (
             item.descricao || "Sem descrição"
           );
@@ -549,7 +380,7 @@ const styles = StyleSheet.create({
   },
   filtroRow: {
     flexDirection: "row",
-    gap: 8,
+    gap: 7,
     alignItems: "center",
   },
   filtroChip: {
@@ -570,7 +401,7 @@ const styles = StyleSheet.create({
   listContent: {
     paddingTop: 4,
     paddingBottom: 100,
-    gap: 8,
+    gap: 7,
   },
   emptyContainer: {
     marginTop: 80,

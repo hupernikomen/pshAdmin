@@ -1,4 +1,10 @@
-// src/pages/Caixinhas.js
+/**
+ * RESPONSABILIDADE DESTE ARQUIVO (Page):
+ * Tela de Gestão de Caixinhas e Reservas de Valores.
+ * - Lista as caixinhas da igreja ativa (como Reserva de Emergência e projetos específicos).
+ * - Permite criar novas caixinhas, realizar depósitos (reservas) e retiradas utilizando o caixa livre.
+ * - Controla permissões de edição e restrições de assinatura (Paywall).
+ */
 import { useContext, useEffect, useState } from "react";
 import {
   View,
@@ -15,13 +21,16 @@ import {
 } from "react-native";
 import { useNavigation, useTheme } from "@react-navigation/native";
 import Ionicons from "react-native-vector-icons/Ionicons";
-import { AppContext } from "../context/AppContext";
 import { useAppAlert } from "../context/AlertContext";
 import Load from "../componentes/Load";
 import SwipeCard from "../componentes/SwipeCard";
 
 import { PLAN_CONFIG } from "../constants/appConfig";
 import { verificarStatusAssinatura } from "../utils/assinatura";
+
+// 👈 Importando os novos hooks especializados
+import { useFinanceiro } from "../context/FinanceiroContext";
+import { useIgreja } from "../context/IgrejaContext";
 
 function parseValor(txt) {
   if (txt === null || txt === undefined) return 0;
@@ -42,6 +51,7 @@ function parseValor(txt) {
 }
 
 export default function Caixinhas() {
+  // 👈 Consumindo do FinanceiroContext
   const {
     caixinhas,
     saldoDisponivel,
@@ -53,9 +63,10 @@ export default function Caixinhas() {
     RetirarDaCaixinha,
     ExcluirCaixinha,
     formatoMoeda,
-    podeEditarFinanceiro,
-    igrejaAtiva,
-  } = useContext(AppContext);
+  } = useFinanceiro();
+
+  // 👈 Consumindo do IgrejaContext
+  const { igrejaAtiva, podeEditarFinanceiro } = useIgreja();
 
   const { showAlert } = useAppAlert();
   const { colors, dark } = useTheme();
@@ -79,18 +90,17 @@ export default function Caixinhas() {
   const bg = colors.background;
   const surface = dark ? "#2a2a2a" : "#f4f5f7";
   const border = colors.border || (dark ? "#333" : "#ececec");
-// src/pages/Caixinhas.js
 
-// Altere as constantes de cores para tons mais fortes e saturados:
-const danger = dark ? "#FF5252" : "#D32F2F";    // Vermelho vivo / forte
-const okGreen = dark ? "#4CAF50" : "#1B5E20";   // Verde vibrante / escuro
-const warnOrange = dark ? "#FF9800" : "#E65100"; // Laranja forte
+  const danger = dark ? "#FF5252" : "#D32F2F";
+  const okGreen = dark ? "#4CAF50" : "#1B5E20";
+  const warnOrange = dark ? "#FF9800" : "#E65100";
   const iconMuted = dark ? "#9aa0a6" : "#555";
   const tintCard = dark ? "#2c2c2c" : "#f0f0f0";
 
   const { FREE_LIMITES } = PLAN_CONFIG;
   const statusAssinatura = verificarStatusAssinatura(igrejaAtiva);
-  const isCaixinhasBloqueado = (!FREE_LIMITES?.PERMITE_CAIXINHAS && !statusAssinatura.isPremium);
+  const isCaixinhasBloqueado =
+    !FREE_LIMITES?.PERMITE_CAIXINHAS && !statusAssinatura.isPremium;
 
   const lockConfig = PLAN_CONFIG.PREMIUM_LOCK || {};
   const lockColor = "#fff";
@@ -180,7 +190,8 @@ const warnOrange = dark ? "#FF9800" : "#E65100"; // Laranja forte
     if (cx.naoExcluir || cx.nome === "Reserva de Emergência") {
       showAlert({
         title: "Caixinha Protegida",
-        message: "A Reserva de Emergência é uma caixinha padrão do sistema e não pode ser excluída.",
+        message:
+          "A Reserva de Emergência é uma caixinha padrão do sistema e não pode ser excluída.",
       });
       return;
     }
@@ -322,7 +333,13 @@ const warnOrange = dark ? "#FF9800" : "#E65100"; // Laranja forte
               <TouchableOpacity
                 style={[
                   styles.emptyBtn,
-                  { backgroundColor: isCaixinhasBloqueado ? (dark ? lockConfig.colorDark : lockConfig.colorLight) : principal },
+                  {
+                    backgroundColor: isCaixinhasBloqueado
+                      ? dark
+                        ? lockConfig.colorDark
+                        : lockConfig.colorLight
+                      : principal,
+                  },
                 ]}
                 onPress={abrirCriar}
               >
@@ -340,13 +357,12 @@ const warnOrange = dark ? "#FF9800" : "#E65100"; // Laranja forte
           </View>
         }
         renderItem={({ item }) => {
-          // Verifica se é a caixinha padrão protegida
-          const ehReservaEmergencia = item.naoExcluir || item.nome === "Reserva de Emergência";
+          const ehReservaEmergencia =
+            item.naoExcluir || item.nome === "Reserva de Emergência";
 
           const actions = [];
 
           if (podeEditar) {
-            // Ações de Reservar e Retirar sempre aparecem
             actions.push(
               {
                 key: "reservar",
@@ -364,7 +380,6 @@ const warnOrange = dark ? "#FF9800" : "#E65100"; // Laranja forte
               }
             );
 
-            // Apenas adiciona a opção de excluir se NÃO for a Reserva de Emergência
             if (!ehReservaEmergencia) {
               actions.push({
                 key: "excluir",
@@ -398,19 +413,25 @@ const warnOrange = dark ? "#FF9800" : "#E65100"; // Laranja forte
         <TouchableOpacity
           style={[
             styles.fab,
-            { backgroundColor: isCaixinhasBloqueado ? (dark ? lockConfig.colorDark : lockConfig.colorLight) : principal },
+            {
+              backgroundColor: isCaixinhasBloqueado
+                ? dark
+                  ? lockConfig.colorDark
+                  : lockConfig.colorLight
+                : principal,
+            },
           ]}
           onPress={abrirCriar}
           activeOpacity={0.85}
         >
           {isCaixinhasBloqueado ? (
-             <Ionicons
-               name={lockConfig.icon || "star"}
-               size={lockConfig.size || 14}
-               color={lockColor}
-             />
+            <Ionicons
+              name={lockConfig.icon || "star"}
+              size={lockConfig.size || 14}
+              color={lockColor}
+            />
           ) : (
-             <Ionicons name="add" size={22} color="#fff" />
+            <Ionicons name="add" size={22} color="#fff" />
           )}
           <Text style={styles.fabText}>Nova caixinha</Text>
         </TouchableOpacity>
@@ -554,11 +575,11 @@ const styles = StyleSheet.create({
   },
   emptyBtn: {
     marginTop: 16,
-    flexDirection: 'row',
+    flexDirection: "row",
     paddingHorizontal: 20,
     paddingVertical: 12,
     borderRadius: 12,
-    alignItems: 'center',
+    alignItems: "center",
   },
   emptyBtnText: {
     color: "#fff",

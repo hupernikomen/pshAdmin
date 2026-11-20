@@ -1,8 +1,9 @@
 // src/componentes/HomeTopo.js
 import React from "react";
-import { View, Text, StyleSheet, TouchableOpacity, Image } from "react-native";
+import { View, StyleSheet, TouchableOpacity, Image } from "react-native";
 import Ionicons from "react-native-vector-icons/Ionicons";
 import { PLAN_CONFIG } from "../constants/appConfig";
+import AppText from "./AppText";
 
 export default function HomeTopo({
   foto,
@@ -40,9 +41,13 @@ export default function HomeTopo({
         )}
 
         <View style={styles.topoTextos}>
-          <Text style={[styles.topoOla, { color: text }]} numberOfLines={1}>
+          <AppText
+            variant="bold"
+            style={[styles.topoOla, { color: text }]}
+            numberOfLines={1}
+          >
             Olá, {String(nome || "").trim().split(" ")[0] || "Conta"}
-          </Text>
+          </AppText>
         </View>
       </TouchableOpacity>
 
@@ -99,7 +104,6 @@ const styles = StyleSheet.create({
   },
   topoOla: {
     fontSize: 18,
-    fontFamily: "Roboto-Bold",
     letterSpacing: -0.2,
   },
   topoRight: {

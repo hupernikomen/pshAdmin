@@ -1,4 +1,11 @@
-import { useContext, useMemo, useState } from "react";
+/**
+ * RESPONSABILIDADE DESTE ARQUIVO (Page):
+ * Tela de Gestão de Valores "A Receber".
+ * - Lista todas as entradas pendentes e futuras da igreja.
+ * - Permite registrar recebimentos parciais ou totais por meio de modal interativo.
+ * - Gerencia permissões de edição e envio de registros para a lixeira.
+ */
+import { useMemo, useState } from "react";
 import {
   View,
   Text,
@@ -15,7 +22,6 @@ import {
 import { useTheme } from "@react-navigation/native";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import Ionicons from "react-native-vector-icons/Ionicons";
-import { AppContext } from "../context/AppContext";
 import { db } from "../firebaseConnection";
 import {
   doc,
@@ -31,10 +37,15 @@ import { useAppAlert } from "../context/AlertContext";
 import {
   arred,
   fimDoDiaTs,
-  valorAReceberItem,
-  isEntradaFutura,
   tsDoDia,
 } from "../utils/financeiro";
+
+// 👈 Importando os novos hooks especializados
+import { useFinanceiro } from "../context/FinanceiroContext";
+import { useIgreja } from "../context/IgrejaContext";
+
+// 👈 Importando o serviço isolado de A Receber
+import { montarItensAReceber } from "../services/aReceberService";
 
 function parseNumero(txt) {
   if (txt === null || txt === undefined) return 0;
@@ -55,6 +66,7 @@ function parseNumero(txt) {
 }
 
 export default function AReceber() {
+  // 👈 Consumindo do FinanceiroContext
   const {
     dadosFinancas,
     load,
@@ -63,10 +75,10 @@ export default function AReceber() {
     HistoricoMovimentos,
     formatoMoeda,
     ResumoFinanceiro,
-    podeEditarFinanceiro,
-    igrejaAtiva,
-    getIgrejaId,
-  } = useContext(AppContext);
+  } = useFinanceiro();
+
+  // 👈 Consumindo do IgrejaContext
+  const { igrejaAtiva, getIgrejaId, podeEditarFinanceiro } = useIgreja();
 
   const { showAlert } = useAppAlert();
   const { colors, dark } = useTheme();
@@ -98,8 +110,6 @@ export default function AReceber() {
   const tintOk = dark ? "#1B3D2F" : "#E8F5E9";
   const tintWarn = dark ? "#3D2A14" : "#FFF3E0";
 
-  // Carga principal fica no AppContext (igrejaAtiva.id)
-
   const onRefresh = async () => {
     if (!uid) return;
     setRefreshing(true);
@@ -107,23 +117,10 @@ export default function AReceber() {
     setRefreshing(false);
   };
 
-  const pendentes = useMemo(() => {
-    const lista = [];
-
-    (dadosFinancas || []).forEach((i) => {
-      const valor = valorAReceberItem(i);
-      if (valor <= 0.001) return;
-
-      lista.push({
-        ...i,
-        rowId: i.id,
-        falta: arred(valor),
-        isFuturo: isEntradaFutura(i, limiteHoje),
-      });
-    });
-
-    return lista.sort((a, b) => (a.data || 0) - (b.data || 0));
-  }, [dadosFinancas, limiteHoje]);
+  const pendentes = useMemo(
+    () => montarItensAReceber(dadosFinancas, limiteHoje),
+    [dadosFinancas, limiteHoje]
+  );
 
   function abrirReceber(item) {
     if (!podeEditar) {

@@ -1,9 +1,12 @@
 // src/componentes/Saldo.js
-import { useContext, useEffect, useRef, useState } from "react";
-import { View, Text, TouchableOpacity, StyleSheet, Animated } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { View, TouchableOpacity, StyleSheet, Animated } from "react-native";
 import Ionicons from "react-native-vector-icons/Ionicons";
 import { useNavigation, useTheme } from "@react-navigation/native";
-import { AppContext } from "../context/AppContext";
+import { usePreferencias } from "../context/PreferenciasContext";
+import { useIgreja } from "../context/IgrejaContext";
+import { FONTES } from "../constants/fontes";
+import AppText from "./AppText";
 import ValorOculto from "./ValorOculto";
 
 const ABAS = ["saldo", "caixinhas"];
@@ -21,8 +24,8 @@ export default function Saldo({
     formatoMoeda,
     ocultarValores,
     toggleOcultarValores,
-    podeEditarFinanceiro,
-  } = useContext(AppContext);
+  } = usePreferencias();
+  const { podeEditarFinanceiro } = useIgreja();
   const navigation = useNavigation();
 
   const [abaAtiva, setAbaAtiva] = useState("saldo");
@@ -30,7 +33,10 @@ export default function Saldo({
 
   const slide = useRef(new Animated.Value(0)).current;
 
-  const fmt = (v) => `R$ ${formatoMoeda.format(Number(v) || 0)}`;
+  const fmt = (v) =>
+    formatoMoeda
+      ? `R$ ${formatoMoeda.format(Number(v) || 0)}`
+      : `R$ ${(Number(v) || 0).toFixed(2).replace(".", ",")}`;
 
   // Valida se o usuário tem permissão de escrita (Admin ou Tesoureiro)
   const temPermissaoEscrita = podeEditarFinanceiro ? podeEditarFinanceiro() : true;
@@ -63,7 +69,8 @@ export default function Saldo({
               onPress={() => setAbaAtiva(aba)}
               activeOpacity={0.8}
             >
-              <Text
+              <AppText
+                variant={ativo ? "bold" : "regular"}
                 style={[
                   styles.tabText,
                   { color: colors.text },
@@ -71,7 +78,7 @@ export default function Saldo({
                 ]}
               >
                 {label}
-              </Text>
+              </AppText>
             </TouchableOpacity>
           );
         })}
@@ -98,9 +105,12 @@ export default function Saldo({
                 <View style={styles.balanceTop}>
                   <View>
                     <View style={styles.labelWithEye}>
-                      <Text style={[styles.balanceLabel, { color: colors.text }]}>
+                      <AppText
+                        variant="light"
+                        style={[styles.balanceLabel, { color: colors.text }]}
+                      >
                         Saldo atual
-                      </Text>
+                      </AppText>
                       <TouchableOpacity
                         onPress={toggleOcultarValores}
                         activeOpacity={0.7}
@@ -117,9 +127,12 @@ export default function Saldo({
                     {ocultarValores ? (
                       <ValorOculto size="large" style={{ marginVertical: 6 }} />
                     ) : (
-                      <Text style={[styles.balanceValue, { color: colors.text }]}>
+                      <AppText
+                        variant="bold"
+                        style={[styles.balanceValue, { color: colors.text }]}
+                      >
                         {fmt(saldoAtual)}
-                      </Text>
+                      </AppText>
                     )}
                   </View>
 
@@ -136,32 +149,42 @@ export default function Saldo({
 
                 <View style={styles.balanceMiddle}>
                   <View style={{ alignItems: "flex-start" }}>
-                    <Text style={[styles.miniLabel, { color: colors.text }]}>
+                    <AppText
+                      variant="light"
+                      style={[styles.miniLabel, { color: colors.text }]}
+                    >
                       Saldo anterior
-                    </Text>
+                    </AppText>
                     {ocultarValores ? (
                       <ValorOculto size="medium" style={{ alignSelf: "flex-end" }} />
                     ) : (
-                      <Text style={[styles.miniValue, { color: colors.text }]}>
+                      <AppText
+                        variant="medium"
+                        style={[styles.miniValue, { color: colors.text }]}
+                      >
                         {fmt(saldoAnterior)}
-                      </Text>
+                      </AppText>
                     )}
                   </View>
 
                   <View>
-                    <Text style={[styles.miniLabel, { color: colors.text }]}>
+                    <AppText
+                      variant="light"
+                      style={[styles.miniLabel, { color: colors.text }]}
+                    >
                       Caixa livre
-                    </Text>
+                    </AppText>
                     {ocultarValores ? (
                       <ValorOculto size="medium" />
                     ) : (
-                      <Text style={[styles.miniValue, { color: colors.text }]}>
+                      <AppText
+                        variant="medium"
+                        style={[styles.miniValue, { color: colors.text }]}
+                      >
                         {fmt(caixaGeral)}
-                      </Text>
+                      </AppText>
                     )}
                   </View>
-
-
                 </View>
               </View>
             </View>
@@ -171,15 +194,21 @@ export default function Saldo({
               <View style={styles.balanceCard}>
                 <View style={styles.balanceTop}>
                   <View>
-                    <Text style={[styles.balanceLabel, { color: colors.text }]}>
+                    <AppText
+                      variant="light"
+                      style={[styles.balanceLabel, { color: colors.text }]}
+                    >
                       Total em Caixinhas
-                    </Text>
+                    </AppText>
                     {ocultarValores ? (
                       <ValorOculto size="large" style={{ marginVertical: 6 }} />
                     ) : (
-                      <Text style={[styles.balanceValue, { color: colors.text }]}>
+                      <AppText
+                        variant="bold"
+                        style={[styles.balanceValue, { color: colors.text }]}
+                      >
                         {fmt(emCaixinhas)}
-                      </Text>
+                      </AppText>
                     )}
                   </View>
 
@@ -196,12 +225,18 @@ export default function Saldo({
 
                 <View style={styles.balanceMiddle}>
                   <View>
-                    <Text style={[styles.miniLabel, { color: colors.text }]}>
+                    <AppText
+                      variant="light"
+                      style={[styles.miniLabel, { color: colors.text }]}
+                    >
                       Qtd. Caixinhas
-                    </Text>
-                    <Text style={[styles.miniValue, { color: colors.text }]}>
+                    </AppText>
+                    <AppText
+                      variant="medium"
+                      style={[styles.miniValue, { color: colors.text }]}
+                    >
                       {qtdCaixinhas || 0} ativas
-                    </Text>
+                    </AppText>
                   </View>
                 </View>
               </View>
@@ -236,10 +271,10 @@ const styles = StyleSheet.create({
   },
   tabText: {
     fontSize: 14,
-    fontFamily: "Roboto-Regular",
+    fontFamily: FONTES.regular,
   },
   tabTextActive: {
-    fontFamily: "Roboto-Bold",
+    fontFamily: FONTES.bold,
     opacity: 1,
   },
   viewport: {
@@ -279,21 +314,21 @@ const styles = StyleSheet.create({
   },
   balanceLabel: {
     fontSize: 12,
-    fontFamily: "Roboto-Light",
+    fontFamily: FONTES.light,
   },
   balanceValue: {
     fontSize: 20,
-    fontFamily: "Roboto-Bold",
+    fontFamily: FONTES.bold,
     letterSpacing: -1,
     marginTop: 2,
   },
   miniLabel: {
     fontSize: 12,
-    fontFamily: "Roboto-Light",
+    fontFamily: FONTES.light,
     marginBottom: 3,
   },
   miniValue: {
     fontSize: 14,
-    fontFamily: "Roboto-Medium",
+    fontFamily: FONTES.medium,
   },
 });

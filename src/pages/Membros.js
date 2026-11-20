@@ -1,5 +1,11 @@
-// src/screens/Membros.js
-import { useContext, useEffect, useState, useCallback } from "react";
+/**
+ * RESPONSABILIDADE DESTE ARQUIVO (Screen):
+ * Tela de Gestão de Membros e Permissões da Igreja.
+ * - Lista os membros cadastrados na igreja ativa e seus respectivos papéis (Admin, Tesoureiro, Leitura).
+ * - Permite adicionar novos membros por e-mail, respeitando os limites do plano (Paywall).
+ * - Permite alterar permissões ou remover membros da equipe.
+ */
+import { useEffect, useState, useCallback } from "react";
 import {
   View,
   Text,
@@ -15,11 +21,21 @@ import {
 } from "react-native";
 import { useTheme } from "@react-navigation/native";
 import Ionicons from "react-native-vector-icons/Ionicons";
-import { AppContext } from "../context/AppContext";
 import { useAppAlert } from "../context/AlertContext";
 import Load from "../componentes/Load";
 import SwipeCard from "../componentes/SwipeCard";
-import { PLAN_CONFIG } from "../constants/appConfig"; // 📌 Importação do arquivo de configuração
+import { PLAN_CONFIG } from "../constants/appConfig";
+
+// 👈 Importando o novo hook especializado da Igreja
+import { useIgreja } from "../context/IgrejaContext";
+
+// 👈 Importando o serviço isolado de Membros
+import {
+  buscarMembrosDaIgreja,
+  cadastrarMembroNaIgreja,
+  alterarPapelMembroFirestore,
+  removerMembroFirestore,
+} from "../services/membrosService";
 
 const PAPEIS = [
   { id: "admin", label: "Admin" },
@@ -44,13 +60,8 @@ function tintPapel(papel, dark) {
 }
 
 export default function Membros() {
-  const {
-    igrejaAtiva,
-    listarMembros,
-    adicionarMembro,
-    atualizarPapelMembro,
-    removerMembro,
-  } = useContext(AppContext);
+  // 👈 Consumindo do IgrejaContext
+  const { igrejaAtiva, getIgrejaId } = useIgreja();
 
   const { showAlert } = useAppAlert();
   const { colors, dark } = useTheme();
@@ -65,6 +76,7 @@ export default function Membros() {
   const [salvando, setSalvando] = useState(false);
 
   const isAdmin = igrejaAtiva?.papel === "admin";
+  const igrejaId = getIgrejaId?.() || igrejaAtiva?.id || null;
 
   const principal = colors.principal || colors.primary;
   const text = colors.text;
@@ -74,8 +86,14 @@ export default function Membros() {
   const inputBg = dark ? "#2a2a2a" : "#f4f5f7";
 
   const carregar = useCallback(async () => {
+    if (!igrejaId) {
+      setMembros([]);
+      setLoad(false);
+      setRefreshing(false);
+      return;
+    }
     try {
-      const lista = await listarMembros();
+      const lista = await buscarMembrosDaIgreja(igrejaId);
       setMembros(lista || []);
     } catch (e) {
       console.log("Erro listarMembros:", e);
@@ -87,11 +105,11 @@ export default function Membros() {
       setLoad(false);
       setRefreshing(false);
     }
-  }, [listarMembros, showAlert]);
+  }, [igrejaId, showAlert]);
 
   useEffect(() => {
     carregar();
-  }, [igrejaAtiva?.id]);
+  }, [carregar, igrejaId]);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -108,7 +126,6 @@ export default function Membros() {
       return;
     }
 
-    // 🛡️ Validação do limite de usuários com base no plano atual via PLAN_CONFIG
     const statusPlano = PLAN_CONFIG.verificarStatus(igrejaAtiva);
     const limiteUsuarios = statusPlano.isPremium
       ? PLAN_CONFIG.PREMIUM_LIMITES.MAX_USUARIOS
@@ -130,9 +147,10 @@ export default function Membros() {
   }
 
   async function salvarMembro() {
+    if (!igrejaId) return;
     try {
       setSalvando(true);
-      await adicionarMembro({ email, papel });
+      await cadastrarMembroNaIgreja({ igrejaId, email, papel });
       setModalVisible(false);
       await carregar();
       showAlert({ title: "Sucesso", message: "Membro cadastrado." });
@@ -166,7 +184,7 @@ export default function Membros() {
           onPress: async () => {
             try {
               setAbertoId(null);
-              await removerMembro(item.id);
+              await removerMembroFirestore(item.id);
               await carregar();
             } catch (e) {
               showAlert({
@@ -192,7 +210,7 @@ export default function Membros() {
           onPress: async () => {
             try {
               setAbertoId(null);
-              await atualizarPapelMembro(item.id, p.id);
+              await alterarPapelMembroFirestore(item.id, p.id);
               await carregar();
             } catch (e) {
               showAlert({
@@ -393,15 +411,6 @@ export default function Membros() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, paddingHorizontal: 14, paddingTop: 14 },
-  headerInfo: {
-    paddingTop: 14,
-    paddingBottom: 8,
-  },
-  igrejaSub: {
-    marginTop: 4,
-    fontSize: 13,
-    fontFamily: "Roboto-Regular",
-  },
   list: { paddingBottom: 100 },
   empty: {
     textAlign: "center",

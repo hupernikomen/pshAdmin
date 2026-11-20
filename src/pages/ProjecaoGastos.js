@@ -1,7 +1,14 @@
-import { useContext, useEffect, useMemo, useState, useCallback } from "react";
+/**
+ * RESPONSABILIDADE DESTE ARQUIVO (Page):
+ * Tela de Planejamento e Viabilidade de Gastos Futuros.
+ * - Permite selecionar mês e ano de referência via SeletorMesAno.
+ * - Exibe Caixa livre atual com botão '+' à direita para incluir gasto previsto.
+ * - Mostra os dados essenciais para decisão: status, projeção até o fim do mês,
+ *   ritmo atual vs. média histórica e total de gastos previstos no mês.
+ */
+import { useEffect, useMemo, useState, useCallback } from "react";
 import {
   View,
-  Text,
   FlatList,
   StyleSheet,
   TouchableOpacity,
@@ -27,19 +34,39 @@ import {
   doc,
 } from "firebase/firestore";
 import { db } from "../firebaseConnection";
-import { AppContext } from "../context/AppContext";
 import { useAuth } from "../context/AuthContext";
 import { useAppAlert } from "../context/AlertContext";
 import Load from "../componentes/Load";
 import SwipeCard from "../componentes/SwipeCard";
+import SeletorMesAno from "../componentes/SeletorMesAno";
+import AppText from "../componentes/AppText";
 import { MINISTERIOS } from "../constants/ministerios";
+import { arred } from "../utils/financeiro";
+
+import { useFinanceiro } from "../context/FinanceiroContext";
+import { useIgreja } from "../context/IgrejaContext";
+
 import {
-  arred,
-  fimDoDiaTs,
-  dataDoItem,
-  valorAReceberItem,
-  valorAPagarItem,
-} from "../utils/financeiro";
+  parseNumero,
+  maisUmMes,
+  ultimoDiaDoMes,
+  analisarViabilidadeGasto,
+} from "../services/projecaoService";
+
+const MESES_CURTOS = [
+  "jan",
+  "fev",
+  "mar",
+  "abr",
+  "mai",
+  "jun",
+  "jul",
+  "ago",
+  "set",
+  "out",
+  "nov",
+  "dez",
+];
 
 const TIPOS_SAIDA = [
   { id: "Fixa", exemplo: "Energia, internet, aluguel, prebenda, etc." },
@@ -47,446 +74,55 @@ const TIPOS_SAIDA = [
   { id: "Parcelada", exemplo: "Compras no cartão ou acordadas." },
 ];
 
-function parseNumero(txt) {
-  if (txt === null || txt === undefined) return 0;
-  let s = String(txt).trim();
-  if (!s) return 0;
-  if (s.includes(",") && s.includes(".")) {
-    s = s.replace(/\./g, "").replace(",", ".");
-  } else if (s.includes(",")) {
-    s = s.replace(",", ".");
-  } else if (s.includes(".")) {
-    const parts = s.split(".");
-    if (!(parts.length === 2 && parts[1].length <= 2)) {
-      s = s.replace(/\./g, "");
+function valorGastoNoMes(item, anoAlvo, mesAlvo) {
+  if (!item) return 0;
+  const valorTotal = arred(Number(item.valor) || 0);
+  if (!(valorTotal > 0)) return 0;
+
+  if (item.tipo === "Parcelada") {
+    const n = Math.max(1, parseInt(item.quantidadeParcelas, 10) || 1);
+    const base = arred(valorTotal / n);
+    const inicioTs = Number(item.dataPrimeiraParcela || item.data) || 0;
+    if (!inicioTs) return 0;
+    const dInicio = new Date(inicioTs);
+    const idxInicio = dInicio.getFullYear() * 12 + dInicio.getMonth();
+    const idxAlvo = anoAlvo * 12 + mesAlvo;
+    const diff = idxAlvo - idxInicio;
+
+    if (diff >= 0 && diff < n) {
+      const parcelaNum = diff + 1;
+      return parcelaNum === n ? arred(valorTotal - base * (n - 1)) : base;
     }
+    return 0;
   }
-  const n = Number(s);
-  return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
-}
 
-function inicioDoDia(d) {
-  const x = new Date(d);
-  x.setHours(0, 0, 0, 0);
-  return x;
-}
-
-function maisUmMes(d) {
-  const x = new Date(d);
-  x.setMonth(x.getMonth() + 1);
-  return x;
-}
-
-function chaveMes(ts) {
+  const ts = Number(item.data) || 0;
+  if (!ts) return 0;
   const d = new Date(ts);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-}
-
-function mesesEntre(anoIni, mesIni, anoFim, mesFim) {
-  const list = [];
-  let a = anoIni;
-  let m = mesIni;
-  while (a < anoFim || (a === anoFim && m <= mesFim)) {
-    list.push({
-      ano: a,
-      mes: m,
-      key: `${a}-${String(m + 1).padStart(2, "0")}`,
-    });
-    m += 1;
-    if (m > 11) {
-      m = 0;
-      a += 1;
-    }
-  }
-  return list;
-}
-
-function inicioMediaFromCreatedAt(createdAt) {
-  const d = new Date(Number(createdAt) || 0);
-  if (!createdAt || isNaN(d.getTime())) return null;
-  return new Date(d.getFullYear(), d.getMonth() + 1, 1, 0, 0, 0, 0);
-}
-
-function saidaNoMesItem(item, mes, ano, limiteHoje) {
-  if (item?.tipoMovimento !== "saida") return 0;
-  const pagos = Array.isArray(item.valoresPagos) ? item.valoresPagos : [];
-  if (pagos.length > 0) {
-    return pagos.reduce((acc, p) => {
-      const ts = Number(p.data || 0);
-      if (!ts || ts > limiteHoje) return acc;
-      const d = new Date(ts);
-      if (d.getMonth() === mes && d.getFullYear() === ano) {
-        return acc + (Number(p.valor) || 0);
-      }
-      return acc;
-    }, 0);
-  }
-  const parcelas = Array.isArray(item.parcelas) ? item.parcelas : [];
-  const pagas = parcelas.filter(
-    (p) => p.status === "paga" || p.status === "quitada" || !!p.pago
-  );
-  if (pagas.length > 0) {
-    return pagas.reduce((acc, p) => {
-      const ts = Number(p.dataPagamento || p.pagoEm || p.data || 0);
-      if (!ts || ts > limiteHoje) return acc;
-      const d = new Date(ts);
-      if (d.getMonth() === mes && d.getFullYear() === ano) {
-        return acc + (Number(p.valor) || 0);
-      }
-      return acc;
-    }, 0);
-  }
-  const ts = dataDoItem(item);
-  if (ts && ts <= limiteHoje) {
-    const d = new Date(ts);
-    if (d.getMonth() === mes && d.getFullYear() === ano) {
-      return Number(item.valorPagoTotal) || 0;
-    }
+  if (d.getFullYear() === anoAlvo && d.getMonth() === mesAlvo) {
+    return valorTotal;
   }
   return 0;
-}
-
-function calcularMediaDizimos(lista, igrejaAtiva) {
-  const agora = new Date();
-  const mesAtual = agora.getMonth();
-  const anoAtual = agora.getFullYear();
-  const limiteHoje = fimDoDiaTs(agora);
-  const inicioMedia = inicioMediaFromCreatedAt(igrejaAtiva?.createdAt);
-
-  if (inicioMedia) {
-    const idxInicio = inicioMedia.getFullYear() * 12 + inicioMedia.getMonth();
-    const idxAtual = anoAtual * 12 + mesAtual;
-    const meses = idxAtual - idxInicio + 1;
-    if (meses < 1) return 0;
-    const total = (lista || [])
-      .filter((i) => i.tipoMovimento === "entrada" && i.tipo === "Dízimo")
-      .reduce((acc, i) => {
-        const recebidos = Array.isArray(i.valoresRecebidos)
-          ? i.valoresRecebidos
-          : [];
-        if (recebidos.length > 0) {
-          return (
-            acc +
-            recebidos.reduce((s, r) => {
-              const ts = Number(r.data || 0);
-              if (!ts || ts > limiteHoje || ts < inicioMedia.getTime()) return s;
-              const d = new Date(ts);
-              const idx = d.getFullYear() * 12 + d.getMonth();
-              if (idx >= idxInicio && idx <= idxAtual) {
-                return s + (Number(r.valor) || 0);
-              }
-              return s;
-            }, 0)
-          );
-        }
-        const ts = dataDoItem(i);
-        if (!ts || ts > limiteHoje || ts < inicioMedia.getTime()) return acc;
-        const d = new Date(ts);
-        const idx = d.getFullYear() * 12 + d.getMonth();
-        if (idx >= idxInicio && idx <= idxAtual) {
-          return acc + (Number(i.valorRecebidoTotal) || 0);
-        }
-        return acc;
-      }, 0);
-    return arred(total / meses);
-  }
-
-  const totalAno = (lista || [])
-    .filter((i) => i.tipoMovimento === "entrada" && i.tipo === "Dízimo")
-    .reduce((acc, i) => {
-      let s = 0;
-      for (let m = 0; m <= mesAtual; m++) {
-        const recebidos = Array.isArray(i.valoresRecebidos)
-          ? i.valoresRecebidos
-          : [];
-        if (recebidos.length > 0) {
-          s += recebidos.reduce((sum, r) => {
-            const ts = Number(r.data || 0);
-            if (!ts || ts > limiteHoje) return sum;
-            const d = new Date(ts);
-            if (d.getMonth() === m && d.getFullYear() === anoAtual) {
-              return sum + (Number(r.valor) || 0);
-            }
-            return sum;
-          }, 0);
-        } else {
-          const ts = dataDoItem(i);
-          if (ts && ts <= limiteHoje) {
-            const d = new Date(ts);
-            if (d.getMonth() === m && d.getFullYear() === anoAtual) {
-              s += Number(i.valorRecebidoTotal) || 0;
-            }
-          }
-        }
-      }
-      return acc + s;
-    }, 0);
-  return arred(mesAtual + 1 > 0 ? totalAno / (mesAtual + 1) : 0);
-}
-
-function calcularMediaContaFixa(lista, igrejaAtiva) {
-  const agora = new Date();
-  const mesAtual = agora.getMonth();
-  const anoAtual = agora.getFullYear();
-  const limiteHoje = fimDoDiaTs(agora);
-  const inicioMedia = inicioMediaFromCreatedAt(igrejaAtiva?.createdAt);
-  const fixas = (lista || []).filter(
-    (i) => i.tipoMovimento === "saida" && i.tipo === "Fixa"
-  );
-  if (!fixas.length) return 0;
-
-  if (inicioMedia) {
-    const idxInicio = inicioMedia.getFullYear() * 12 + inicioMedia.getMonth();
-    const idxAtual = anoAtual * 12 + mesAtual;
-    const meses = idxAtual - idxInicio + 1;
-    if (meses < 1) return 0;
-    let total = 0;
-    for (let idx = idxInicio; idx <= idxAtual; idx++) {
-      const ano = Math.floor(idx / 12);
-      const mes = idx % 12;
-      fixas.forEach((item) => {
-        total += saidaNoMesItem(item, mes, ano, limiteHoje);
-      });
-    }
-    return arred(total / meses);
-  }
-
-  let totalAno = 0;
-  for (let m = 0; m <= mesAtual; m++) {
-    fixas.forEach((item) => {
-      totalAno += saidaNoMesItem(item, m, anoAtual, limiteHoje);
-    });
-  }
-  return arred(mesAtual + 1 > 0 ? totalAno / (mesAtual + 1) : 0);
-}
-
-function valorQuitadoFuturo(item, limiteHoje) {
-  if (item?.tipoMovimento !== "saida" || item?.tipo === "Saldo inicial") return 0;
-  const pagos = Array.isArray(item.valoresPagos) ? item.valoresPagos : [];
-  if (pagos.length > 0) {
-    return pagos.reduce((acc, p) => {
-      const ts = Number(p.data || 0);
-      if (ts > limiteHoje) return acc + (Number(p.valor) || 0);
-      return acc;
-    }, 0);
-  }
-  const ts = dataDoItem(item);
-  const pago = Number(item.valorPagoTotal) || 0;
-  if (ts > limiteHoje && pago > 0) return pago;
-  return 0;
-}
-
-function marcarPai(porItem, parentId, child) {
-  const prev = porItem[parentId];
-  if (!prev) {
-    porItem[parentId] = { ...child };
-    return;
-  }
-  if (!child.ok) {
-    porItem[parentId] = {
-      ok: false,
-      saldoAntes: prev.ok ? child.saldoAntes : prev.saldoAntes,
-      saldoApos: prev.ok ? child.saldoAntes : prev.saldoApos,
-    };
-    return;
-  }
-  if (prev.ok) {
-    porItem[parentId] = {
-      ok: true,
-      saldoAntes: prev.saldoAntes,
-      saldoApos: child.saldoApos,
-    };
-  }
-}
-
-function expandirParaSimulacao(lista) {
-  const mensais = [];
-  (lista || []).forEach((g) => {
-    const parentId = g.id;
-    const valorTotal = arred(Number(g.valor) || 0);
-    if (g.tipo === "Parcelada") {
-      const n = Math.max(1, parseInt(g.quantidadeParcelas, 10) || 1);
-      const base = arred(valorTotal / n);
-      const inicio = Number(g.dataPrimeiraParcela || g.data) || Date.now();
-      for (let i = 1; i <= n; i++) {
-        const valor = i === n ? arred(total - base * (n - 1)) : base;
-        const venc = new Date(inicio);
-        venc.setMonth(venc.getMonth() + (i - 1));
-        mensais.push({
-          id: `${parentId}#${i}`,
-          parentId,
-          data: venc.getTime(),
-          valor,
-          descricao: `${g.descricao || "Gasto"} (${i}/${n})`,
-        });
-      }
-      return;
-    }
-    mensais.push({
-      id: parentId,
-      parentId,
-      data: Number(g.data) || Date.now(),
-      valor: valorTotal,
-      descricao: g.descricao || "Gasto",
-    });
-  });
-  return { mensais };
-}
-
-export function montarIndicadoresProjecao({ dadosFinancas, saldo, igrejaAtiva }) {
-  const listaFin = dadosFinancas || [];
-  const limite = fimDoDiaTs();
-  let aReceber = 0;
-  let aPagar = 0;
-  let quitadoFuturo = 0;
-  listaFin.forEach((item) => {
-    aReceber += valorAReceberItem(item, limite) || 0;
-    aPagar += valorAPagarItem(item, limite) || 0;
-    quitadoFuturo += valorQuitadoFuturo(item, limite) || 0;
-  });
-  const saldoAtual = Number(saldo) || 0;
-  return {
-    saldoAtual,
-    aReceber: arred(aReceber),
-    aPagar: arred(aPagar),
-    quitadoFuturo: arred(quitadoFuturo),
-    saldoProjetado: arred(saldoAtual + aReceber - aPagar - quitadoFuturo),
-    mediaDizimos: calcularMediaDizimos(listaFin, igrejaAtiva),
-    mediaContaFixa: calcularMediaContaFixa(listaFin, igrejaAtiva),
-  };
-}
-
-export function simularViabilidade({
-  saldoProjetadoInicial,
-  mediaDizimos,
-  mediaContaFixa,
-  gastosExistentes,
-  novoGasto,
-}) {
-  const agora = new Date();
-  const mesIni = agora.getMonth();
-  const anoIni = agora.getFullYear();
-  const todos = [...(gastosExistentes || [])];
-  if (novoGasto) {
-    todos.push({
-      id: "__novo__",
-      data: Number(novoGasto.data),
-      valor: Number(novoGasto.valor) || 0,
-      descricao: novoGasto.descricao || "",
-      tipo: novoGasto.tipo,
-      quantidadeParcelas: novoGasto.quantidadeParcelas,
-      dataPrimeiraParcela: novoGasto.dataPrimeiraParcela,
-    });
-  }
-
-  const { mensais } = expandirParaSimulacao(todos);
-  const porItem = {};
-
-  if (!mensais.length) {
-    return {
-      ok: true,
-      saldoFinal: arred(saldoProjetadoInicial),
-      porItem,
-      motivo: "",
-    };
-  }
-
-  let saldo = arred(saldoProjetadoInicial);
-  let okGeral = true;
-  let motivo = "";
-
-  mensais.sort((a, b) => (a.data || 0) - (b.data || 0));
-  const ultima = new Date(mensais[mensais.length - 1].data);
-  const meses =
-    ultima.getFullYear() < anoIni
-      ? []
-      : mesesEntre(
-        anoIni,
-        mesIni,
-        ultima.getFullYear(),
-        ultima.getFullYear() === anoIni
-          ? Math.max(mesIni, ultima.getMonth())
-          : ultima.getMonth()
-      );
-
-  const porMes = {};
-  mensais.forEach((g) => {
-    const k = chaveMes(g.data);
-    if (!porMes[k]) porMes[k] = [];
-    porMes[k].push(g);
-  });
-
-  const listaMeses = meses.length
-    ? meses
-    : [{ key: chaveMes(Date.now()), ano: anoIni, mes: mesIni }];
-
-  for (const m of listaMeses) {
-    saldo = arred(
-      saldo + (Number(mediaDizimos) || 0) - (Number(mediaContaFixa) || 0)
-    );
-    const listaMes = porMes[m.key] || [];
-    listaMes.sort((a, b) => (a.data || 0) - (b.data || 0));
-    for (const g of listaMes) {
-      const valor = arred(g.valor);
-      const saldoAntes = saldo;
-      if (saldo + 0.001 < valor) {
-        okGeral = false;
-        if (!motivo) {
-          motivo = `Sem saldo em ${String(m.mes + 1).padStart(2, "0")}/${m.ano
-            } para "${g.descricao}" (R$ ${valor
-              .toFixed(2)
-              .replace(".", ",")}). Disponível: R$ ${saldo
-                .toFixed(2)
-                .replace(".", ",")}.`;
-        }
-        const child = { ok: false, saldoAntes, saldoApos: saldoAntes };
-        porItem[g.id] = child;
-        marcarPai(porItem, g.parentId, child);
-        continue;
-      }
-      saldo = arred(saldo - valor);
-      const child = { ok: true, saldoAntes, saldoApos: saldo };
-      porItem[g.id] = child;
-      marcarPai(porItem, g.parentId, child);
-    }
-  }
-
-  return { ok: okGeral, saldoFinal: saldo, porItem, motivo };
-}
-
-export function calcularSaldoFinalProjecao({
-  dadosFinancas,
-  saldo,
-  igrejaAtiva,
-  gastos,
-}) {
-  const ind = montarIndicadoresProjecao({ dadosFinancas, saldo, igrejaAtiva });
-  return simularViabilidade({
-    saldoProjetadoInicial: ind.saldoProjetado,
-    mediaDizimos: ind.mediaDizimos,
-    mediaContaFixa: ind.mediaContaFixa,
-    gastosExistentes: gastos || [],
-    novoGasto: null,
-  }).saldoFinal;
 }
 
 export default function ProjecaoGastos() {
+  const { colors, dark } = useTheme();
+  const navigation = useNavigation();
+  const { uid } = useAuth();
+  const { showAlert } = useAppAlert();
+
   const {
     dadosFinancas,
+    caixaGeral,
     saldo,
+    emCaixinhas,
     load,
     HistoricoMovimentos,
     formatoMoeda,
-    igrejaAtiva,
-    getIgrejaId,
-    podeEditarFinanceiro,
     CarregarCaixinhas,
-  } = useContext(AppContext);
+  } = useFinanceiro();
 
-  const { uid } = useAuth();
-  const { showAlert } = useAppAlert();
-  const { colors, dark } = useTheme();
-  const navigation = useNavigation();
+  const { igrejaAtiva, getIgrejaId, podeEditarFinanceiro } = useIgreja();
 
   const principal = colors.principal || colors.primary;
   const text = colors.text;
@@ -498,15 +134,24 @@ export default function ProjecaoGastos() {
   const danger = colors.negativo || "#C62828";
   const podeEditar = !!podeEditarFinanceiro?.();
 
+  const hoje = useMemo(() => new Date(), []);
+  const [mesSelecionado, setMesSelecionado] = useState(() => hoje.getMonth());
+  const [anoSelecionado, setAnoSelecionado] = useState(() => hoje.getFullYear());
+  const [seletorAberto, setSeletorAberto] = useState(false);
+
+  const caixaLivreDisponivel = useMemo(() => {
+    if (typeof caixaGeral === "number") return arred(caixaGeral);
+    return arred((Number(saldo) || 0) - (Number(emCaixinhas) || 0));
+  }, [caixaGeral, saldo, emCaixinhas]);
+
   const [refreshing, setRefreshing] = useState(false);
   const [lista, setLista] = useState([]);
-  const [carregandoLista, setCarregandoLista] = useState(true);
   const [openId, setOpenId] = useState(null);
 
   const [modal, setModal] = useState(false);
   const [descricao, setDescricao] = useState("");
   const [valorTxt, setValorTxt] = useState("");
-  const [dataPag, setDataPag] = useState(new Date());
+  const [dataPag, setDataPag] = useState(() => new Date());
   const [dataPrimeira, setDataPrimeira] = useState(() => maisUmMes(new Date()));
   const [showDate, setShowDate] = useState(false);
   const [showDatePrimeira, setShowDatePrimeira] = useState(false);
@@ -519,43 +164,99 @@ export default function ProjecaoGastos() {
   const [modalTipo, setModalTipo] = useState(false);
   const [modalMinisterio, setModalMinisterio] = useState(false);
 
-  const indicadores = useMemo(
+  const dataReferenciaPeriodo = useMemo(() => {
+    const agora = new Date();
+    const isMesAtual =
+      anoSelecionado === agora.getFullYear() &&
+      mesSelecionado === agora.getMonth();
+    const dia = isMesAtual
+      ? agora.getDate()
+      : Math.min(
+          agora.getDate(),
+          ultimoDiaDoMes(anoSelecionado, mesSelecionado)
+        );
+    return new Date(anoSelecionado, mesSelecionado, dia);
+  }, [anoSelecionado, mesSelecionado]);
+
+  const dataReferenciaSimulacao = useMemo(() => {
+    if (!modal) return dataReferenciaPeriodo;
+    return tipo === "Parcelada" ? dataPrimeira : dataPag;
+  }, [modal, tipo, dataPrimeira, dataPag, dataReferenciaPeriodo]);
+
+  const valorSimuladoNoModal = useMemo(() => {
+    const v = parseNumero(valorTxt);
+    if (!(v > 0)) return 0;
+    if (tipo === "Parcelada") {
+      const n = Math.max(1, parseInt(qtdParcelas, 10) || 1);
+      return arred(v / n);
+    }
+    return arred(v);
+  }, [valorTxt, tipo, qtdParcelas]);
+
+  const analiseModal = useMemo(
     () =>
-      montarIndicadoresProjecao({
+      analisarViabilidadeGasto({
         dadosFinancas,
-        saldo,
+        caixaLivre: caixaLivreDisponivel,
         igrejaAtiva,
+        dataAlvo: dataReferenciaSimulacao,
+        valorGastoPlanejado: valorSimuladoNoModal,
       }),
-    [dadosFinancas, saldo, igrejaAtiva]
+    [
+      dadosFinancas,
+      caixaLivreDisponivel,
+      igrejaAtiva,
+      dataReferenciaSimulacao,
+      valorSimuladoNoModal,
+    ]
   );
 
-  const saldoProjetadoTela = useMemo(
+  const analisePeriodo = useMemo(
     () =>
-      calcularSaldoFinalProjecao({
+      analisarViabilidadeGasto({
         dadosFinancas,
-        saldo,
+        caixaLivre: caixaLivreDisponivel,
         igrejaAtiva,
-        gastos: lista,
+        dataAlvo: dataReferenciaPeriodo,
+        valorGastoPlanejado: 0,
       }),
-    [dadosFinancas, saldo, igrejaAtiva, lista]
+    [dadosFinancas, caixaLivreDisponivel, igrejaAtiva, dataReferenciaPeriodo]
   );
 
-  const qtdNum = Math.max(1, parseInt(qtdParcelas, 10) || 1);
-  const valorTotalNum = parseNumero(valorTxt);
-  const previewParcela =
-    tipo === "Parcelada" && valorTotalNum > 0
-      ? arred(valorTotalNum / qtdNum)
-      : 0;
+  const resumoGastosPrevistosMes = useMemo(() => {
+    const itensDoMes = (lista || []).filter(
+      (item) => valorGastoNoMes(item, anoSelecionado, mesSelecionado) > 0
+    );
+    const somaCadastradosMes = arred(
+      itensDoMes.reduce(
+        (acc, item) =>
+          acc + valorGastoNoMes(item, anoSelecionado, mesSelecionado),
+        0
+      )
+    );
+    const mediaHistoricaMes = arred(analisePeriodo.mediaSaidasRestantes || 0);
+    const totalPrevistoMes = arred(somaCadastradosMes + mediaHistoricaMes);
+
+    return {
+      itensDoMes,
+      somaCadastradosMes,
+      mediaHistoricaMes,
+      totalPrevistoMes,
+    };
+  }, [lista, anoSelecionado, mesSelecionado, analisePeriodo.mediaSaidasRestantes]);
+
+  const fmtMoeda = useCallback(
+    (v) => `R$ ${formatoMoeda.format(arred(Number(v) || 0))}`,
+    [formatoMoeda]
+  );
 
   const carregar = useCallback(async () => {
     const igrejaId = getIgrejaId?.();
     if (!igrejaId) {
       setLista([]);
-      setCarregandoLista(false);
       return;
     }
     try {
-      setCarregandoLista(true);
       const q = query(
         collection(db, "gastosProjetados"),
         where("igrejaId", "==", igrejaId),
@@ -564,7 +265,6 @@ export default function ProjecaoGastos() {
       const snap = await getDocs(q);
       setLista(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     } catch (e) {
-      console.log("Erro carregar projeção:", e);
       try {
         const q2 = query(
           collection(db, "gastosProjetados"),
@@ -577,8 +277,6 @@ export default function ProjecaoGastos() {
       } catch (e2) {
         setLista([]);
       }
-    } finally {
-      setCarregandoLista(false);
     }
   }, [getIgrejaId, igrejaAtiva?.id]);
 
@@ -597,10 +295,11 @@ export default function ProjecaoGastos() {
   };
 
   function resetForm() {
+    const dataInicial = dataReferenciaPeriodo;
     setDescricao("");
     setValorTxt("");
-    setDataPag(new Date());
-    setDataPrimeira(maisUmMes(new Date()));
+    setDataPag(dataInicial);
+    setDataPrimeira(maisUmMes(dataInicial));
     setTipo(null);
     setMinisterio("");
     setObservacao("");
@@ -611,7 +310,7 @@ export default function ProjecaoGastos() {
     if (!podeEditar) {
       showAlert({
         title: "Sem permissão",
-        message: "Seu perfil não pode criar gastos projetados.",
+        message: "Seu perfil não pode adicionar gastos previstos.",
       });
       return;
     }
@@ -623,7 +322,7 @@ export default function ProjecaoGastos() {
     setTipo(id);
     setModalTipo(false);
     if (id === "Parcelada") {
-      setDataPrimeira(maisUmMes(new Date()));
+      setDataPrimeira(maisUmMes(dataPag));
     }
   }
 
@@ -658,27 +357,12 @@ export default function ProjecaoGastos() {
       }
     }
 
-    const sim = simularViabilidade({
-      saldoProjetadoInicial: indicadores.saldoProjetado,
-      mediaDizimos: indicadores.mediaDizimos,
-      mediaContaFixa: indicadores.mediaContaFixa,
-      gastosExistentes: lista,
-      novoGasto: {
-        data: tipo === "Parcelada" ? dataPrimeira.getTime() : dataPag.getTime(),
-        valor,
-        descricao: descricao.trim(),
-        tipo,
-        quantidadeParcelas: qtdParcelas,
-        dataPrimeiraParcela: dataPrimeira.getTime(),
-      },
-    });
-
-    if (!sim.ok) {
+    if (analiseModal.status === "inviavel") {
       showAlert({
-        title: "Projeção apertada",
-        message:
-          sim.motivo ||
-          "Esse gasto pode comprometer o saldo projetado nos próximos meses.",
+        title: "Gasto fora da folga projetada",
+        message: `${analiseModal.resumoStatus}\n\nSaldo estimado no fim de ${
+          MESES_CURTOS[analiseModal.mesAlvo]
+        }/${analiseModal.anoAlvo}: ${fmtMoeda(analiseModal.saldoEstimadoFimMes)}.`,
         buttons: [
           { text: "Cancelar", style: "cancel" },
           {
@@ -750,8 +434,10 @@ export default function ProjecaoGastos() {
         descricao: item.descricao || "",
         ministerio: item.ministerio || "",
         observacao: item.observacao || "",
-        quantidadeParcelas: item.quantidadeParcelas ? String(item.quantidadeParcelas) : "1",
-        data: Date.now(), // 👈 Mudou de 'new Date()' para timestamp numérico!
+        quantidadeParcelas: item.quantidadeParcelas
+          ? String(item.quantidadeParcelas)
+          : "1",
+        data: Date.now(),
         projecaoId: item.id,
         veioDaProjecao: true,
       },
@@ -761,8 +447,8 @@ export default function ProjecaoGastos() {
   function excluir(item) {
     if (!podeEditar) return;
     showAlert({
-      title: "Excluir projeção",
-      message: `Remover "${item.descricao || "este gasto"}" da projeção?`,
+      title: "Excluir gasto previsto",
+      message: `Remover "${item.descricao || "este gasto"}" da lista?`,
       buttons: [
         { text: "Cancelar", style: "cancel" },
         {
@@ -785,14 +471,166 @@ export default function ProjecaoGastos() {
     });
   }
 
-  if ((load || carregandoLista) && !refreshing && !lista.length) {
+  function renderResumoDecisao(analise, compacto = false) {
+    const mesLabel = `${MESES_CURTOS[analise.mesAlvo]}/${analise.anoAlvo}`;
+    const janelaLabel = `dia ${analise.diaInicioJanelaRestante} ao ${analise.diaFimJanelaRestante}`;
+
+    const corBadge =
+      analise.status === "saudavel"
+        ? dark
+          ? "#81C784"
+          : "#2E7D32"
+        : analise.status === "apertado"
+        ? dark
+          ? "#FFB74D"
+          : "#EF6C00"
+        : danger;
+
+    const fundoBadge =
+      analise.status === "saudavel"
+        ? dark
+          ? "#1B3D2F"
+          : "#E8F5E9"
+        : analise.status === "apertado"
+        ? dark
+          ? "#3D2E1A"
+          : "#FFF3E0"
+        : dark
+        ? "#3D1B1B"
+        : "#FFEBEE";
+
+    return (
+      <View
+        style={[
+          styles.decisaoBox,
+          { backgroundColor: compacto ? surface : card },
+        ]}
+      >
+        <View style={styles.statusHeader}>
+          <View style={[styles.badge, { backgroundColor: fundoBadge }]}>
+            <AppText variant="bold" style={[styles.badgeText, { color: corBadge }]}>
+              {analise.tituloStatus}
+            </AppText>
+          </View>
+          <AppText variant="regular" style={[styles.baseMesesTxt, { color: muted }]}>
+            {analise.qtdMesesBase > 0
+              ? `${analise.qtdMesesBase} ${
+                  analise.qtdMesesBase === 1 ? "mês" : "meses"
+                } de base`
+              : "Sem histórico"}
+          </AppText>
+        </View>
+
+        <AppText variant="regular" style={[styles.statusResumo, { color: text }]}>
+          {analise.resumoStatus}
+        </AppText>
+
+        <View style={[styles.divider, { backgroundColor: separator }]} />
+
+        <View style={styles.linhaDetalhe}>
+          <AppText variant="regular" style={[styles.detalheLabel, { color: muted }]}>
+            Caixa livre inicial
+          </AppText>
+          <AppText variant="medium" style={[styles.detalheValor, { color: text }]}>
+            {fmtMoeda(analise.caixaLivreBase)}
+          </AppText>
+        </View>
+
+        <View style={styles.linhaDetalhe}>
+          <AppText variant="regular" style={[styles.detalheLabel, { color: muted }]}>
+            Média entradas ({janelaLabel})
+          </AppText>
+          <AppText
+            variant="medium"
+            style={[
+              styles.detalheValor,
+              { color: dark ? "#81C784" : "#2E7D32" },
+            ]}
+          >
+            + {fmtMoeda(analise.mediaEntradasRestantes)}
+          </AppText>
+        </View>
+
+        <View style={styles.linhaDetalhe}>
+          <AppText variant="regular" style={[styles.detalheLabel, { color: muted }]}>
+            Média saídas ({janelaLabel})
+          </AppText>
+          <AppText variant="medium" style={[styles.detalheValor, { color: danger }]}>
+            - {fmtMoeda(analise.mediaSaidasRestantes)}
+          </AppText>
+        </View>
+
+        {analise.gastoPlanejado > 0 && (
+          <View style={styles.linhaDetalhe}>
+            <AppText variant="regular" style={[styles.detalheLabel, { color: muted }]}>
+              Gasto simulado
+            </AppText>
+            <AppText variant="medium" style={[styles.detalheValor, { color: text }]}>
+              - {fmtMoeda(analise.gastoPlanejado)}
+            </AppText>
+          </View>
+        )}
+
+        <View style={[styles.divider, { backgroundColor: separator }]} />
+
+        <View style={styles.linhaDetalhe}>
+          <AppText variant="bold" style={[styles.totalLabel, { color: text }]}>
+            Saldo estimado ({mesLabel})
+          </AppText>
+          <AppText
+            variant="bold"
+            style={[
+              styles.totalValor,
+              {
+                color:
+                  analise.saldoEstimadoFimMes < 0
+                    ? danger
+                    : dark
+                    ? "#81C784"
+                    : "#2E7D32",
+              },
+            ]}
+          >
+            {fmtMoeda(analise.saldoEstimadoFimMes)}
+          </AppText>
+        </View>
+
+        <View style={[styles.divider, { backgroundColor: separator }]} />
+
+        <View style={styles.linhaDetalhe}>
+          <AppText variant="regular" style={[styles.detalheLabel, { color: muted }]}>
+            Gasto real (dia 1 ao {analise.diaHoje})
+          </AppText>
+          <AppText variant="medium" style={[styles.detalheValor, { color: text }]}>
+            {fmtMoeda(analise.gastoAtualAteHoje)}
+          </AppText>
+        </View>
+
+        <View style={styles.linhaDetalhe}>
+          <AppText variant="regular" style={[styles.detalheLabel, { color: muted }]}>
+            Média histórica de gasto (dia 1 ao {analise.diaHoje})
+          </AppText>
+          <AppText variant="medium" style={[styles.detalheValor, { color: text }]}>
+            {fmtMoeda(analise.mediaGastosAteHoje)}
+          </AppText>
+        </View>
+      </View>
+    );
+  }
+
+  if (load && !refreshing && !lista.length) {
     return <Load />;
   }
+
+  const labelPeriodoAtual = `${MESES_CURTOS[mesSelecionado]}/${anoSelecionado}`;
+  const labelJanelaSaidasMes = analisePeriodo.mesmoMesAtual
+    ? `dia ${analisePeriodo.diaHoje} ao ${analisePeriodo.diaFimJanelaRestante} · ${labelPeriodoAtual}`
+    : `dia ${analisePeriodo.diaInicioJanelaRestante} ao ${analisePeriodo.diaFimJanelaRestante} · ${labelPeriodoAtual}`;
 
   return (
     <View style={[styles.container, { backgroundColor: bg }]}>
       <FlatList
-        data={lista}
+        data={resumoGastosPrevistosMes.itensDoMes}
         keyExtractor={(item) => item.id}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.listContent}
@@ -806,42 +644,115 @@ export default function ProjecaoGastos() {
         }
         ListHeaderComponent={
           <View style={styles.headerBlock}>
-            <View style={[styles.kpiSingle, { backgroundColor: card }]}>
-              <Text style={[styles.kpiLabel, { color: muted }]}>
-                Saldo projetado
-              </Text>
-              <Text style={[styles.kpiValue, { color: text }]}>
-                R$ {formatoMoeda.format(saldoProjetadoTela)}
-              </Text>
+            <View style={[styles.periodoCard, { backgroundColor: card }]}>
+              <TouchableOpacity
+                style={styles.periodoHeader}
+                onPress={() => setSeletorAberto((v) => !v)}
+                activeOpacity={0.75}
+              >
+                <View style={styles.periodoTitleRow}>
+                  <Ionicons
+                    name="calendar-outline"
+                    size={16}
+                    color={principal}
+                  />
+                  <AppText variant="bold" style={[styles.periodoLabel, { color: text }]}>
+                    Período: {labelPeriodoAtual.toUpperCase()}
+                  </AppText>
+                </View>
+                <Ionicons
+                  name={seletorAberto ? "chevron-up" : "chevron-down"}
+                  size={18}
+                  color={muted}
+                />
+              </TouchableOpacity>
+
+              {seletorAberto && (
+                <SeletorMesAno
+                  mes={mesSelecionado}
+                  ano={anoSelecionado}
+                  onChangeMes={setMesSelecionado}
+                  onChangeAno={setAnoSelecionado}
+                  style={{ marginTop: 6 }}
+                />
+              )}
             </View>
 
-            {podeEditar && (
-              <TouchableOpacity
-                style={[styles.addBtn, { backgroundColor: principal }]}
-                onPress={abrirModal}
-                activeOpacity={0.85}
-              >
-                <Ionicons name="add" size={20} color="#fff" />
-                <Text style={styles.addBtnText}>Novo gasto projetado</Text>
-              </TouchableOpacity>
-            )}
+            <View style={[styles.kpiCard, { backgroundColor: card }]}>
+              <View style={styles.kpiInfoCol}>
+                <AppText variant="light" style={[styles.kpiLabel, { color: muted }]}>
+                  Caixa livre atual
+                </AppText>
+                <AppText variant="bold" style={[styles.kpiValue, { color: text }]}>
+                  {fmtMoeda(caixaLivreDisponivel)}
+                </AppText>
+              </View>
+
+              {podeEditar && (
+                <TouchableOpacity
+                  style={[styles.plusBtnRight, { backgroundColor: principal }]}
+                  onPress={abrirModal}
+                  activeOpacity={0.85}
+                >
+                  <Ionicons name="add" size={22} color="#fff" />
+                </TouchableOpacity>
+              )}
+            </View>
+
+            {renderResumoDecisao(analisePeriodo, false)}
+
+            <View style={[styles.previstosBox, { backgroundColor: card }]}>
+              <View style={styles.linhaDetalhe}>
+                <AppText variant="regular" style={[styles.detalheLabel, { color: muted }]}>
+                  Gastos previstos cadastrados ({labelPeriodoAtual})
+                </AppText>
+                <AppText variant="medium" style={[styles.detalheValor, { color: text }]}>
+                  {fmtMoeda(resumoGastosPrevistosMes.somaCadastradosMes)}
+                </AppText>
+              </View>
+
+              <View style={styles.linhaDetalhe}>
+                <AppText variant="regular" style={[styles.detalheLabel, { color: muted }]}>
+                  Média histórica de saídas ({labelJanelaSaidasMes})
+                </AppText>
+                <AppText variant="medium" style={[styles.detalheValor, { color: text }]}>
+                  {fmtMoeda(resumoGastosPrevistosMes.mediaHistoricaMes)}
+                </AppText>
+              </View>
+
+              <View style={[styles.divider, { backgroundColor: separator }]} />
+
+              <View style={styles.linhaDetalhe}>
+                <AppText variant="bold" style={[styles.totalLabel, { color: text }]}>
+                  Total previsto no mês
+                </AppText>
+                <AppText variant="bold" style={[styles.totalValor, { color: danger }]}>
+                  {fmtMoeda(resumoGastosPrevistosMes.totalPrevistoMes)}
+                </AppText>
+              </View>
+            </View>
           </View>
         }
         ListEmptyComponent={
           <View style={styles.empty}>
             <Ionicons name="calendar-outline" size={28} color={muted} />
-            <Text style={[styles.emptyTitle, { color: text }]}>
-              Nenhum gasto projetado
-            </Text>
-            <Text style={[styles.emptyText, { color: muted }]}>
-              Cadastre despesas futuras para simular o impacto no caixa.
-            </Text>
+            <AppText variant="medium" style={[styles.emptyTitle, { color: text }]}>
+              Nenhum gasto previsto em {labelPeriodoAtual}
+            </AppText>
+            <AppText variant="regular" style={[styles.emptyText, { color: muted }]}>
+              Toque em "+" para adicionar um gasto previsto.
+            </AppText>
           </View>
         }
         renderItem={({ item }) => {
           const dataLabel = item.data
             ? new Date(item.data).toLocaleDateString("pt-BR")
             : "—";
+          const valorNoMes = valorGastoNoMes(
+            item,
+            anoSelecionado,
+            mesSelecionado
+          );
           const sub =
             item.tipo === "Parcelada"
               ? `${item.tipo} · ${item.quantidadeParcelas || "?"}x · ${dataLabel}`
@@ -852,29 +763,29 @@ export default function ProjecaoGastos() {
               icon="calendar-outline"
               iconColor={dark ? "#FFB74D" : "#EF6C00"}
               tint={dark ? "#3D2E1A" : "#FFF3E0"}
-              title={item.descricao || "Gasto projetado"}
+              title={item.descricao || "Gasto previsto"}
               subtitle={sub}
-              value={`R$ ${formatoMoeda.format(Number(item.valor) || 0)}`}
+              value={fmtMoeda(valorNoMes || Number(item.valor) || 0)}
               open={openId === item.id}
               onOpenChange={(v) => setOpenId(v ? item.id : null)}
               actions={
                 podeEditar
                   ? [
-                    {
-                      key: "go",
-                      icon: "checkmark-outline",
-                      label: "Registrar",
-                      backgroundColor: principal,
-                      onPress: () => pedirRegistrar(item),
-                    },
-                    {
-                      key: "del",
-                      icon: "trash-outline",
-                      label: "Excluir",
-                      backgroundColor: danger,
-                      onPress: () => excluir(item),
-                    },
-                  ]
+                      {
+                        key: "go",
+                        icon: "checkmark-outline",
+                        label: "Registrar",
+                        backgroundColor: principal,
+                        onPress: () => pedirRegistrar(item),
+                      },
+                      {
+                        key: "del",
+                        icon: "trash-outline",
+                        label: "Excluir",
+                        backgroundColor: danger,
+                        onPress: () => excluir(item),
+                      },
+                    ]
                   : []
               }
             />
@@ -882,7 +793,6 @@ export default function ProjecaoGastos() {
         }}
       />
 
-      {/* Modal para Adicionar Novo Gasto Projetado */}
       <Modal
         visible={modal}
         transparent
@@ -904,24 +814,27 @@ export default function ProjecaoGastos() {
               showsVerticalScrollIndicator={false}
               contentContainerStyle={{ paddingBottom: 40 }}
             >
-              <Text style={[styles.modalTitle, { color: text }]}>
-                Novo gasto projetado
-              </Text>
+              <AppText variant="bold" style={[styles.modalTitle, { color: text }]}>
+                Novo gasto previsto
+              </AppText>
 
               <TouchableOpacity
                 style={[styles.field, { backgroundColor: surface }]}
                 onPress={() => setModalTipo(true)}
               >
-                <Text style={[styles.fieldLabel, { color: muted }]}>Tipo</Text>
+                <AppText variant="regular" style={[styles.fieldLabel, { color: muted }]}>
+                  Tipo
+                </AppText>
                 <View style={styles.fieldRow}>
-                  <Text
+                  <AppText
+                    variant="medium"
                     style={[
                       styles.fieldValue,
                       { color: tipo ? text : muted },
                     ]}
                   >
                     {tipo || "Selecione o tipo"}
-                  </Text>
+                  </AppText>
                   <Ionicons name="chevron-down" size={18} color={muted} />
                 </View>
               </TouchableOpacity>
@@ -931,12 +844,12 @@ export default function ProjecaoGastos() {
                   style={[styles.field, { backgroundColor: surface }]}
                   onPress={() => setShowDate(true)}
                 >
-                  <Text style={[styles.fieldLabel, { color: muted }]}>
-                    Data
-                  </Text>
-                  <Text style={[styles.fieldValue, { color: text }]}>
+                  <AppText variant="regular" style={[styles.fieldLabel, { color: muted }]}>
+                    Data prevista
+                  </AppText>
+                  <AppText variant="medium" style={[styles.fieldValue, { color: text }]}>
                     {dataPag.toLocaleDateString("pt-BR")}
-                  </Text>
+                  </AppText>
                 </TouchableOpacity>
               )}
               {showDate && (
@@ -954,43 +867,23 @@ export default function ProjecaoGastos() {
                 />
               )}
 
-              <TouchableOpacity
-                style={[styles.field, { backgroundColor: surface }]}
-                onPress={() => setModalMinisterio(true)}
-              >
-                <Text style={[styles.fieldLabel, { color: muted }]}>
-                  Ministério (opcional)
-                </Text>
-                <View style={styles.fieldRow}>
-                  <Text
-                    style={[
-                      styles.fieldValue,
-                      { color: ministerio ? text : muted },
-                    ]}
-                  >
-                    {ministerio || "Selecione o ministério"}
-                  </Text>
-                  <Ionicons name="chevron-down" size={18} color={muted} />
-                </View>
-              </TouchableOpacity>
-
               <View style={[styles.field, { backgroundColor: surface }]}>
-                <Text style={[styles.fieldLabel, { color: muted }]}>
+                <AppText variant="regular" style={[styles.fieldLabel, { color: muted }]}>
                   Descrição
-                </Text>
+                </AppText>
                 <TextInput
                   style={[styles.fieldInput, { color: text }]}
                   value={descricao}
                   onChangeText={setDescricao}
-                  placeholder="Descreva a despesa"
+                  placeholder="Ex.: Manutenção do som"
                   placeholderTextColor={muted}
                 />
               </View>
 
               <View style={[styles.field, { backgroundColor: surface }]}>
-                <Text style={[styles.fieldLabel, { color: muted }]}>
+                <AppText variant="regular" style={[styles.fieldLabel, { color: muted }]}>
                   Valor total
-                </Text>
+                </AppText>
                 <TextInput
                   style={[styles.fieldInput, { color: text }]}
                   value={valorTxt}
@@ -1004,9 +897,9 @@ export default function ProjecaoGastos() {
               {tipo === "Parcelada" && (
                 <>
                   <View style={[styles.field, { backgroundColor: surface }]}>
-                    <Text style={[styles.fieldLabel, { color: muted }]}>
+                    <AppText variant="regular" style={[styles.fieldLabel, { color: muted }]}>
                       Quantidade de parcelas
-                    </Text>
+                    </AppText>
                     <TextInput
                       style={[styles.fieldInput, { color: text }]}
                       value={qtdParcelas}
@@ -1020,12 +913,12 @@ export default function ProjecaoGastos() {
                     style={[styles.field, { backgroundColor: surface }]}
                     onPress={() => setShowDatePrimeira(true)}
                   >
-                    <Text style={[styles.fieldLabel, { color: muted }]}>
+                    <AppText variant="regular" style={[styles.fieldLabel, { color: muted }]}>
                       Data da primeira parcela
-                    </Text>
-                    <Text style={[styles.fieldValue, { color: text }]}>
+                    </AppText>
+                    <AppText variant="medium" style={[styles.fieldValue, { color: text }]}>
                       {dataPrimeira.toLocaleDateString("pt-BR")}
-                    </Text>
+                    </AppText>
                   </TouchableOpacity>
                   {showDatePrimeira && (
                     <DateTimePicker
@@ -1038,25 +931,41 @@ export default function ProjecaoGastos() {
                       }}
                     />
                   )}
-                  {previewParcela > 0 && (
-                    <Text style={[styles.hint, { color: muted }]}>
-                      {qtdNum}x de R$ {formatoMoeda.format(previewParcela)}
-                    </Text>
-                  )}
                 </>
               )}
+
+              <TouchableOpacity
+                style={[styles.field, { backgroundColor: surface }]}
+                onPress={() => setModalMinisterio(true)}
+              >
+                <AppText variant="regular" style={[styles.fieldLabel, { color: muted }]}>
+                  Ministério (opcional)
+                </AppText>
+                <View style={styles.fieldRow}>
+                  <AppText
+                    variant="medium"
+                    style={[
+                      styles.fieldValue,
+                      { color: ministerio ? text : muted },
+                    ]}
+                  >
+                    {ministerio || "Selecione o ministério"}
+                  </AppText>
+                  <Ionicons name="chevron-down" size={18} color={muted} />
+                </View>
+              </TouchableOpacity>
 
               <View
                 style={[
                   styles.field,
-                  { backgroundColor: surface, minHeight: 72 },
+                  { backgroundColor: surface, minHeight: 64 },
                 ]}
               >
-                <Text style={[styles.fieldLabel, { color: muted }]}>
+                <AppText variant="regular" style={[styles.fieldLabel, { color: muted }]}>
                   Observação
-                </Text>
+                </AppText>
                 <TextInput
-                  style={[styles.fieldInput, { color: text, minHeight: 40 }]}
+                  style={[styles.fieldInput, { color: text, minHeight: 36 }]}
                   value={observacao}
                   onChangeText={setObservacao}
                   multiline
@@ -1065,14 +974,16 @@ export default function ProjecaoGastos() {
                 />
               </View>
 
+              {/* {renderResumoDecisao(analiseModal, true)} */}
+
               <View style={styles.modalActions}>
                 <TouchableOpacity
                   style={[styles.btnCancel, { backgroundColor: surface }]}
                   onPress={() => setModal(false)}
                 >
-                  <Text style={[styles.btnCancelText, { color: muted }]}>
+                  <AppText variant="medium" style={[styles.btnCancelText, { color: muted }]}>
                     Cancelar
-                  </Text>
+                  </AppText>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={[
@@ -1083,9 +994,9 @@ export default function ProjecaoGastos() {
                   onPress={salvar}
                   disabled={salvando}
                 >
-                  <Text style={styles.btnOkText}>
+                  <AppText variant="bold" style={styles.btnOkText}>
                     {salvando ? "Salvando..." : "Salvar"}
-                  </Text>
+                  </AppText>
                 </TouchableOpacity>
               </View>
             </ScrollView>
@@ -1093,7 +1004,6 @@ export default function ProjecaoGastos() {
         </KeyboardAvoidingView>
       </Modal>
 
-      {/* Modal de Escolha de Tipo */}
       <Modal
         visible={modalTipo}
         transparent
@@ -1106,9 +1016,11 @@ export default function ProjecaoGastos() {
         >
           <Pressable
             style={[styles.pickerCard, { backgroundColor: card }]}
-            onPress={() => { }}
+            onPress={() => {}}
           >
-            <Text style={[styles.modalTitle, { color: text }]}>Tipo</Text>
+            <AppText variant="bold" style={[styles.modalTitle, { color: text }]}>
+              Tipo
+            </AppText>
             {TIPOS_SAIDA.map((item, index) => {
               const ativo = tipo === item.id;
               const ultimo = index === TIPOS_SAIDA.length - 1;
@@ -1125,12 +1037,12 @@ export default function ProjecaoGastos() {
                   onPress={() => escolherTipo(item.id)}
                 >
                   <View style={{ flex: 1, paddingRight: 8 }}>
-                    <Text style={[styles.pickerTitle, { color: text }]}>
+                    <AppText variant="medium" style={[styles.pickerTitle, { color: text }]}>
                       {item.id}
-                    </Text>
-                    <Text style={[styles.pickerEx, { color: muted }]}>
+                    </AppText>
+                    <AppText variant="regular" style={[styles.pickerEx, { color: muted }]}>
                       {item.exemplo}
-                    </Text>
+                    </AppText>
                   </View>
                   {ativo && (
                     <Ionicons name="checkmark" size={18} color={principal} />
@@ -1142,7 +1054,6 @@ export default function ProjecaoGastos() {
         </Pressable>
       </Modal>
 
-      {/* Modal de Escolha de Ministério */}
       <Modal
         visible={modalMinisterio}
         transparent
@@ -1155,9 +1066,11 @@ export default function ProjecaoGastos() {
         >
           <Pressable
             style={[styles.pickerCard, { backgroundColor: card }]}
-            onPress={() => { }}
+            onPress={() => {}}
           >
-            <Text style={[styles.modalTitle, { color: text }]}>Ministério</Text>
+            <AppText variant="bold" style={[styles.modalTitle, { color: text }]}>
+              Ministério
+            </AppText>
             <ScrollView style={{ maxHeight: 360 }}>
               <TouchableOpacity
                 style={[
@@ -1172,9 +1085,9 @@ export default function ProjecaoGastos() {
                   setModalMinisterio(false);
                 }}
               >
-                <Text style={[styles.pickerTitle, { color: muted }]}>
+                <AppText variant="medium" style={[styles.pickerTitle, { color: muted }]}>
                   Nenhum
-                </Text>
+                </AppText>
                 {!ministerio && (
                   <Ionicons name="checkmark" size={18} color={principal} />
                 )}
@@ -1197,9 +1110,9 @@ export default function ProjecaoGastos() {
                       setModalMinisterio(false);
                     }}
                   >
-                    <Text style={[styles.pickerTitle, { color: text }]}>
+                    <AppText variant="medium" style={[styles.pickerTitle, { color: text }]}>
                       {m}
-                    </Text>
+                    </AppText>
                     {ativo && (
                       <Ionicons name="checkmark" size={18} color={principal} />
                     )}
@@ -1223,25 +1136,107 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   headerBlock: { marginBottom: 8 },
-  kpiSingle: { borderRadius: 16, padding: 14, marginBottom: 12 },
-  kpiLabel: { fontSize: 12, fontFamily: "Roboto-Light", marginBottom: 4 },
-  kpiValue: { fontSize: 22, fontFamily: "Roboto-Bold" },
-  addBtn: {
-    height: 48,
-    borderRadius: 14,
+  periodoCard: {
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 10,
+  },
+  periodoHeader: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
+    justifyContent: "space-between",
+  },
+  periodoTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
     gap: 8,
+  },
+  periodoLabel: {
+    fontSize: 13,
+  },
+  kpiCard: {
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  plusBtnRight: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  kpiInfoCol: {
+    flex: 1,
+  },
+  kpiLabel: { fontSize: 12, marginBottom: 2 },
+  kpiValue: { fontSize: 22 },
+  decisaoBox: {
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 10,
+  },
+  previstosBox: {
+    borderRadius: 16,
+    padding: 14,
     marginBottom: 8,
   },
-  addBtnText: { color: "#fff", fontSize: 15, fontFamily: "Roboto-Bold" },
-  empty: { marginTop: 40, alignItems: "center", paddingHorizontal: 24 },
-  emptyTitle: { marginTop: 12, fontSize: 16, fontFamily: "Roboto-Medium" },
-  emptyText: {
-    marginTop: 14,
+  statusHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+    marginBottom: 6,
+  },
+  badge: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 10,
+  },
+  badgeText: {
+    fontSize: 12,
+  },
+  baseMesesTxt: {
+    fontSize: 11,
+  },
+  statusResumo: {
     fontSize: 13,
-    fontFamily: "Roboto-Regular",
+    lineHeight: 18,
+  },
+  divider: {
+    height: StyleSheet.hairlineWidth,
+    marginVertical: 10,
+  },
+  linhaDetalhe: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+    paddingVertical: 3,
+  },
+  detalheLabel: {
+    fontSize: 12,
+    flex: 1,
+  },
+  detalheValor: {
+    fontSize: 12,
+  },
+  totalLabel: {
+    fontSize: 13,
+    flex: 1,
+  },
+  totalValor: {
+    fontSize: 14,
+  },
+  empty: { marginTop: 40, alignItems: "center", paddingHorizontal: 24 },
+  emptyTitle: { marginTop: 12, fontSize: 16 },
+  emptyText: {
+    marginTop: 8,
+    fontSize: 13,
     textAlign: "center",
   },
   modalOverlay: {
@@ -1252,7 +1247,7 @@ const styles = StyleSheet.create({
   },
   modalCard: { borderRadius: 20, padding: 16, maxHeight: "92%" },
   pickerCard: { borderRadius: 20, padding: 16, maxHeight: "80%" },
-  modalTitle: { fontSize: 17, fontFamily: "Roboto-Bold", marginBottom: 12 },
+  modalTitle: { fontSize: 17, marginBottom: 12 },
   field: {
     borderRadius: 16,
     paddingHorizontal: 14,
@@ -1261,7 +1256,6 @@ const styles = StyleSheet.create({
   },
   fieldLabel: {
     fontSize: 11,
-    fontFamily: "Roboto-Regular",
     marginBottom: 4,
   },
   fieldRow: {
@@ -1270,13 +1264,12 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: 8,
   },
-  fieldValue: { fontSize: 15, fontFamily: "Roboto-Medium", flex: 1 },
-  fieldInput: { fontSize: 15, fontFamily: "Roboto-Regular", padding: 0 },
-  hint: { fontSize: 13, fontFamily: "Roboto-Regular", marginBottom: 8 },
+  fieldValue: { fontSize: 15, flex: 1 },
+  fieldInput: { fontSize: 15, padding: 0 },
   modalActions: {
     flexDirection: "row",
     gap: 10,
-    marginTop: 6,
+    marginTop: 12,
     marginBottom: 8,
   },
   btnCancel: {
@@ -1285,14 +1278,14 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     alignItems: "center",
   },
-  btnCancelText: { fontSize: 14, fontFamily: "Roboto-Medium" },
+  btnCancelText: { fontSize: 14 },
   btnOk: {
     flex: 1,
     paddingVertical: 12,
     borderRadius: 12,
     alignItems: "center",
   },
-  btnOkText: { fontSize: 14, fontFamily: "Roboto-Bold", color: "#fff" },
+  btnOkText: { fontSize: 14, color: "#fff" },
   pickerItem: {
     flexDirection: "row",
     alignItems: "center",
@@ -1300,11 +1293,10 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     gap: 12,
   },
-  pickerTitle: { fontSize: 15, fontFamily: "Roboto-Medium" },
+  pickerTitle: { fontSize: 15 },
   pickerEx: {
     marginTop: 3,
     fontSize: 12,
-    fontFamily: "Roboto-Regular",
     lineHeight: 16,
   },
 });

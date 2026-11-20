@@ -1,3 +1,10 @@
+/**
+ * RESPONSABILIDADE DESTE ARQUIVO (Page):
+ * Tela de Autenticação (Login / Cadastro / Recuperação de Senha).
+ * - Coleta as credenciais do usuário (e-mail, senha e nome).
+ * - Aciona os métodos de autenticação provindos do AuthContext (Google, E-mail, Cadastro, Redefinição).
+ * - Trata erros de autenticação do Firebase exibindo alertas amigáveis ao usuário.
+ */
 import { useState } from "react";
 import {
   View,

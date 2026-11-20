@@ -1,5 +1,11 @@
-// src/screens/Dizimos.js
-import { useContext, useEffect, useMemo, useState } from "react";
+/**
+ * RESPONSABILIDADE DESTE ARQUIVO (Page):
+ * Tela de Listagem e Controle de Dízimos.
+ * - Permite selecionar o mês e ano para filtragem dos dízimos arrecadados.
+ * - Exibe o somatório total do período selecionado.
+ * - Renderiza a lista de dízimos respeitando as regras de privacidade de exibição de nomes.
+ */
+import { useEffect, useMemo, useState } from "react";
 import {
   View,
   Text,
@@ -9,12 +15,19 @@ import {
 } from "react-native";
 import { useTheme } from "@react-navigation/native";
 import Ionicons from "react-native-vector-icons/Ionicons";
-import { AppContext } from "../context/AppContext";
 import Load from "../componentes/Load";
 import SwipeCard from "../componentes/SwipeCard";
 import SeletorMesAno from "../componentes/SeletorMesAno";
-import ValorOculto from "../componentes/ValorOculto"; 
-import { arred, dataDoItem } from "../utils/financeiro";
+import ValorOculto from "../componentes/ValorOculto";
+import { arred } from "../utils/financeiro";
+
+// 👈 Importando os hooks especializados
+import { useFinanceiro } from "../context/FinanceiroContext";
+import { useIgreja } from "../context/IgrejaContext";
+import { usePreferencias } from "../context/PreferenciasContext";
+
+// 👈 Importando o serviço isolado de dízimos
+import { montarDizimosDoMes } from "../services/dizimosService";
 
 const MESES = [
   "Janeiro",
@@ -31,73 +44,34 @@ const MESES = [
   "Dezembro",
 ];
 
-function isDizimo(item) {
-  const t = String(item?.tipo || "").toLowerCase();
-  return t.includes("dizimo") || t.includes("dízimo");
-}
-
-function montarDizimosDoMes(lista, mes, ano, ocultarNomesApp, ocultarNomesLeitores, isLeitor) {
-  const linhas = [];
-
-  (lista || []).forEach((item) => {
-    if (item?.tipoMovimento !== "entrada") return;
-    if (!isDizimo(item)) return;
-
-    const recebidos = Array.isArray(item.valoresRecebidos)
-      ? item.valoresRecebidos
-      : [];
-
-    const ocultarDizimista = ocultarNomesApp || (isLeitor && ocultarNomesLeitores);
-    const descricaoOriginal = item.descricao || "Dízimo";
-    const descricaoFinal = ocultarDizimista ? "Dízimo" : descricaoOriginal;
-
-    if (recebidos.length > 0) {
-      recebidos.forEach((r, idx) => {
-        const ts = Number(r.data || item.data || 0);
-        if (!ts) return;
-        const d = new Date(ts);
-        if (d.getMonth() !== mes || d.getFullYear() !== ano) return;
-        linhas.push({
-          rowId: `${item.id}_rec_${r.id || idx}`,
-          id: item.id,
-          descricao: descricaoFinal,
-          ocultarDizimista,
-          data: ts,
-          valor: Number(r.valor) || 0,
-        });
-      });
-      return;
-    }
-
-    const ts = dataDoItem(item);
-    if (!ts) return;
-    const d = new Date(ts);
-    if (d.getMonth() !== mes || d.getFullYear() !== ano) return;
-
-    linhas.push({
-      rowId: item.id,
-      id: item.id,
-      descricao: descricaoFinal,
-      ocultarDizimista,
-      data: ts,
-      valor: Number(item.valorRecebidoTotal || item.valorTotal) || 0,
-    });
-  });
-
-  return linhas.sort((a, b) => (b.data || 0) - (a.data || 0));
-}
-
 export default function Dizimos() {
+  // 👈 Consumindo do FinanceiroContext
   const {
     dadosFinancas,
     load,
     setLoad,
     HistoricoMovimentos,
     formatoMoeda,
-    ocultarNomesApp,
-    ocultarNomesLeitores, // 👈 Consumido do contexto
-    igrejaAtiva,          // 👈 Consumido para checar o papel do usuário
-  } = useContext(AppContext);
+  } = useFinanceiro();
+
+  // 👈 Consumindo do IgrejaContext
+  const { igrejaAtiva } = useIgreja();
+
+  // 👈 Fallback de PreferenciasContext caso igrejaAtiva.privacidade ainda não tenha o campo
+  const {
+    ocultarNomesApp: prefOcultarNomesApp,
+    ocultarNomesLeitores: prefOcultarNomesLeitores,
+  } = usePreferencias();
+
+  const privacidadeIgreja = igrejaAtiva?.privacidade;
+  const ocultarNomesApp =
+    typeof privacidadeIgreja?.ocultarNomesApp === "boolean"
+      ? privacidadeIgreja.ocultarNomesApp
+      : !!prefOcultarNomesApp;
+  const ocultarNomesLeitores =
+    typeof privacidadeIgreja?.ocultarNomesLeitores === "boolean"
+      ? privacidadeIgreja.ocultarNomesLeitores
+      : !!prefOcultarNomesLeitores;
 
   const { colors, dark } = useTheme();
   const agora = new Date();
@@ -113,7 +87,7 @@ export default function Dizimos() {
   const tint = dark ? "#1A2A3D" : "#E3F2FD";
   const iconColor = dark ? "#64B5F6" : "#1565C0";
 
-  const isLeitor = igrejaAtiva?.papel === "leitura"; // 👈 Valida se o usuário atual é leitor
+  const isLeitor = igrejaAtiva?.papel === "leitura";
 
   useEffect(() => {
     carregar();
@@ -132,7 +106,15 @@ export default function Dizimos() {
   };
 
   const linhas = useMemo(
-    () => montarDizimosDoMes(dadosFinancas, mes, ano, ocultarNomesApp, ocultarNomesLeitores, isLeitor),
+    () =>
+      montarDizimosDoMes(
+        dadosFinancas,
+        mes,
+        ano,
+        ocultarNomesApp,
+        ocultarNomesLeitores,
+        isLeitor
+      ),
     [dadosFinancas, mes, ano, ocultarNomesApp, ocultarNomesLeitores, isLeitor]
   );
 
@@ -164,7 +146,15 @@ export default function Dizimos() {
               onChangeAno={setAno}
             />
 
-            <View style={[styles.totalWrap, { borderTopColor: colors.border || (dark ? "#333" : "#ececec") }]}>
+            <View
+              style={[
+                styles.totalWrap,
+                {
+                  borderTopColor:
+                    colors.border || (dark ? "#333" : "#ececec"),
+                },
+              ]}
+            >
               <Text style={[styles.totalLabel, { color: muted }]}>
                 {MESES[mes]} {ano}
               </Text>
@@ -176,7 +166,10 @@ export default function Dizimos() {
         }
         renderItem={({ item }) => {
           const TituloItem = item.ocultarDizimista ? (
-            <ValorOculto size="small" style={{ alignSelf: 'flex-start', marginVertical: 4 }} />
+            <ValorOculto
+              size="small"
+              style={{ alignSelf: "flex-start", marginVertical: 4 }}
+            />
           ) : (
             item.descricao
           );
@@ -219,14 +212,6 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
     gap: 8,
   },
-  header: {
-    marginBottom: 8,
-  },
-  totalCard: {
-    borderRadius: 18,
-    padding: 16,
-    marginBottom: 6,
-  },
   block: {
     borderRadius: 18,
     padding: 14,
@@ -246,11 +231,6 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontFamily: "Roboto-Bold",
     letterSpacing: -0.4,
-  },
-  totalQtd: {
-    marginTop: 4,
-    fontSize: 12,
-    fontFamily: "Roboto-Regular",
   },
   emptyContainer: {
     marginTop: 40,

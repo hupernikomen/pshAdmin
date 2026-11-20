@@ -1,0 +1,404 @@
+/**
+ * RESPONSABILIDADE DESTE CONTEXTO:
+ * Gerencia todas as operações financeiras, saldos, reservas e lixeira da igreja ativa:
+ * - Busca e mantém o histórico de registros financeiros (entradas e saídas)
+ * - Calcula saldo realizado, saldo disponível (caixa livre), a receber, a pagar e projeções
+ * - Gerencia Caixinhas e Reservas (carregar, criar, depositar, retirar, excluir e autocriar reserva)
+ * - Controla registros enviados para a Lixeira
+ * - Fornece formatadores monetários e auxiliares de data financeira
+ */
+import React, {
+  createContext,
+  useEffect,
+  useState,
+  useContext,
+  useRef,
+} from "react";
+import { db } from "../firebaseConnection";
+import {
+  doc,
+  collection,
+  getDocs,
+  query,
+  where,
+  addDoc,
+  updateDoc,
+  deleteDoc,
+  orderBy,
+} from "firebase/firestore";
+import { AuthContext } from "./AuthContext";
+import { IgrejaContext } from "./IgrejaContext";
+import {
+  arred as arredondarMoney,
+  calcularSaldoRealizado,
+  totaisPendentes,
+} from "../utils/financeiro";
+
+export const FinanceiroContext = createContext({});
+
+export function FinanceiroProvider({ children }) {
+  const { user, uid } = useContext(AuthContext);
+  const { igrejaAtiva, getIgrejaId, podeEditarFinanceiro } =
+    useContext(IgrejaContext);
+
+  const [resumoFinanceiro, setResumoFinanceiro] = useState([]);
+  const [saldo, setSaldo] = useState(0);
+  const [dadosFinancas, setDadosFinanceiros] = useState([]);
+  const [futurosTotal, setFuturosTotal] = useState(0);
+  const [dadosParcelas, setDadosParcelas] = useState([]);
+  const [load, setLoad] = useState(false);
+  const [swipedItemId, setSwipedItemId] = useState(null);
+  const [usuarioDoAS, setUsuarioDoAS] = useState(null);
+  const [notificacao, setNotificacao] = useState("");
+  const [lixo, setLixo] = useState([]);
+  const [aviso, setAviso] = useState({});
+
+  const [caixinhas, setCaixinhas] = useState([]);
+  const [totalReservado, setTotalReservado] = useState(0);
+  const [financasProntas, setFinancasProntas] = useState(false);
+
+  const criandoReservaRef = useRef(false);
+
+  function getUserId() {
+    return uid || user?.uid || null;
+  }
+
+  function podeGerarPdf() {
+    return true;
+  }
+
+  useEffect(() => {
+    if (!igrejaAtiva?.id) {
+      setDadosFinanceiros([]);
+      setCaixinhas([]);
+      setSaldo(0);
+      setTotalReservado(0);
+      setFinancasProntas(true);
+      return;
+    }
+
+    let cancelled = false;
+    (async () => {
+      setFinancasProntas(false);
+      try {
+        await Promise.all([HistoricoMovimentos(), CarregarCaixinhas()]);
+      } finally {
+        if (!cancelled) setFinancasProntas(true);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [igrejaAtiva?.id]);
+
+  async function HistoricoMovimentos() {
+    const igrejaId = getIgrejaId();
+    if (!igrejaId) {
+      setDadosFinanceiros([]);
+      setSaldo(0);
+      return [];
+    }
+
+    try {
+      let lista = [];
+
+      try {
+        const q = query(
+          collection(db, "registros"),
+          where("igrejaId", "==", igrejaId),
+          orderBy("reg", "desc")
+        );
+        const snap = await getDocs(q);
+        lista = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      } catch (errIndex) {
+        const q2 = query(
+          collection(db, "registros"),
+          where("igrejaId", "==", igrejaId)
+        );
+        const snap2 = await getDocs(q2);
+        lista = snap2.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => (b.reg || b.data || 0) - (a.reg || a.data || 0));
+      }
+
+      setDadosFinanceiros(lista);
+      setSaldo(calcularSaldoRealizado(lista));
+      return lista;
+    } catch (e) {
+      console.log("Erro HistoricoMovimentos:", e);
+      setDadosFinanceiros([]);
+      setSaldo(0);
+      return [];
+    }
+  }
+
+  async function ResumoFinanceiro() {
+    return HistoricoMovimentos();
+  }
+
+  async function BuscarSaldo() {
+    const lista = await HistoricoMovimentos();
+    return calcularSaldoRealizado(lista);
+  }
+
+  async function garantirReservaEmergencia(igrejaId, listaAtual) {
+    const jaExiste = (listaAtual || []).some(
+      (c) => c.nome === "Reserva de emergência"
+    );
+    if (jaExiste) return null;
+
+    if (criandoReservaRef.current) return null;
+    criandoReservaRef.current = true;
+
+    try {
+      const userId = getUserId();
+      const agora = Date.now();
+
+      const docRef = await addDoc(collection(db, "caixinhas"), {
+        igrejaId,
+        idUsuario: userId,
+        nome: "Reserva de emergência",
+        valor: 0,
+        editavel: false,
+        naoExcluir: true,
+        reg: agora,
+        createdAt: agora,
+      });
+
+      return {
+        id: docRef.id,
+        igrejaId,
+        idUsuario: userId,
+        nome: "Reserva de emergência",
+        valor: 0,
+        editavel: false,
+        naoExcluir: true,
+        reg: agora,
+        createdAt: agora,
+      };
+    } catch (err) {
+      console.log("Erro ao autocriar Reserva de emergência:", err);
+      return null;
+    } finally {
+      criandoReservaRef.current = false;
+    }
+  }
+
+  async function CarregarCaixinhas() {
+    const igrejaId = getIgrejaId();
+    if (!igrejaId) {
+      setCaixinhas([]);
+      setTotalReservado(0);
+      return [];
+    }
+
+    try {
+      let lista = [];
+
+      try {
+        const q = query(
+          collection(db, "caixinhas"),
+          where("igrejaId", "==", igrejaId),
+          orderBy("reg", "desc")
+        );
+        const snap = await getDocs(q);
+        lista = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      } catch (e) {
+        const q2 = query(
+          collection(db, "caixinhas"),
+          where("igrejaId", "==", igrejaId)
+        );
+        const snap2 = await getDocs(q2);
+        lista = snap2.docs.map((d) => ({ id: d.id, ...d.data() }));
+      }
+
+      if (podeEditarFinanceiro()) {
+        const novaCaixinha = await garantirReservaEmergencia(igrejaId, lista);
+        if (novaCaixinha) {
+          lista.unshift(novaCaixinha);
+        }
+      }
+
+      setCaixinhas(lista);
+      const total = lista.reduce((acc, c) => acc + (Number(c.valor) || 0), 0);
+      setTotalReservado(arredondarMoney(total));
+      return lista;
+    } catch (e2) {
+      console.log("Erro geral CarregarCaixinhas:", e2);
+      setCaixinhas([]);
+      setTotalReservado(0);
+      return [];
+    }
+  }
+
+  async function CriarCaixinha(nome, valorInicial = 0) {
+    const igrejaId = getIgrejaId();
+    const userId = getUserId();
+    if (!igrejaId) throw new Error("Nenhuma igreja ativa.");
+    if (!podeEditarFinanceiro()) throw new Error("Sem permissão.");
+
+    const valor = arredondarMoney(valorInicial);
+    if (valor > 0) {
+      const disponivel = arredondarMoney(
+        (Number(saldo) || 0) - (Number(totalReservado) || 0)
+      );
+      if (valor > disponivel + 0.001) {
+        throw new Error(
+          "Valor maior que o caixa geral disponível para reservar."
+        );
+      }
+    }
+
+    await addDoc(collection(db, "caixinhas"), {
+      igrejaId,
+      idUsuario: userId,
+      nome: String(nome || "").trim(),
+      valor,
+      reg: Date.now(),
+      createdAt: Date.now(),
+    });
+    await CarregarCaixinhas();
+  }
+
+  async function DepositarNaCaixinha(caixinhaId, valor) {
+    if (!podeEditarFinanceiro()) throw new Error("Sem permissão.");
+    const v = arredondarMoney(valor);
+    if (v <= 0) throw new Error("Valor inválido.");
+
+    const disponivel = arredondarMoney(
+      (Number(saldo) || 0) - (Number(totalReservado) || 0)
+    );
+    if (v > disponivel + 0.001) {
+      throw new Error(
+        "Valor maior que o caixa geral disponível para reservar."
+      );
+    }
+
+    const cx = caixinhas.find((c) => c.id === caixinhaId);
+    if (!cx) throw new Error("Caixinha não encontrada.");
+    await updateDoc(doc(db, "caixinhas", caixinhaId), {
+      valor: arredondarMoney((Number(cx.valor) || 0) + v),
+    });
+    await CarregarCaixinhas();
+  }
+
+  async function RetirarDaCaixinha(caixinhaId, valor) {
+    if (!podeEditarFinanceiro()) throw new Error("Sem permissão.");
+    const v = arredondarMoney(valor);
+    if (v <= 0) throw new Error("Valor inválido.");
+    const cx = caixinhas.find((c) => c.id === caixinhaId);
+    if (!cx) throw new Error("Caixinha não encontrada.");
+    const atual = Number(cx.valor) || 0;
+    if (v > atual + 0.001) throw new Error("Saldo insuficiente na caixinha.");
+    await updateDoc(doc(db, "caixinhas", caixinhaId), {
+      valor: arredondarMoney(atual - v),
+    });
+    await CarregarCaixinhas();
+  }
+
+  async function ExcluirCaixinha(caixinhaId) {
+    if (!podeEditarFinanceiro()) throw new Error("Sem permissão.");
+    await deleteDoc(doc(db, "caixinhas", caixinhaId));
+    await CarregarCaixinhas();
+  }
+
+  async function BuscarLixeira() {
+    const igrejaId = getIgrejaId();
+    if (!igrejaId) {
+      setLixo([]);
+      return;
+    }
+    try {
+      const q = query(
+        collection(db, "lixeira"),
+        where("igrejaId", "==", igrejaId),
+        orderBy("dataexclusao", "desc")
+      );
+      const snap = await getDocs(q);
+      setLixo(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    } catch (e) {
+      console.log("Erro BuscarLixeira:", e);
+    }
+  }
+
+  function obterNomeMes(mes) {
+    const nomes = [
+      "Janeiro",
+      "Fevereiro",
+      "Março",
+      "Abril",
+      "Maio",
+      "Junho",
+      "Julho",
+      "Agosto",
+      "Setembro",
+      "Outubro",
+      "Novembro",
+      "Dezembro",
+    ];
+    return nomes[mes] || "";
+  }
+
+  const formatoMoeda = new Intl.NumberFormat("pt-BR", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+
+  const saldoDisponivel = arredondarMoney(
+    (Number(saldo) || 0) - (Number(totalReservado) || 0)
+  );
+
+  const { totalAReceber, totalAPagar } = totaisPendentes(dadosFinancas);
+  const saldoProjetado = arredondarMoney(
+    (Number(saldo) || 0) + totalAReceber - totalAPagar
+  );
+
+  return (
+    <FinanceiroContext.Provider
+      value={{
+        dadosFinancas,
+        resumoFinanceiro,
+        saldo,
+        saldoDisponivel,
+        totalReservado,
+        totalAReceber,
+        totalAPagar,
+        saldoProjetado,
+        caixinhas,
+        futurosTotal,
+        dadosParcelas,
+        lixo,
+        load,
+        setLoad,
+        financasProntas,
+        usuarioDoAS,
+        setUsuarioDoAS,
+        aviso,
+        setAviso,
+        notificacao,
+        setNotificacao,
+        swipedItemId,
+        setSwipedItemId,
+        HistoricoMovimentos,
+        ResumoFinanceiro,
+        BuscarSaldo,
+        BuscarLixeira,
+        obterNomeMes,
+        formatoMoeda,
+        CarregarCaixinhas,
+        CriarCaixinha,
+        DepositarNaCaixinha,
+        RetirarDaCaixinha,
+        ExcluirCaixinha,
+        podeGerarPdf,
+      }}
+    >
+      {children}
+    </FinanceiroContext.Provider>
+  );
+}
+
+export function useFinanceiro() {
+  return useContext(FinanceiroContext);
+}

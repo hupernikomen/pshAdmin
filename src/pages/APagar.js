@@ -1,4 +1,11 @@
-import { useContext, useMemo, useState } from "react";
+/**
+ * RESPONSABILIDADE DESTE ARQUIVO (Page):
+ * Tela de Gestão de Despesas "A Pagar".
+ * - Exibe despesas pendentes, contas futuras e parcelas em aberto.
+ * - Permite registrar pagamentos utilizando o caixa livre ou saldos de Caixinhas.
+ * - Gerencia exclusões com devolução automática para caixinhas e restrições para itens com pagamentos efetuados.
+ */
+import { useMemo, useState } from "react";
 import {
   View,
   Text,
@@ -15,7 +22,6 @@ import {
 import { useTheme } from "@react-navigation/native";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import Ionicons from "react-native-vector-icons/Ionicons";
-import { AppContext } from "../context/AppContext";
 import { db } from "../firebaseConnection";
 import {
   doc,
@@ -30,6 +36,19 @@ import SwipeCard from "../componentes/SwipeCard";
 import { useAuth } from "../context/AuthContext";
 import { useAppAlert } from "../context/AlertContext";
 import { arred, tsDoDia } from "../utils/financeiro";
+
+// 👈 Importando os novos hooks especializados
+import { useFinanceiro } from "../context/FinanceiroContext";
+import { useIgreja } from "../context/IgrejaContext";
+
+// 👈 Importando o serviço isolado de A Pagar
+import {
+  montarDevolucoesCaixinha,
+  proximaParcelaAberta,
+  podeBaixarParcela,
+  temPrestacaoPaga,
+  montarItensAPagar,
+} from "../services/aPagarService";
 
 function parseNumero(txt) {
   if (txt === null || txt === undefined) return 0;
@@ -49,67 +68,8 @@ function parseNumero(txt) {
   return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
 }
 
-function montarDevolucoesCaixinha(item) {
-  const map = new Map();
-  const add = (cxId, valor) => {
-    if (!cxId || !(valor > 0)) return;
-    map.set(cxId, arred((map.get(cxId) || 0) + valor));
-  };
-
-  const pagos = Array.isArray(item.valoresPagos) ? item.valoresPagos : [];
-  pagos.forEach((p) => {
-    if (p?.origemPagamento === "caixinha" && p.caixinhaId) {
-      add(p.caixinhaId, Number(p.valor) || 0);
-    }
-  });
-
-  const parcelas = Array.isArray(item.parcelas) ? item.parcelas : [];
-  parcelas.forEach((p) => {
-    if (
-      p?.status === "paga" &&
-      p?.origemPagamento === "caixinha" &&
-      p.caixinhaId
-    ) {
-      const ja = pagos.some(
-        (vp) =>
-          vp.parcelaNumero === p.numero &&
-          vp.origemPagamento === "caixinha" &&
-          vp.caixinhaId === p.caixinhaId
-      );
-      if (!ja) add(p.caixinhaId, Number(p.valor) || 0);
-    }
-  });
-
-  return map;
-}
-
-/** Primeira parcela ainda aberta deste registro. */
-function proximaParcelaAberta(item) {
-  const parcelas = Array.isArray(item?.parcelas) ? item.parcelas : [];
-  const abertas = parcelas
-    .filter((p) => p.status === "aberta" || !p.status)
-    .sort((a, b) => (Number(a.numero) || 0) - (Number(b.numero) || 0));
-  return abertas[0] || null;
-}
-
-/** Só a próxima da fila pode receber baixa. */
-function podeBaixarParcela(item) {
-  if (!item?.isParcela) return true;
-  const proxima = proximaParcelaAberta(item);
-  if (!proxima) return true;
-  return Number(proxima.numero) === Number(item.parcelaNumero);
-}
-
-/** Verifica se o registro já teve alguma prestação/pagamento efetuado. */
-function temPrestacaoPaga(item) {
-  const pagoTotal = Number(item.valorPagoTotal) || 0;
-  if (pagoTotal > 0) return true;
-
-  const parcelas = Array.isArray(item.parcelas) ? item.parcelas : [];
-  return parcelas.some((p) => p.status === "paga" || p.status === "quitada" || !!p.pagoEm);
-}
-
 export default function APagar() {
+  // 👈 Consumindo do FinanceiroContext
   const {
     dadosFinancas,
     load,
@@ -123,10 +83,10 @@ export default function APagar() {
     DepositarNaCaixinha,
     CarregarCaixinhas,
     ResumoFinanceiro,
-    podeEditarFinanceiro,
-    igrejaAtiva,
-    getIgrejaId,
-  } = useContext(AppContext);
+  } = useFinanceiro();
+
+  // 👈 Consumindo do IgrejaContext
+  const { igrejaAtiva, getIgrejaId, podeEditarFinanceiro } = useIgreja();
 
   const { showAlert } = useAppAlert();
   const { colors, dark } = useTheme();
@@ -163,50 +123,10 @@ export default function APagar() {
     setRefreshing(false);
   };
 
-  const pendentes = useMemo(() => {
-    const lista = [];
-
-    (dadosFinancas || []).forEach((i) => {
-      if (i.tipoMovimento !== "saida") return;
-      if (i.status === "quitada") return;
-
-      const parcelas = Array.isArray(i.parcelas) ? i.parcelas : [];
-
-      if (parcelas.length > 0) {
-        parcelas.forEach((p) => {
-          if (p.status !== "aberta") return;
-          lista.push({
-            ...i,
-            isParcela: true,
-            rowId: `${i.id}_p${p.numero}`,
-            parcelaNumero: p.numero,
-            parcelaTotal: i.quantidadeParcelas || parcelas.length,
-            falta: arred(p.valor),
-            vencimento: p.vencimento,
-            parcelaRef: p,
-          });
-        });
-        return;
-      }
-
-      const total = Number(i.valorTotal) || 0;
-      const pago = Number(i.valorPagoTotal) || 0;
-      if (total > pago) {
-        lista.push({
-          ...i,
-          isParcela: false,
-          rowId: i.id,
-          falta: arred(total - pago),
-        });
-      }
-    });
-
-    return lista.sort((a, b) => {
-      const da = a.vencimento || a.data || 0;
-      const db_ = b.vencimento || b.data || 0;
-      return da - db_;
-    });
-  }, [dadosFinancas]);
+  const pendentes = useMemo(
+    () => montarItensAPagar(dadosFinancas),
+    [dadosFinancas]
+  );
 
   function avisarForaDeOrdem(item) {
     const proxima = proximaParcelaAberta(item);
@@ -263,7 +183,6 @@ export default function APagar() {
       return;
     }
 
-    // Segurança extra: impede exclusão se houver prestação paga
     if (temPrestacaoPaga(item)) {
       showAlert({
         title: "Ação não permitida",
@@ -276,8 +195,8 @@ export default function APagar() {
     const extra =
       pago > 0
         ? `\n\nJá existem R$ ${formatoMoeda.format(
-          pago
-        )} pagos neste registro. Valores de caixinha serão devolvidos e o lançamento inteiro será removido.`
+            pago
+          )} pagos neste registro. Valores de caixinha serão devolvidos e o lançamento inteiro será removido.`
         : item.isParcela
           ? "\n\nTodo o registro (incluindo outras parcelas) será removido."
           : "";
@@ -552,10 +471,10 @@ export default function APagar() {
           const dataRef = item.vencimento || item.data;
           const dataStr = dataRef
             ? new Date(dataRef).toLocaleDateString("pt-BR", {
-              day: "2-digit",
-              month: "2-digit",
-              year: "2-digit",
-            })
+                day: "2-digit",
+                month: "2-digit",
+                year: "2-digit",
+              })
             : "--/--/--";
 
           const liberada = podeBaixarParcela(item);
@@ -565,7 +484,6 @@ export default function APagar() {
             ? `${item.parcelaNumero}/${item.parcelaTotal} · ${dataStr}`
             : `${item.tipo || "Saída"} · ${dataStr}`;
 
-          // Constrói a lista de ações: se já houver pagamento efetuado, omite o botão de excluir
           const actions = [];
           if (podeEditar) {
             actions.push({
@@ -619,7 +537,7 @@ export default function APagar() {
           >
             <Pressable
               style={[styles.modalCard, { backgroundColor: card }]}
-              onPress={() => { }}
+              onPress={() => {}}
             >
               <Text style={[styles.modalTitle, { color: text }]}>
                 {itemSel?.isParcela ? "Pagar parcela" : "Registrar pagamento"}

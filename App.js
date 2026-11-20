@@ -4,7 +4,6 @@ import {
   StatusBar,
   View,
   ActivityIndicator,
-  Platform,
   Text,
   TouchableOpacity,
   StyleSheet,
@@ -13,56 +12,19 @@ import { NavigationContainer } from "@react-navigation/native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import changeNavigationBarColor from "react-native-navigation-bar-color";
 import Ionicons from "react-native-vector-icons/Ionicons";
-import SpInAppUpdates, { IAUUpdateKind } from "sp-react-native-in-app-updates";
 
 import AppAlert from "./src/componentes/AppAlert";
 import AuthProvider, { AuthContext } from "./src/context/AuthContext";
-import AppProvider, { AppContext } from "./src/context/AppContext";
+import { IgrejaProvider, useIgreja } from "./src/context/IgrejaContext";
+import { FinanceiroProvider, useFinanceiro } from "./src/context/FinanceiroContext";
+import { PreferenciasProvider } from "./src/context/PreferenciasContext";
 import AlertProvider from "./src/context/AlertContext";
 import ThemeProvider, { useAppTheme } from "./src/context/ThemeContext";
 import Rotas from "./src/rotas";
 import Login from "./src/pages/Login";
 import { PRINCIPAL } from "./src/theme";
 import Load from "./src/componentes/Load";
-
-// Hook simples para verificar atualização no Android via Play Store
-function useVerificarAtualizacao() {
-  useEffect(() => {
-    if (Platform.OS !== "android") return;
-
-    try {
-      const inAppUpdates = new SpInAppUpdates(true);
-
-      inAppUpdates
-        .checkNeedsUpdate()
-        .then((result) => {
-          console.log("Resultado da verificação:", result);
-
-          if (!result?.shouldUpdate) return;
-
-          let updateType = null;
-
-          if (result.isFlexibleUpdateAllowed) {
-            updateType = IAUUpdateKind.FLEXIBLE;
-          } else if (result.isImmediateUpdateAllowed) {
-            updateType = IAUUpdateKind.IMMEDIATE;
-          }
-
-          if (!updateType) return;
-
-          inAppUpdates.startUpdate({
-            updateType,
-            updatePriority: 5,
-          });
-        })
-        .catch((err) => {
-          console.log("Erro na checagem de update:", err);
-        });
-    } catch (e) {
-      console.log("Erro geral:", e);
-    }
-  }, []);
-}
+import { verificarAtualizacaoApp } from "./src/services/atualizacaoService";
 
 function TelaSemConexao({ colors, onRetry, carregando }) {
   const principal = colors?.principal || PRINCIPAL;
@@ -72,7 +34,10 @@ function TelaSemConexao({ colors, onRetry, carregando }) {
   const card = colors?.card || "#fff";
 
   return (
-    <SafeAreaView style={[stylesOffline.root, { backgroundColor: bg }]} edges={["top", "bottom"]}>
+    <SafeAreaView
+      style={[stylesOffline.root, { backgroundColor: bg }]}
+      edges={["top", "bottom"]}
+    >
       <View style={[stylesOffline.iconWrap, { backgroundColor: card }]}>
         <Ionicons name="cloud-offline-outline" size={36} color={muted} />
       </View>
@@ -149,23 +114,22 @@ function AppNavigator() {
   const { user, authPronto } = useContext(AuthContext);
   const {
     igrejasProntas,
-    financasProntas,
     igrejasDoUsuario,
     semConexao,
     carregarIgrejasDoUsuario,
     igrejaAtiva,
-  } = useContext(AppContext);
+  } = useIgreja();
+  const { financasProntas } = useFinanceiro();
   const { tema, ready } = useAppTheme();
   const { colors } = tema;
 
-  // 🛡️ Estado extra de estabilização para evitar qualquer piscada de transição prematura
   const [estabilizado, setEstabilizado] = useState(false);
 
-  useVerificarAtualizacao();
+  useEffect(() => {
+    verificarAtualizacaoApp();
+  }, []);
 
   useEffect(() => {
-    if (Platform.OS !== "android") return;
-
     const barColor = tema.dark ? "#131313" : "#f4f5f7";
     const lightIcons = !tema.dark;
 
@@ -181,11 +145,10 @@ function AppNavigator() {
     user &&
     (!igrejasProntas ||
       !financasProntas ||
-      (igrejasDoUsuario.length > 0 && !igrejaAtiva));
+      ((igrejasDoUsuario || []).length > 0 && !igrejaAtiva));
 
   const estaPronto = ready && authPronto && !estaCarregandoDados;
 
-  // Timer de estabilização de renderização para blindar contra flickering de tela
   useEffect(() => {
     if (estaPronto) {
       const timer = setTimeout(() => {
@@ -209,7 +172,10 @@ function AppNavigator() {
           backgroundColor="transparent"
           translucent
         />
-        <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }} edges={["top", "bottom"]}>
+        <SafeAreaView
+          style={{ flex: 1, backgroundColor: colors.background }}
+          edges={["top", "bottom"]}
+        >
           <Login />
         </SafeAreaView>
         <AppAlert />
@@ -251,13 +217,17 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <ThemeProvider>
-        <AlertProvider>
-          <AuthProvider>
-            <AppProvider>
-              <AppNavigator />
-            </AppProvider>
-          </AuthProvider>
-        </AlertProvider>
+        <PreferenciasProvider>
+          <AlertProvider>
+            <AuthProvider>
+              <IgrejaProvider>
+                <FinanceiroProvider>
+                  <AppNavigator />
+                </FinanceiroProvider>
+              </IgrejaProvider>
+            </AuthProvider>
+          </AlertProvider>
+        </PreferenciasProvider>
       </ThemeProvider>
     </SafeAreaProvider>
   );

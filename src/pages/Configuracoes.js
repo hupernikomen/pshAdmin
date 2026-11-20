@@ -1,5 +1,11 @@
-// src/screens/Configuracoes.js
-import { useContext, useEffect, useRef, useState, useCallback } from "react";
+/**
+ * RESPONSABILIDADE DESTE ARQUIVO (Page):
+ * Tela de Configurações do App e da Igreja Ativa.
+ * - Permite gerenciar o nome da igreja e definir o saldo inicial financeiro.
+ * - Controla as configurações de privacidade e ocultação de nomes de dizimistas no documento da igreja.
+ * - Gerencia o fluxo de agendamento e cancelamento de exclusão definitiva da igreja.
+ */
+import { useEffect, useRef, useState, useCallback } from "react";
 import {
   View,
   Text,
@@ -21,13 +27,38 @@ import {
   where,
 } from "firebase/firestore";
 import { db } from "../firebaseConnection";
-import { AppContext } from "../context/AppContext";
 import { useAuth } from "../context/AuthContext";
 import { useAppAlert } from "../context/AlertContext";
 import { PLAN_CONFIG } from "../constants/appConfig";
+import { useFinanceiro } from "../context/FinanceiroContext";
+import { useIgreja } from "../context/IgrejaContext";
 
 const DIAS_EXCLUSAO = PLAN_CONFIG.DIAS_EXCLUSAO_IGREJA || 3;
 const MS_DIAS_EXCLUSAO = DIAS_EXCLUSAO * 24 * 60 * 60 * 1000;
+
+const PRIVACIDADE_PADRAO = {
+  ocultarNomesDoadores: true,
+  ocultarNomesApp: false,
+  ocultarNomesLeitores: true,
+};
+
+function resolverPrivacidade(privacidadeSalva) {
+  const p = privacidadeSalva || {};
+  return {
+    ocultarNomesDoadores:
+      typeof p.ocultarNomesDoadores === "boolean"
+        ? p.ocultarNomesDoadores
+        : PRIVACIDADE_PADRAO.ocultarNomesDoadores,
+    ocultarNomesApp:
+      typeof p.ocultarNomesApp === "boolean"
+        ? p.ocultarNomesApp
+        : PRIVACIDADE_PADRAO.ocultarNomesApp,
+    ocultarNomesLeitores:
+      typeof p.ocultarNomesLeitores === "boolean"
+        ? p.ocultarNomesLeitores
+        : PRIVACIDADE_PADRAO.ocultarNomesLeitores,
+  };
+}
 
 function parseNumero(txt) {
   if (txt === null || txt === undefined) return 0;
@@ -67,22 +98,17 @@ export default function Configuracoes() {
   const { colors, dark } = useTheme();
   const { uid } = useAuth();
   const { showAlert } = useAppAlert();
+
+  const { HistoricoMovimentos, ResumoFinanceiro } = useFinanceiro();
+
   const {
     igrejaAtiva,
     atualizarNomeIgreja,
     criarIgreja,
     getIgrejaId,
-    HistoricoMovimentos,
-    ResumoFinanceiro,
     carregarIgrejasDoUsuario,
-    ocultarNomesDoadores,
-    setOcultarNomesDoadores,
-    ocultarNomesApp,
-    setOcultarNomesApp,
-    ocultarNomesLeitores,       // 🆕 Novo estado do Context
-    setOcultarNomesLeitores,    // 🆕 Nova função do Context
     podeEditarFinanceiro,
-  } = useContext(AppContext);
+  } = useIgreja();
 
   const [nome, setNome] = useState("");
   const [saldoInicialId, setSaldoInicialId] = useState(null);
@@ -91,18 +117,25 @@ export default function Configuracoes() {
   const [criando, setCriando] = useState(false);
   const [processandoExclusao, setProcessandoExclusao] = useState(false);
 
+  const [privacidadeIgreja, setPrivacidadeIgreja] = useState(() =>
+    resolverPrivacidade(igrejaAtiva?.privacidade)
+  );
+
   const nomeSalvoRef = useRef("");
   const saldoSalvoRef = useRef(null);
   const saldoIdRef = useRef(null);
   const nomeAtualRef = useRef("");
   const valorAtualRef = useRef("");
   const salvandoRef = useRef(false);
+  const privacidadeRef = useRef(privacidadeIgreja);
 
   const semIgreja = !igrejaAtiva?.id;
   const isAdmin = igrejaAtiva?.papel === "admin";
-  
-  const podeFinanceiro = podeEditarFinanceiro ? podeEditarFinanceiro() : (igrejaAtiva?.papel === "admin" || igrejaAtiva?.papel === "tesoureiro");
-  
+
+  const podeFinanceiro = podeEditarFinanceiro
+    ? podeEditarFinanceiro()
+    : igrejaAtiva?.papel === "admin" || igrejaAtiva?.papel === "tesoureiro";
+
   const igrejaId = getIgrejaId?.() || igrejaAtiva?.id || null;
 
   const exclusaoPrevistaEm = Number(igrejaAtiva?.exclusaoPrevistaEm) || 0;
@@ -124,6 +157,30 @@ export default function Configuracoes() {
   useEffect(() => {
     saldoIdRef.current = saldoInicialId;
   }, [saldoInicialId]);
+
+  useEffect(() => {
+    privacidadeRef.current = privacidadeIgreja;
+  }, [privacidadeIgreja]);
+
+  useEffect(() => {
+    if (!igrejaAtiva?.privacidade) return;
+    const resolvida = resolverPrivacidade(igrejaAtiva.privacidade);
+    setPrivacidadeIgreja((atual) => {
+      if (
+        atual.ocultarNomesDoadores === resolvida.ocultarNomesDoadores &&
+        atual.ocultarNomesApp === resolvida.ocultarNomesApp &&
+        atual.ocultarNomesLeitores === resolvida.ocultarNomesLeitores
+      ) {
+        return atual;
+      }
+      return resolvida;
+    });
+  }, [
+    igrejaId,
+    igrejaAtiva?.privacidade?.ocultarNomesDoadores,
+    igrejaAtiva?.privacidade?.ocultarNomesApp,
+    igrejaAtiva?.privacidade?.ocultarNomesLeitores,
+  ]);
 
   useEffect(() => {
     carregar();
@@ -289,6 +346,37 @@ export default function Configuracoes() {
       });
     } finally {
       salvandoRef.current = false;
+    }
+  }
+
+  async function handleTogglePrivacidade(campo, novoValor) {
+    if (semIgreja || !podeFinanceiro || !igrejaId || exclusaoAgendada) {
+      return;
+    }
+
+    const anterior = privacidadeRef.current;
+    const atualizado = {
+      ...anterior,
+      [campo]: Boolean(novoValor),
+    };
+
+    privacidadeRef.current = atualizado;
+    setPrivacidadeIgreja(atualizado);
+
+    try {
+      await updateDoc(doc(db, "igrejas", igrejaId), {
+        privacidade: atualizado,
+        updatedAt: Date.now(),
+      });
+    } catch (e) {
+      console.log("Erro ao salvar privacidade da igreja:", e);
+      privacidadeRef.current = anterior;
+      setPrivacidadeIgreja(anterior);
+      showAlert({
+        title: "Erro",
+        message:
+          e?.message || "Não foi possível salvar a configuração de privacidade.",
+      });
     }
   }
 
@@ -496,8 +584,9 @@ export default function Configuracoes() {
         </View>
       )}
 
-      {/* 🏷️ CATEGORIA 1: Informações da Igreja */}
-      <Text style={[styles.sectionHeader, { color: muted }]}>INFORMAÇÕES DA IGREJA</Text>
+      <Text style={[styles.sectionHeader, { color: muted }]}>
+        INFORMAÇÕES DA IGREJA
+      </Text>
       <View style={[styles.card, { backgroundColor: colors.card }]}>
         <View style={styles.row}>
           <Text style={[styles.rowLabel, { color: colors.text }]}>
@@ -552,87 +641,93 @@ export default function Configuracoes() {
         </View>
       </View>
 
-      {/* 🏷️ CATEGORIA 2: Funcionalidades e Privacidade */}
-      <Text style={[styles.sectionHeader, { color: muted, marginTop: 24 }]}>
-        PRIVACIDADE
-      </Text>
-      <View style={[styles.card, { backgroundColor: colors.card }]}>
-        {/* Switch 1: Ocultar no Relatório */}
-        <View style={styles.rowSwitch}>
-          <View style={styles.switchTextWrap}>
-            <Text style={[styles.rowLabel, { color: colors.text }]}>
-              Ocultar dizimistas no relatório
-            </Text>
+      {podeFinanceiro && (
+        <>
+          <Text style={[styles.sectionHeader, { color: muted, marginTop: 24 }]}>
+            PRIVACIDADE
+          </Text>
+          <View style={[styles.card, { backgroundColor: colors.card }]}>
+            <View style={styles.rowSwitch}>
+              <View style={styles.switchTextWrap}>
+                <Text style={[styles.rowLabel, { color: colors.text }]}>
+                  Ocultar dizimistas no relatório
+                </Text>
+              </View>
+              <Switch
+                value={!!privacidadeIgreja.ocultarNomesDoadores}
+                onValueChange={(v) =>
+                  handleTogglePrivacidade("ocultarNomesDoadores", v)
+                }
+                disabled={exclusaoAgendada}
+                trackColor={{
+                  false: dark ? "#555" : "#ccc",
+                  true: "#555",
+                }}
+                thumbColor={
+                  privacidadeIgreja.ocultarNomesDoadores ? principal : "#f4f3f4"
+                }
+              />
+            </View>
+
+            <View
+              style={[styles.separator, { backgroundColor: colors.border }]}
+            />
+
+            <View style={styles.rowSwitch}>
+              <View style={styles.switchTextWrap}>
+                <Text style={[styles.rowLabel, { color: colors.text }]}>
+                  Ocultar dizimistas no app
+                </Text>
+              </View>
+              <Switch
+                value={!!privacidadeIgreja.ocultarNomesApp}
+                onValueChange={(v) =>
+                  handleTogglePrivacidade("ocultarNomesApp", v)
+                }
+                disabled={exclusaoAgendada}
+                trackColor={{
+                  false: dark ? "#555" : "#ccc",
+                  true: "#555",
+                }}
+                thumbColor={
+                  privacidadeIgreja.ocultarNomesApp ? principal : "#f4f3f4"
+                }
+              />
+            </View>
+
+            <View
+              style={[styles.separator, { backgroundColor: colors.border }]}
+            />
+
+            <View style={styles.rowSwitch}>
+              <View style={styles.switchTextWrap}>
+                <Text style={[styles.rowLabel, { color: colors.text }]}>
+                  Ocultar dizimistas de conta 'leitura'
+                </Text>
+              </View>
+              <Switch
+                value={!!privacidadeIgreja.ocultarNomesLeitores}
+                onValueChange={(v) =>
+                  handleTogglePrivacidade("ocultarNomesLeitores", v)
+                }
+                disabled={exclusaoAgendada}
+                trackColor={{
+                  false: dark ? "#555" : "#ccc",
+                  true: "#555",
+                }}
+                thumbColor={
+                  privacidadeIgreja.ocultarNomesLeitores ? principal : "#f4f3f4"
+                }
+              />
+            </View>
           </View>
-          <Switch
-            value={!!ocultarNomesDoadores}
-            onValueChange={(v) => {
-              if (podeFinanceiro) {
-                setOcultarNomesDoadores?.(v);
-              }
-            }}
-            disabled={!podeFinanceiro}
-            trackColor={{
-              false: dark ? "#555" : "#ccc",
-              true: '#555',
-            }}
-            thumbColor={ocultarNomesDoadores ? principal : "#f4f3f4"}
-          />
-        </View>
-
-        <View style={[styles.separator, { backgroundColor: colors.border }]} />
-
-        {/* Switch 2: Ocultar no App (Histórico e Dízimos) */}
-        <View style={styles.rowSwitch}>
-          <View style={styles.switchTextWrap}>
-            <Text style={[styles.rowLabel, { color: colors.text }]}>
-              Ocultar dizimistas no app
-            </Text>
-          </View>
-          <Switch
-            value={!!ocultarNomesApp}
-            onValueChange={(v) => {
-              if (podeFinanceiro) {
-                setOcultarNomesApp?.(v);
-              }
-            }}
-            disabled={!podeFinanceiro}
-            trackColor={{
-              false: dark ? "#555" : "#ccc",
-              true: '#555',
-            }}
-            thumbColor={ocultarNomesApp ? principal : "#f4f3f4"}
-          />
-        </View>
-
-        <View style={[styles.separator, { backgroundColor: colors.border }]} />
-
-        {/* Switch 3: Ocultar para usuários leitores (NOVO) */}
-        <View style={styles.rowSwitch}>
-          <View style={styles.switchTextWrap}>
-            <Text style={[styles.rowLabel, { color: colors.text }]}>
-              Ocultar dizimistas de conta 'leitura'
-            </Text>
-          </View>
-          <Switch
-            value={!!ocultarNomesLeitores}
-            onValueChange={(v) => {
-              if (podeFinanceiro) {
-                setOcultarNomesLeitores?.(v);
-              }
-            }}
-            disabled={!podeFinanceiro}
-            trackColor={{
-              false: dark ? "#555" : "#ccc",
-              true: '#555',
-            }}
-            thumbColor={ocultarNomesLeitores ? principal : "#f4f3f4"}
-          />
-        </View>
-      </View>
+        </>
+      )}
 
       <Text style={[styles.hint, { color: muted }]}>
-        {podeFinanceiro ? "As alterações são salvas automaticamente." : "Perfil de leitura: visualização sem permissão de alteração."}
+        {podeFinanceiro
+          ? "As alterações são salvas automaticamente."
+          : "Perfil de leitura: Apenas visualização."}
       </Text>
 
       {isAdmin && (
@@ -655,7 +750,9 @@ export default function Configuracoes() {
                 {processandoExclusao ? (
                   <ActivityIndicator color={principal} />
                 ) : (
-                  <Text style={[styles.cancelDeleteBtnText, { color: principal }]}>
+                  <Text
+                    style={[styles.cancelDeleteBtnText, { color: principal }]}
+                  >
                     Cancelar exclusão
                   </Text>
                 )}

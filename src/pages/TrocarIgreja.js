@@ -1,5 +1,9 @@
-// src/pages/TrocarIgreja.js
-import { useContext } from "react";
+/**
+ * RESPONSABILIDADE DESTE ARQUIVO (Page):
+ * Tela de Alternância entre Igrejas/Congregações.
+ * - Lista todas as igrejas vinculadas ao usuário logado.
+ * - Permite alternar a igreja ativa atual e redireciona de volta para o fluxo principal do aplicativo.
+ */
 import {
   View,
   Text,
@@ -10,10 +14,14 @@ import {
 import { useNavigation, useTheme } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Ionicons from "react-native-vector-icons/Ionicons";
-import { AppContext } from "../context/AppContext";
+
+// 👈 Importando o novo hook especializado da Igreja
+import { useIgreja } from "../context/IgrejaContext";
 
 export default function TrocarIgreja() {
-  const { igrejasDoUsuario, igrejaAtiva, selecionarIgreja } = useContext(AppContext);
+  // 👈 Consumindo do IgrejaContext
+  const { igrejasDoUsuario, igrejaAtiva, selecionarIgreja } = useIgreja();
+
   const navigation = useNavigation();
   const { colors, dark } = useTheme();
   const insets = useSafeAreaInsets();
@@ -31,17 +39,14 @@ export default function TrocarIgreja() {
     }
 
     try {
-      await selecionarIgreja(igrejaId);
-      navigation.navigate('Tabs');
+      if (typeof selecionarIgreja === "function") {
+        await selecionarIgreja(igrejaId);
+      }
+      navigation.navigate("Tabs");
     } catch (error) {
-      // Tratar erro se necessário
+      console.log("Erro ao selecionar igreja:", error);
     }
   }
-
-  const getIniciais = (nome) => {
-    if (!nome) return "I";
-    return nome.trim().charAt(0).toUpperCase();
-  };
 
   return (
     <View style={[styles.container, { backgroundColor: bg }]}>
@@ -49,7 +54,10 @@ export default function TrocarIgreja() {
         data={igrejasDoUsuario || []}
         keyExtractor={(item) => String(item.igrejaId || item.id)}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + 20 }]}
+        contentContainerStyle={[
+          styles.listContent,
+          { paddingBottom: insets.bottom + 20 },
+        ]}
         renderItem={({ item }) => {
           const ativa = (item.igrejaId || item.id) === igrejaAtiva?.id;
 
@@ -65,30 +73,42 @@ export default function TrocarIgreja() {
               onPress={() => handleSelecionar(item.igrejaId || item.id)}
               activeOpacity={0.75}
             >
-        
-
               <View style={styles.infoBox}>
-                <Text style={[styles.nomeIgreja, { color: text }]} numberOfLines={1}>
+                <Text
+                  style={[styles.nomeIgreja, { color: text }]}
+                  numberOfLines={1}
+                >
                   {item.nome}
                 </Text>
-                <Text style={[styles.papelIgreja, { color: muted }]} numberOfLines={1}>
+                <Text
+                  style={[styles.papelIgreja, { color: muted }]}
+                  numberOfLines={1}
+                >
                   {item.papel || "Membro"}
                 </Text>
               </View>
 
               {ativa ? (
-                <View style={[styles.badgeAtiva, { backgroundColor: principal + "15" }]}>
+                <View
+                  style={[
+                    styles.badgeAtiva,
+                    { backgroundColor: principal + "15" },
+                  ]}
+                >
                   <Ionicons name="checkmark" size={14} color={principal} />
                 </View>
               ) : (
-                <Ionicons name="chevron-forward" size={14} color={muted} style={{ opacity: 0.4 }} />
+                <Ionicons
+                  name="chevron-forward"
+                  size={14}
+                  color={muted}
+                  style={{ opacity: 0.4 }}
+                />
               )}
             </TouchableOpacity>
           );
         }}
       />
-
-
     </View>
   );
 }
@@ -108,29 +128,17 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1,
   },
-  avatarBox: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 10,
-  },
-  avatarText: {
-    fontSize: 14,
-    fontFamily: "Roboto-Bold",
-  },
   infoBox: {
     flex: 1,
     marginRight: 10,
   },
   nomeIgreja: {
     fontSize: 14,
-    fontFamily: "Roboto-Medium", // Reduzido de Bold para Medium para suavizar
+    fontFamily: "Roboto-Medium",
     marginBottom: 1,
   },
   papelIgreja: {
-    fontSize: 12, // Fonte menor e mais discreta para o subtítulo
+    fontSize: 12,
     fontFamily: "Roboto-Regular",
     textTransform: "capitalize",
   },
@@ -140,22 +148,5 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
-  },
-  footer: {
-    paddingHorizontal: 16,
-    paddingTop: 8,
-  },
-  novaIgrejaBtn: {
-    height: 44,
-    borderRadius: 12,
-    borderWidth: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-  },
-  novaIgrejaText: {
-    fontSize: 13.5,
-    fontFamily: "Roboto-Medium",
   },
 });
