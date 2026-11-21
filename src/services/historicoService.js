@@ -48,14 +48,25 @@ function ehSaidaParcelada(item, parcelas) {
   return false;
 }
 
-export function montarLinhasHistorico(dadosFinancas, podeEditarEscrita, ocultarNomesApp, ocultarNomesLeitores, isLeitor) {
+export function montarLinhasHistorico(
+  dadosFinancas,
+  podeEditarEscrita,
+  ocultarNomesApp,
+  ocultarNomesLeitores,
+  isLeitor
+) {
   const linhas = [];
 
   (dadosFinancas || []).forEach((item) => {
     if (item.tipo === "Saldo inicial") return;
 
     const statusGeral = item.status || "quitada";
-    if (statusGeral === "aberta" && (!item.valoresPagos || item.valoresPagos.length === 0) && (!item.valoresRecebidos || item.valoresRecebidos.length === 0) && (!item.parcelas || item.parcelas.length === 0)) {
+    if (
+      statusGeral === "aberta" &&
+      (!item.valoresPagos || item.valoresPagos.length === 0) &&
+      (!item.valoresRecebidos || item.valoresRecebidos.length === 0) &&
+      (!item.parcelas || item.parcelas.length === 0)
+    ) {
       return;
     }
 
@@ -74,11 +85,12 @@ export function montarLinhasHistorico(dadosFinancas, podeEditarEscrita, ocultarN
     const totalParcelas = isParcelada ? totalParcelasRaw : null;
 
     const isDizimo = item.tipo === "Dízimo";
-    const ocultarDizimista = isDizimo && (ocultarNomesApp || (isLeitor && ocultarNomesLeitores)); 
+    const ocultarDizimista =
+      isDizimo && (ocultarNomesApp || (isLeitor && ocultarNomesLeitores));
 
     let descricaoFinal = item.descricao || item.tipo || "Sem descrição";
     if (ocultarDizimista) {
-        descricaoFinal = "Dízimo"; 
+      descricaoFinal = "Dízimo";
     }
 
     if (item.tipoMovimento === "saida" && pagos.length > 0) {
@@ -96,6 +108,7 @@ export function montarLinhasHistorico(dadosFinancas, podeEditarEscrita, ocultarN
           id: item.id,
           tipoMovimento: "saida",
           tipo: item.tipo || "Pagamento",
+          categoriaBem: p.categoriaBem || item.categoriaBem || null,
           descricao: descricaoFinal,
           data: tsPag,
           valorTotal: Number(p.valor) || 0,
@@ -133,6 +146,7 @@ export function montarLinhasHistorico(dadosFinancas, podeEditarEscrita, ocultarN
             id: item.id,
             tipoMovimento: "saida",
             tipo: item.tipo || "Pagamento",
+            categoriaBem: p.categoriaBem || item.categoriaBem || null,
             descricao: descricaoFinal,
             data: tsPag,
             valorTotal: Number(p.valor) || 0,

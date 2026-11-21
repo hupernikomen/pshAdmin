@@ -8,7 +8,7 @@ import AppText from "./AppText";
 export default function HomeTopo({
   foto,
   nome,
-  principal,
+  border,
   text,
   isDark,
   toggleLightDark,
@@ -18,6 +18,7 @@ export default function HomeTopo({
 }) {
   const lockConfig = PLAN_CONFIG.PREMIUM_LOCK || {};
   const lockColor = isDark ? lockConfig.colorDark : lockConfig.colorLight;
+  const bordaAvatar = border;
 
   return (
     <View style={[styles.topo, { paddingTop }]}>
@@ -26,19 +27,21 @@ export default function HomeTopo({
         style={styles.topoLeft}
         activeOpacity={0.8}
       >
-        {foto ? (
-          <Image source={{ uri: foto }} style={styles.avatar} />
-        ) : (
-          <View
-            style={[
-              styles.avatar,
-              styles.avatarFallback,
-              { backgroundColor: principal },
-            ]}
-          >
-            <Ionicons name="person" size={20} color="#fff" />
-          </View>
-        )}
+        <View style={[styles.avatarRing, { borderColor: bordaAvatar }]}>
+          {foto ? (
+            <Image source={{ uri: foto }} style={styles.avatarInner} />
+          ) : (
+            <View
+              style={[
+                styles.avatarInner,
+                styles.avatarFallback,
+                { backgroundColor: bordaAvatar },
+              ]}
+            >
+              <Ionicons name="person" size={20} color="#fff" />
+            </View>
+          )}
+        </View>
 
         <View style={styles.topoTextos}>
           <AppText
@@ -87,8 +90,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 10,
-    paddingBottom: 12,
+    marginBottom: 14,
+    paddingBottom: 10,
   },
   topoLeft: {
     flex: 1,
@@ -115,10 +118,19 @@ const styles = StyleSheet.create({
     padding: 8,
     borderRadius: 12,
   },
-  avatar: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+  avatarRing: {
+    width: 59,
+    height: 59,
+    borderRadius: 29.5,
+    borderWidth: 4,
+    padding: 2,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  avatarInner: {
+    width: 48,
+    height: 48,
+    borderRadius: 25.5,
   },
   avatarFallback: {
     alignItems: "center",

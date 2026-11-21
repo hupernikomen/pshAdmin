@@ -21,7 +21,6 @@ export default function Tabs() {
           backgroundColor: colors.background,
         },
         headerTitleStyle: {
-          fontFamily: 'Roboto-Bold',
           color: colors.text,
           fontSize: 20,
         },

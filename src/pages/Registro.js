@@ -2,13 +2,13 @@
  * RESPONSABILIDADE DESTE ARQUIVO (Page):
  * Tela de Cadastro de Novos Lançamentos (Entradas e Saídas).
  * - Permite registrar dízimos, ofertas, despesas fixas, avulsas ou compras parceladas.
- * - Suporta vinculação de ministérios, seleção de caixinhas para pagamento e upload opcional de recibos (Premium).
+ * - Classifica saídas como "consumo" (padrão) ou "duravel" para análises de projeção.
+ * - Suporta vinculação de ministérios, seleção de caixinhas para pagamento e upload opcional de recibos (Recursos Liberados).
  * - Trata preenchimento automático caso o lançamento venha de uma projeção de gastos.
  */
-import { useContext, useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import {
   View,
-  Text,
   ScrollView,
   StyleSheet,
   TouchableOpacity,
@@ -30,8 +30,9 @@ import { useAuth } from "../context/AuthContext";
 import { useAppAlert } from "../context/AlertContext";
 import { MINISTERIOS } from "../constants/ministerios";
 import { verificarStatusAssinatura } from "../utils/assinatura";
+import AppText from "../componentes/AppText";
 
-// 👈 Importando os novos hooks especializados
+// 👈 Importando os hooks especializados
 import { useFinanceiro } from "../context/FinanceiroContext";
 import { useIgreja } from "../context/IgrejaContext";
 
@@ -57,6 +58,19 @@ const TIPOS_SAIDA = [
   { id: "Fixa", exemplo: "Energia, internet, aluguel, prebenda, etc." },
   { id: "Avulsa", exemplo: "Manutenção, material de limpeza, serviços, etc." },
   { id: "Parcelada", exemplo: "Compras no cartão ou acordadas." },
+];
+
+const CATEGORIAS_BEM = [
+  {
+    id: "consumo",
+    label: "Consumo",
+    descricao: "Itens de circulação rápida e uso recorrente no dia a dia.",
+  },
+  {
+    id: "duravel",
+    label: "Durável",
+    descricao: "Bens que duram anos",
+  },
 ];
 
 export default function Registro() {
@@ -96,6 +110,7 @@ export default function Registro() {
 
   const [tipoMovimento, setTipoMovimento] = useState(null);
   const [tipo, setTipo] = useState(null);
+  const [categoriaBem, setCategoriaBem] = useState("consumo");
   const [data, setData] = useState(new Date());
   const [dataPrimeiraParcela, setDataPrimeiraParcela] = useState(() =>
     maisUmMes(new Date())
@@ -121,6 +136,7 @@ export default function Registro() {
     if (gasto) {
       setTipoMovimento(gasto.tipoMovimento || "saida");
       setTipo(gasto.tipo || "Avulsa");
+      setCategoriaBem(gasto.categoriaBem === "duravel" ? "duravel" : "consumo");
       setDescricao(gasto.descricao || "");
       setMinisterio(gasto.ministerio || "");
       setObservacao(gasto.observacao || "");
@@ -135,6 +151,7 @@ export default function Registro() {
       setVeioDaProjecao(Boolean(gasto.veioDaProjecao));
       setProjecaoId(gasto.projecaoId || null);
     } else {
+      setCategoriaBem("consumo");
       setVeioDaProjecao(false);
       setProjecaoId(null);
     }
@@ -157,6 +174,7 @@ export default function Registro() {
     }
     if (tipoMovimento !== "saida") {
       setMinisterio("");
+      setCategoriaBem("consumo");
     }
   }, [tipoMovimento, caixinhas]);
 
@@ -179,9 +197,9 @@ export default function Registro() {
     const statusAssinatura = verificarStatusAssinatura(igrejaAtiva);
     if (!statusAssinatura.isPremium) {
       showAlert({
-        title: "Recurso Premium",
+        title: "Recurso liberado no plano ativo",
         message:
-          "O envio de recibos e comprovantes é exclusivo para assinantes Premium.",
+          "A inserção de recibos e comprovantes está disponível nos Recursos Liberados. Todos os outros recursos do app são gratuitos.",
       });
       navigation.navigate("Paywall");
       return;
@@ -297,9 +315,9 @@ export default function Registro() {
     const statusAssinatura = verificarStatusAssinatura(igrejaAtiva);
     if (reciboUri && !statusAssinatura.isPremium) {
       showAlert({
-        title: "Recurso Premium",
+        title: "Recurso liberado no plano ativo",
         message:
-          "Sua igreja precisa do plano Premium para anexar recibos aos lançamentos.",
+          "A inserção de recibos nos registros está bloqueada no momento. Todos os outros recursos do app são gratuitos.",
       });
       navigation.navigate("Paywall");
       return;
@@ -314,6 +332,7 @@ export default function Registro() {
     }
 
     const parcial = valorPagoNaCriacao(valor);
+    const categoriaFinal = categoriaBem === "duravel" ? "duravel" : "consumo";
 
     if (tipo === "Parcelada") {
       const qtd = parseInt(qtdParcelas, 10) || 1;
@@ -354,6 +373,7 @@ export default function Registro() {
           idUsuario: uid,
           tipoMovimento: "saida",
           tipo: "Parcelada",
+          categoriaBem: categoriaFinal,
           data: inicioDoDia(data),
           dataPrimeiraParcela: inicioDoDia(dataPrimeiraParcela),
           descricao: descricao.trim(),
@@ -437,6 +457,7 @@ export default function Registro() {
             : [];
         base.valorRecebidoTotal = parcial;
       } else {
+        base.categoriaBem = categoriaFinal;
         base.valoresPagos =
           parcial > 0
             ? [
@@ -498,6 +519,9 @@ export default function Registro() {
       ? arred(totalNum / qtdNum)
       : 0;
 
+  const categoriaAtualInfo =
+    CATEGORIAS_BEM.find((c) => c.id === categoriaBem) || CATEGORIAS_BEM[0];
+
   return (
     <KeyboardAvoidingView
       style={[styles.container, { backgroundColor: bg }]}
@@ -531,7 +555,8 @@ export default function Registro() {
                   setTipo(null);
                 }}
               >
-                <Text
+                <AppText
+                  variant="medium"
                   style={[
                     styles.segmentText,
                     { color: muted },
@@ -539,7 +564,7 @@ export default function Registro() {
                   ]}
                 >
                   {item === "entrada" ? "Entrada" : "Saída"}
-                </Text>
+                </AppText>
               </TouchableOpacity>
             );
           })}
@@ -567,7 +592,8 @@ export default function Registro() {
                           if (opt.id === "geral") setCaixinhaId(null);
                         }}
                       >
-                        <Text
+                        <AppText
+                          variant="medium"
                           style={[
                             styles.segmentText,
                             { color: muted },
@@ -575,7 +601,7 @@ export default function Registro() {
                           ]}
                         >
                           {opt.label}
-                        </Text>
+                        </AppText>
                       </TouchableOpacity>
                     );
                   })}
@@ -583,9 +609,12 @@ export default function Registro() {
 
                 {origemPagamento === "geral" ? null : caixinhasComSaldo.length ===
                   0 ? (
-                  <Text style={[styles.empty, { color: muted }]}>
+                  <AppText
+                    variant="regular"
+                    style={[styles.empty, { color: muted }]}
+                  >
                     Nenhuma caixinha com saldo
-                  </Text>
+                  </AppText>
                 ) : (
                   caixinhasComSaldo.map((cx) => {
                     const ativo = caixinhaId === cx.id;
@@ -614,12 +643,18 @@ export default function Registro() {
                           />
                         </View>
                         <View style={{ flex: 1 }}>
-                          <Text style={[styles.selectTitle, { color: text }]}>
+                          <AppText
+                            variant="medium"
+                            style={[styles.selectTitle, { color: text }]}
+                          >
                             {cx.nome}
-                          </Text>
-                          <Text style={[styles.selectSub, { color: muted }]}>
+                          </AppText>
+                          <AppText
+                            variant="regular"
+                            style={[styles.selectSub, { color: muted }]}
+                          >
                             R$ {formatoMoeda.format(cx.valor || 0)}
-                          </Text>
+                          </AppText>
                         </View>
                       </TouchableOpacity>
                     );
@@ -629,7 +664,12 @@ export default function Registro() {
             )}
 
             <View style={styles.section}>
-              <Text style={[styles.sectionTitle, { color: muted }]}>Dados</Text>
+              <AppText
+                variant="medium"
+                style={[styles.sectionTitle, { color: muted }]}
+              >
+                Dados
+              </AppText>
               <TouchableOpacity
                 style={[
                   styles.field,
@@ -638,26 +678,92 @@ export default function Registro() {
                 onPress={() => setModalTipo(true)}
                 activeOpacity={0.8}
               >
-                <Text style={[styles.fieldLabel, { color: muted }]}>Tipo</Text>
+                <AppText
+                  variant="regular"
+                  style={[styles.fieldLabel, { color: muted }]}
+                >
+                  Tipo
+                </AppText>
                 <View style={styles.fieldRow}>
-                  <Text
+                  <AppText
+                    variant="medium"
                     style={[styles.fieldValue, { color: tipo ? text : muted }]}
                   >
                     {tipo || "Selecione o tipo"}
-                  </Text>
+                  </AppText>
                   <Ionicons name="chevron-down" size={18} color={muted} />
                 </View>
               </TouchableOpacity>
+
+              {tipoMovimento === "saida" && (
+                <View style={[styles.field, { backgroundColor: card }]}>
+    
+                  <View
+                    style={[
+                      styles.segment,
+                      {
+                        backgroundColor: surface,
+                        marginBottom: 8,
+                        marginTop: 4,
+                      },
+                    ]}
+                  >
+                    {CATEGORIAS_BEM.map((cat) => {
+                      const ativo = categoriaBem === cat.id;
+                      return (
+                        <TouchableOpacity
+                          key={cat.id}
+                          style={[
+                            styles.segmentBtn,
+                            ativo && { backgroundColor: principal },
+                          ]}
+                          onPress={() => setCategoriaBem(cat.id)}
+                          activeOpacity={0.8}
+                        >
+                          <AppText
+                            variant="medium"
+                            style={[
+                              styles.segmentText,
+                              { color: muted },
+                              ativo && { color: "#fff" },
+                            ]}
+                          >
+                            {cat.label}
+                          </AppText>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+
+                  <AppText
+                    variant="regular"
+                    style={[styles.categoriaExplicacaoTexto, { color: muted }]}
+                  >
+                    <AppText variant="bold" style={{ color: text }}>
+                      {categoriaAtualInfo.label}:
+                    </AppText>{" "}
+                    {categoriaAtualInfo.descricao}
+                  </AppText>
+                </View>
+              )}
 
               {tipo !== "Parcelada" && (
                 <TouchableOpacity
                   style={[styles.field, { backgroundColor: card }]}
                   onPress={() => setShowDatePicker(true)}
                 >
-                  <Text style={[styles.fieldLabel, { color: muted }]}>Data</Text>
-                  <Text style={[styles.fieldValue, { color: text }]}>
+                  <AppText
+                    variant="regular"
+                    style={[styles.fieldLabel, { color: muted }]}
+                  >
+                    Data
+                  </AppText>
+                  <AppText
+                    variant="medium"
+                    style={[styles.fieldValue, { color: text }]}
+                  >
                     {data.toLocaleDateString("pt-BR")}
-                  </Text>
+                  </AppText>
                 </TouchableOpacity>
               )}
 
@@ -691,27 +797,34 @@ export default function Registro() {
                   onPress={() => setModalMinisterio(true)}
                   activeOpacity={0.8}
                 >
-                  <Text style={[styles.fieldLabel, { color: muted }]}>
+                  <AppText
+                    variant="regular"
+                    style={[styles.fieldLabel, { color: muted }]}
+                  >
                     Ministério (opcional)
-                  </Text>
+                  </AppText>
                   <View style={styles.fieldRow}>
-                    <Text
+                    <AppText
+                      variant="medium"
                       style={[
                         styles.fieldValue,
                         { color: ministerio ? text : muted },
                       ]}
                     >
                       {ministerio || "Selecione o ministério"}
-                    </Text>
+                    </AppText>
                     <Ionicons name="chevron-down" size={18} color={muted} />
                   </View>
                 </TouchableOpacity>
               )}
 
               <View style={[styles.field, { backgroundColor: card }]}>
-                <Text style={[styles.fieldLabel, { color: muted }]}>
+                <AppText
+                  variant="regular"
+                  style={[styles.fieldLabel, { color: muted }]}
+                >
                   Descrição
-                </Text>
+                </AppText>
                 <TextInput
                   style={[styles.fieldInput, { color: text }]}
                   value={descricao}
@@ -722,9 +835,12 @@ export default function Registro() {
               </View>
 
               <View style={[styles.field, { backgroundColor: card }]}>
-                <Text style={[styles.fieldLabel, { color: muted }]}>
+                <AppText
+                  variant="regular"
+                  style={[styles.fieldLabel, { color: muted }]}
+                >
                   Valor total
-                </Text>
+                </AppText>
                 <TextInput
                   style={[styles.fieldInput, { color: text }]}
                   value={valorTotal}
@@ -738,9 +854,12 @@ export default function Registro() {
               {tipo === "Parcelada" && (
                 <>
                   <View style={[styles.field, { backgroundColor: card }]}>
-                    <Text style={[styles.fieldLabel, { color: muted }]}>
+                    <AppText
+                      variant="regular"
+                      style={[styles.fieldLabel, { color: muted }]}
+                    >
                       Quantidade de parcelas
-                    </Text>
+                    </AppText>
                     <TextInput
                       style={[styles.fieldInput, { color: text }]}
                       value={qtdParcelas}
@@ -755,12 +874,18 @@ export default function Registro() {
                     style={[styles.field, { backgroundColor: card }]}
                     onPress={() => setShowDatePrimeira(true)}
                   >
-                    <Text style={[styles.fieldLabel, { color: muted }]}>
+                    <AppText
+                      variant="regular"
+                      style={[styles.fieldLabel, { color: muted }]}
+                    >
                       Data primeira parcela
-                    </Text>
-                    <Text style={[styles.fieldValue, { color: text }]}>
+                    </AppText>
+                    <AppText
+                      variant="medium"
+                      style={[styles.fieldValue, { color: text }]}
+                    >
                       {dataPrimeiraParcela.toLocaleDateString("pt-BR")}
-                    </Text>
+                    </AppText>
                   </TouchableOpacity>
 
                   {showDatePrimeira && (
@@ -787,18 +912,24 @@ export default function Registro() {
                   )}
 
                   {previewParcela > 0 && (
-                    <Text style={[styles.hint, { color: muted }]}>
+                    <AppText
+                      variant="regular"
+                      style={[styles.hint, { color: muted }]}
+                    >
                       {qtdNum}x de R$ {formatoMoeda.format(previewParcela)}
-                    </Text>
+                    </AppText>
                   )}
                 </>
               )}
 
               {tipoMovimento === "saida" && (
                 <View style={[styles.field, { backgroundColor: card }]}>
-                  <Text style={[styles.fieldLabel, { color: muted }]}>
-                    Comprovante / Recibo (opcional - Premium)
-                  </Text>
+                  <AppText
+                    variant="regular"
+                    style={[styles.fieldLabel, { color: muted }]}
+                  >
+                    Comprovante / Recibo (opcional - Recursos Liberados)
+                  </AppText>
                   <View style={styles.reciboContainer}>
                     {reciboUri ? (
                       <View style={styles.reciboPreviewRow}>
@@ -808,24 +939,26 @@ export default function Registro() {
                         />
                         <View style={{ flex: 1, gap: 4 }}>
                           <TouchableOpacity onPress={escolherDaGaleria}>
-                            <Text
+                            <AppText
+                              variant="medium"
                               style={[
                                 styles.reciboAcaoText,
                                 { color: principal },
                               ]}
                             >
                               Trocar foto
-                            </Text>
+                            </AppText>
                           </TouchableOpacity>
                           <TouchableOpacity onPress={() => setReciboUri(null)}>
-                            <Text
+                            <AppText
+                              variant="medium"
                               style={[
                                 styles.reciboAcaoText,
                                 { color: danger },
                               ]}
                             >
                               Remover foto
-                            </Text>
+                            </AppText>
                           </TouchableOpacity>
                         </View>
                       </View>
@@ -839,9 +972,12 @@ export default function Registro() {
                           size={20}
                           color={principal}
                         />
-                        <Text style={[styles.uploadText, { color: text }]}>
+                        <AppText
+                          variant="medium"
+                          style={[styles.uploadText, { color: text }]}
+                        >
                           Adicionar foto do recibo
-                        </Text>
+                        </AppText>
                       </TouchableOpacity>
                     )}
                   </View>
@@ -854,9 +990,12 @@ export default function Registro() {
                   { minHeight: 88, backgroundColor: card },
                 ]}
               >
-                <Text style={[styles.fieldLabel, { color: muted }]}>
+                <AppText
+                  variant="regular"
+                  style={[styles.fieldLabel, { color: muted }]}
+                >
                   Observação
-                </Text>
+                </AppText>
                 <TextInput
                   style={[styles.fieldInput, { color: text, minHeight: 48 }]}
                   value={observacao}
@@ -873,7 +1012,9 @@ export default function Registro() {
               onPress={salvar}
               activeOpacity={0.85}
             >
-              <Text style={styles.saveText}>Salvar</Text>
+              <AppText variant="bold" style={styles.saveText}>
+                Salvar
+              </AppText>
             </TouchableOpacity>
           </>
         )}
@@ -893,7 +1034,12 @@ export default function Registro() {
             style={[styles.modalCard, { backgroundColor: card }]}
             onPress={() => {}}
           >
-            <Text style={[styles.modalTitle, { color: text }]}>Tipo</Text>
+            <AppText
+              variant="bold"
+              style={[styles.modalTitle, { color: text }]}
+            >
+              Tipo
+            </AppText>
             <ScrollView
               style={styles.modalList}
               contentContainerStyle={styles.modalListContent}
@@ -917,12 +1063,18 @@ export default function Registro() {
                     onPress={() => escolherTipo(item.id)}
                   >
                     <View style={styles.modalItemLeft}>
-                      <Text style={[styles.modalItemText, { color: text }]}>
+                      <AppText
+                        variant="medium"
+                        style={[styles.modalItemText, { color: text }]}
+                      >
                         {item.id}
-                      </Text>
-                      <Text style={[styles.modalItemExemplo, { color: muted }]}>
+                      </AppText>
+                      <AppText
+                        variant="regular"
+                        style={[styles.modalItemExemplo, { color: muted }]}
+                      >
                         {item.exemplo}
-                      </Text>
+                      </AppText>
                     </View>
                     {ativo && (
                       <Ionicons name="checkmark" size={18} color={principal} />
@@ -949,7 +1101,12 @@ export default function Registro() {
             style={[styles.modalCard, { backgroundColor: card }]}
             onPress={() => {}}
           >
-            <Text style={[styles.modalTitle, { color: text }]}>Ministério</Text>
+            <AppText
+              variant="bold"
+              style={[styles.modalTitle, { color: text }]}
+            >
+              Ministério
+            </AppText>
             <ScrollView
               style={styles.modalList}
               contentContainerStyle={styles.modalListContent}
@@ -970,9 +1127,12 @@ export default function Registro() {
                   setModalMinisterio(false);
                 }}
               >
-                <Text style={[styles.modalItemText, { color: muted }]}>
+                <AppText
+                  variant="medium"
+                  style={[styles.modalItemText, { color: muted }]}
+                >
                   Nenhum
-                </Text>
+                </AppText>
                 {!ministerio && (
                   <Ionicons name="checkmark" size={18} color={principal} />
                 )}
@@ -996,9 +1156,12 @@ export default function Registro() {
                       setModalMinisterio(false);
                     }}
                   >
-                    <Text style={[styles.modalItemText, { color: text }]}>
+                    <AppText
+                      variant="medium"
+                      style={[styles.modalItemText, { color: text }]}
+                    >
                       {m}
-                    </Text>
+                    </AppText>
                     {ativo && (
                       <Ionicons name="checkmark" size={18} color={principal} />
                     )}
@@ -1028,11 +1191,15 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     alignItems: "center",
   },
-  segmentText: { fontSize: 13, fontFamily: "Roboto-Medium" },
+  segmentText: { fontSize: 13 },
+  categoriaExplicacaoTexto: {
+    fontSize: 12,
+    lineHeight: 16,
+    marginTop: 2,
+  },
   section: { marginBottom: 18 },
   sectionTitle: {
     fontSize: 13,
-    fontFamily: "Roboto-Medium",
     marginBottom: 10,
     marginLeft: 2,
   },
@@ -1052,30 +1219,29 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     marginRight: 10,
   },
-  selectTitle: { fontSize: 14, fontFamily: "Roboto-Medium" },
-  selectSub: { fontSize: 12, fontFamily: "Roboto-Regular", marginTop: 2 },
+  selectTitle: { fontSize: 14 },
+  selectSub: { fontSize: 12, marginTop: 2 },
   hint: {
     fontSize: 13,
-    fontFamily: "Roboto-Regular",
     marginTop: 4,
     marginBottom: 8,
   },
-  empty: { fontSize: 13, fontFamily: "Roboto-Regular" },
+  empty: { fontSize: 13 },
   field: {
     borderRadius: 16,
     paddingHorizontal: 14,
     paddingVertical: 10,
     marginBottom: 10,
   },
-  fieldLabel: { fontSize: 11, fontFamily: "Roboto-Regular", marginBottom: 4 },
+  fieldLabel: { fontSize: 11, marginBottom: 4 },
   fieldRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 8,
   },
-  fieldValue: { fontSize: 15, fontFamily: "Roboto-Medium", flex: 1 },
-  fieldInput: { fontSize: 15, fontFamily: "Roboto-Regular", padding: 0 },
+  fieldValue: { fontSize: 15, flex: 1 },
+  fieldInput: { fontSize: 15, padding: 0 },
   reciboContainer: { marginTop: 4 },
   uploadBtn: {
     height: 48,
@@ -1087,7 +1253,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 8,
   },
-  uploadText: { fontSize: 14, fontFamily: "Roboto-Medium" },
+  uploadText: { fontSize: 14 },
   reciboPreviewRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -1095,7 +1261,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   reciboMini: { width: 48, height: 60, borderRadius: 8, backgroundColor: "#eee" },
-  reciboAcaoText: { fontSize: 13, fontFamily: "Roboto-Medium" },
+  reciboAcaoText: { fontSize: 13 },
   saveBtn: {
     height: 52,
     borderRadius: 16,
@@ -1103,7 +1269,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     marginTop: 6,
   },
-  saveText: { color: "#fff", fontSize: 16, fontFamily: "Roboto-Bold" },
+  saveText: { color: "#fff", fontSize: 16 },
   modalOverlay: {
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.55)",
@@ -1118,7 +1284,7 @@ const styles = StyleSheet.create({
     padding: 16,
     maxHeight: "80%",
   },
-  modalTitle: { fontSize: 17, fontFamily: "Roboto-Bold", marginBottom: 8 },
+  modalTitle: { fontSize: 17, marginBottom: 8 },
   modalList: { maxHeight: 360 },
   modalListContent: { paddingBottom: 4 },
   modalItem: {
@@ -1130,11 +1296,10 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   modalItemLeft: { flex: 1, paddingRight: 8 },
-  modalItemText: { fontSize: 15, fontFamily: "Roboto-Medium" },
+  modalItemText: { fontSize: 15 },
   modalItemExemplo: {
     marginTop: 3,
     fontSize: 12,
-    fontFamily: "Roboto-Regular",
     lineHeight: 16,
   },
 });

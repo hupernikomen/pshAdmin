@@ -3,18 +3,21 @@
  * Tela de Configurações do App e da Igreja Ativa.
  * - Permite gerenciar o nome da igreja e definir o saldo inicial financeiro.
  * - Controla as configurações de privacidade e ocultação de nomes de dizimistas no documento da igreja.
- * - Gerencia o fluxo de agendamento e cancelamento de exclusão definitiva da igreja.
+ * - Gerencia o fluxo de agendamento, cancelamento de exclusão definitiva e criação de nova igreja.
  */
 import { useEffect, useRef, useState, useCallback } from "react";
 import {
   View,
-  Text,
   TextInput,
   StyleSheet,
   ActivityIndicator,
   ScrollView,
   TouchableOpacity,
   Switch,
+  Modal,
+  Pressable,
+  KeyboardAvoidingView,
+  Platform,
 } from "react-native";
 import { useTheme, useFocusEffect } from "@react-navigation/native";
 import {
@@ -32,6 +35,7 @@ import { useAppAlert } from "../context/AlertContext";
 import { PLAN_CONFIG } from "../constants/appConfig";
 import { useFinanceiro } from "../context/FinanceiroContext";
 import { useIgreja } from "../context/IgrejaContext";
+import AppText from "../componentes/AppText";
 
 const DIAS_EXCLUSAO = PLAN_CONFIG.DIAS_EXCLUSAO_IGREJA || 3;
 const MS_DIAS_EXCLUSAO = DIAS_EXCLUSAO * 24 * 60 * 60 * 1000;
@@ -117,6 +121,10 @@ export default function Configuracoes() {
   const [criando, setCriando] = useState(false);
   const [processandoExclusao, setProcessandoExclusao] = useState(false);
 
+  const [modalNovaIgreja, setModalNovaIgreja] = useState(false);
+  const [nomeNovaIgreja, setNomeNovaIgreja] = useState("");
+  const [criandoNovaIgreja, setCriandoNovaIgreja] = useState(false);
+
   const [privacidadeIgreja, setPrivacidadeIgreja] = useState(() =>
     resolverPrivacidade(igrejaAtiva?.privacidade)
   );
@@ -145,6 +153,7 @@ export default function Configuracoes() {
   const principal = colors.principal || colors.primary || "#65C556";
   const placeholder = colors.muted || (dark ? "#666" : "#bbb");
   const muted = colors.muted || placeholder;
+  const surface = dark ? "#2a2a2a" : "#f4f5f7";
 
   useEffect(() => {
     nomeAtualRef.current = nome;
@@ -259,6 +268,48 @@ export default function Configuracoes() {
       });
     } finally {
       setCriando(false);
+    }
+  }
+
+  function abrirModalNovaIgreja() {
+    if (!criarIgreja) {
+      showAlert({
+        title: "Erro",
+        message: "Função de criar igreja indisponível.",
+      });
+      return;
+    }
+    setNomeNovaIgreja("");
+    setModalNovaIgreja(true);
+  }
+
+  async function handleConfirmarNovaIgreja() {
+    const limpo = String(nomeNovaIgreja || "").trim();
+    if (!limpo) {
+      showAlert({ title: "Atenção", message: "Informe o nome da nova igreja." });
+      return;
+    }
+    if (!criarIgreja) {
+      showAlert({
+        title: "Erro",
+        message: "Função de criar igreja indisponível.",
+      });
+      return;
+    }
+    if (criandoNovaIgreja) return;
+
+    try {
+      setCriandoNovaIgreja(true);
+      await criarIgreja(limpo);
+      setModalNovaIgreja(false);
+      setNomeNovaIgreja("");
+    } catch (e) {
+      showAlert({
+        title: "Erro",
+        message: e?.message || "Não foi possível criar a nova igreja.",
+      });
+    } finally {
+      setCriandoNovaIgreja(false);
     }
   }
 
@@ -421,7 +472,7 @@ export default function Configuracoes() {
         title: "Exclusão agendada",
         message: `A igreja será excluída em ${formatarData(
           agora + MS_DIAS_EXCLUSAO
-        )}. Você pode cancelar antes disso nesta tela.`,
+        )}. Você pode cancelar antes disso ou criar uma nova igreja aqui nesta tela.`,
       });
     } catch (e) {
       console.log("Erro agendar exclusão:", e);
@@ -510,9 +561,12 @@ export default function Configuracoes() {
       >
         <View style={[styles.card, { backgroundColor: colors.card }]}>
           <View style={styles.row}>
-            <Text style={[styles.rowLabel, { color: colors.text }]}>
+            <AppText
+              variant="light"
+              style={[styles.rowLabel, { color: colors.text }]}
+            >
               Nome da igreja
-            </Text>
+            </AppText>
             <TextInput
               style={[styles.rowInput, { color: colors.text }]}
               value={nome}
@@ -541,7 +595,9 @@ export default function Configuracoes() {
           {criando ? (
             <ActivityIndicator color="#fff" />
           ) : (
-            <Text style={styles.createBtnText}>Criar igreja</Text>
+            <AppText variant="bold" style={styles.createBtnText}>
+              Criar igreja
+            </AppText>
           )}
         </TouchableOpacity>
       </ScrollView>
@@ -549,221 +605,281 @@ export default function Configuracoes() {
   }
 
   return (
-    <ScrollView
-      style={[styles.container, { backgroundColor: colors.background }]}
-      contentContainerStyle={styles.content}
-      keyboardShouldPersistTaps="handled"
-    >
-      {exclusaoAgendada && (
-        <View
-          style={[
-            styles.warningBanner,
-            {
-              backgroundColor: dark ? "#3e2723" : "#FFF3E0",
-            },
-          ]}
+    <>
+      <ScrollView
+        style={[styles.container, { backgroundColor: colors.background }]}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+      >
+        {exclusaoAgendada && (
+          <View
+            style={[
+              styles.warningBanner,
+              {
+                backgroundColor: dark ? "#3e2723" : "#FFF3E0",
+              },
+            ]}
+          >
+            <AppText
+              variant="bold"
+              style={[
+                styles.warningTitle,
+                { color: dark ? "#FFB74D" : "#E65100" },
+              ]}
+            >
+              Exclusão agendada
+            </AppText>
+            <AppText
+              variant="regular"
+              style={[
+                styles.warningText,
+                { color: dark ? "#FFCCBC" : "#BF360C" },
+              ]}
+            >
+              Esta igreja será excluída em{" "}
+              {dias > 0 ? `${dias} dia(s)` : "breve"} (
+              {formatarData(exclusaoPrevistaEm)}). Até lá você pode cancelar ou
+              criar uma nova igreja.
+            </AppText>
+          </View>
+        )}
+
+        <AppText
+          variant="bold"
+          style={[styles.sectionHeader, { color: muted }]}
         >
-          <Text
-            style={[
-              styles.warningTitle,
-              { color: dark ? "#FFB74D" : "#E65100" },
-            ]}
-          >
-            Exclusão agendada
-          </Text>
-          <Text
-            style={[
-              styles.warningText,
-              { color: dark ? "#FFCCBC" : "#BF360C" },
-            ]}
-          >
-            Esta igreja será excluída em{" "}
-            {dias > 0 ? `${dias} dia(s)` : "breve"} (
-            {formatarData(exclusaoPrevistaEm)}). Até lá você pode cancelar.
-          </Text>
-        </View>
-      )}
-
-      <Text style={[styles.sectionHeader, { color: muted }]}>
-        INFORMAÇÕES DA IGREJA
-      </Text>
-      <View style={[styles.card, { backgroundColor: colors.card }]}>
-        <View style={styles.row}>
-          <Text style={[styles.rowLabel, { color: colors.text }]}>
-            Nome da igreja
-          </Text>
-          <TextInput
-            style={[
-              styles.rowInput,
-              { color: colors.text },
-              (!isAdmin || exclusaoAgendada) && styles.inputDisabled,
-            ]}
-            value={nome}
-            maxLength={25}
-            onChangeText={setNome}
-            placeholder="—"
-            placeholderTextColor={placeholder}
-            editable={isAdmin && !exclusaoAgendada}
-            autoCapitalize="words"
-            textAlign="right"
-            onBlur={() => persistirNome(nome)}
-            returnKeyType="done"
-            onSubmitEditing={() => persistirNome(nome)}
-          />
-        </View>
-
-        <View style={[styles.separator, { backgroundColor: colors.border }]} />
-
-        <View style={styles.row}>
-          <Text style={[styles.rowLabel, { color: colors.text }]}>
-            Saldo inicial
-          </Text>
-          <View style={styles.valorWrap}>
-            <Text style={[styles.prefixo, { color: muted }]}>R$</Text>
+          INFORMAÇÕES DA IGREJA
+        </AppText>
+        <View style={[styles.card, { backgroundColor: colors.card }]}>
+          <View style={styles.row}>
+            <AppText
+              variant="light"
+              style={[styles.rowLabel, { color: colors.text }]}
+            >
+              Nome da igreja
+            </AppText>
             <TextInput
               style={[
                 styles.rowInput,
                 { color: colors.text },
-                (!podeFinanceiro || exclusaoAgendada) && styles.inputDisabled,
+                (!isAdmin || exclusaoAgendada) && styles.inputDisabled,
               ]}
-              value={valorSaldo}
-              onChangeText={setValorSaldo}
-              placeholder="0,00"
+              value={nome}
+              maxLength={25}
+              onChangeText={setNome}
+              placeholder="—"
               placeholderTextColor={placeholder}
-              keyboardType="decimal-pad"
-              editable={podeFinanceiro && !exclusaoAgendada}
+              editable={isAdmin && !exclusaoAgendada}
+              autoCapitalize="words"
               textAlign="right"
-              onBlur={() => persistirSaldo(valorSaldo)}
+              onBlur={() => persistirNome(nome)}
               returnKeyType="done"
-              onSubmitEditing={() => persistirSaldo(valorSaldo)}
+              onSubmitEditing={() => persistirNome(nome)}
             />
+          </View>
+
+          <View
+            style={[styles.separator, { backgroundColor: colors.border }]}
+          />
+
+          <View style={styles.row}>
+            <AppText
+              variant="light"
+              style={[styles.rowLabel, { color: colors.text }]}
+            >
+              Saldo inicial
+            </AppText>
+            <View style={styles.valorWrap}>
+              <AppText
+                variant="regular"
+                style={[styles.prefixo, { color: muted }]}
+              >
+                R$
+              </AppText>
+              <TextInput
+                style={[
+                  styles.rowInput,
+                  { color: colors.text },
+                  (!podeFinanceiro || exclusaoAgendada) && styles.inputDisabled,
+                ]}
+                value={valorSaldo}
+                onChangeText={setValorSaldo}
+                placeholder="0,00"
+                placeholderTextColor={placeholder}
+                keyboardType="decimal-pad"
+                editable={podeFinanceiro && !exclusaoAgendada}
+                textAlign="right"
+                onBlur={() => persistirSaldo(valorSaldo)}
+                returnKeyType="done"
+                onSubmitEditing={() => persistirSaldo(valorSaldo)}
+              />
+            </View>
           </View>
         </View>
-      </View>
 
-      {podeFinanceiro && (
-        <>
-          <Text style={[styles.sectionHeader, { color: muted, marginTop: 24 }]}>
-            PRIVACIDADE
-          </Text>
-          <View style={[styles.card, { backgroundColor: colors.card }]}>
-            <View style={styles.rowSwitch}>
-              <View style={styles.switchTextWrap}>
-                <Text style={[styles.rowLabel, { color: colors.text }]}>
-                  Ocultar dizimistas no relatório
-                </Text>
-              </View>
-              <Switch
-                value={!!privacidadeIgreja.ocultarNomesDoadores}
-                onValueChange={(v) =>
-                  handleTogglePrivacidade("ocultarNomesDoadores", v)
-                }
-                disabled={exclusaoAgendada}
-                trackColor={{
-                  false: dark ? "#555" : "#ccc",
-                  true: "#555",
-                }}
-                thumbColor={
-                  privacidadeIgreja.ocultarNomesDoadores ? principal : "#f4f3f4"
-                }
-              />
-            </View>
-
-            <View
-              style={[styles.separator, { backgroundColor: colors.border }]}
-            />
-
-            <View style={styles.rowSwitch}>
-              <View style={styles.switchTextWrap}>
-                <Text style={[styles.rowLabel, { color: colors.text }]}>
-                  Ocultar dizimistas no app
-                </Text>
-              </View>
-              <Switch
-                value={!!privacidadeIgreja.ocultarNomesApp}
-                onValueChange={(v) =>
-                  handleTogglePrivacidade("ocultarNomesApp", v)
-                }
-                disabled={exclusaoAgendada}
-                trackColor={{
-                  false: dark ? "#555" : "#ccc",
-                  true: "#555",
-                }}
-                thumbColor={
-                  privacidadeIgreja.ocultarNomesApp ? principal : "#f4f3f4"
-                }
-              />
-            </View>
-
-            <View
-              style={[styles.separator, { backgroundColor: colors.border }]}
-            />
-
-            <View style={styles.rowSwitch}>
-              <View style={styles.switchTextWrap}>
-                <Text style={[styles.rowLabel, { color: colors.text }]}>
-                  Ocultar dizimistas de conta 'leitura'
-                </Text>
-              </View>
-              <Switch
-                value={!!privacidadeIgreja.ocultarNomesLeitores}
-                onValueChange={(v) =>
-                  handleTogglePrivacidade("ocultarNomesLeitores", v)
-                }
-                disabled={exclusaoAgendada}
-                trackColor={{
-                  false: dark ? "#555" : "#ccc",
-                  true: "#555",
-                }}
-                thumbColor={
-                  privacidadeIgreja.ocultarNomesLeitores ? principal : "#f4f3f4"
-                }
-              />
-            </View>
-          </View>
-        </>
-      )}
-
-      <Text style={[styles.hint, { color: muted }]}>
-        {podeFinanceiro
-          ? "As alterações são salvas automaticamente."
-          : "Perfil de leitura: Apenas visualização."}
-      </Text>
-
-      {isAdmin && (
-        <View style={styles.dangerZone}>
-          {exclusaoAgendada ? (
-            <>
-              <TouchableOpacity
-                style={[
-                  styles.cancelDeleteBtn,
-                  {
-                    borderColor: principal,
-                    backgroundColor: colors.card,
-                  },
-                  processandoExclusao && { opacity: 0.6 },
-                ]}
-                onPress={pedirCancelarExclusao}
-                disabled={processandoExclusao}
-                activeOpacity={0.85}
-              >
-                {processandoExclusao ? (
-                  <ActivityIndicator color={principal} />
-                ) : (
-                  <Text
-                    style={[styles.cancelDeleteBtnText, { color: principal }]}
+        {podeFinanceiro && (
+          <>
+            <AppText
+              variant="bold"
+              style={[styles.sectionHeader, { color: muted, marginTop: 24 }]}
+            >
+              PRIVACIDADE
+            </AppText>
+            <View style={[styles.card, { backgroundColor: colors.card }]}>
+              <View style={styles.rowSwitch}>
+                <View style={styles.switchTextWrap}>
+                  <AppText
+                    variant="light"
+                    style={[styles.rowLabel, { color: colors.text }]}
                   >
-                    Cancelar exclusão
-                  </Text>
-                )}
-              </TouchableOpacity>
-              <Text style={[styles.deleteHint, { color: muted }]}>
-                A exclusão definitiva está marcada para{" "}
-                {formatarData(exclusaoPrevistaEm)}.
-              </Text>
-            </>
-          ) : (
-            <>
+                    Ocultar dizimistas no relatório
+                  </AppText>
+                </View>
+                <Switch
+                  value={!!privacidadeIgreja.ocultarNomesDoadores}
+                  onValueChange={(v) =>
+                    handleTogglePrivacidade("ocultarNomesDoadores", v)
+                  }
+                  disabled={exclusaoAgendada}
+                  trackColor={{
+                    false: dark ? "#555" : "#ccc",
+                    true: dark ? "#555555" : "#ccc",
+                  }}
+                  thumbColor={
+                    privacidadeIgreja.ocultarNomesDoadores
+                      ? principal
+                      : "#f4f3f4"
+                  }
+                />
+              </View>
+
+              <View
+                style={[styles.separator, { backgroundColor: colors.border }]}
+              />
+
+              <View style={styles.rowSwitch}>
+                <View style={styles.switchTextWrap}>
+                  <AppText
+                    variant="light"
+                    style={[styles.rowLabel, { color: colors.text }]}
+                  >
+                    Ocultar dizimistas no app
+                  </AppText>
+                </View>
+                <Switch
+                  value={!!privacidadeIgreja.ocultarNomesApp}
+                  onValueChange={(v) =>
+                    handleTogglePrivacidade("ocultarNomesApp", v)
+                  }
+                  disabled={exclusaoAgendada}
+                  trackColor={{
+                    false: dark ? "#555" : "#ccc",
+                    true: dark ? "#555555" : "#ccc",
+                  }}
+                  thumbColor={
+                    privacidadeIgreja.ocultarNomesApp ? principal : "#f4f3f4"
+                  }
+                />
+              </View>
+
+              <View
+                style={[styles.separator, { backgroundColor: colors.border }]}
+              />
+
+              <View style={styles.rowSwitch}>
+                <View style={styles.switchTextWrap}>
+                  <AppText
+                    variant="light"
+                    style={[styles.rowLabel, { color: colors.text }]}
+                  >
+                    Ocultar dizimistas de conta 'leitura'
+                  </AppText>
+                </View>
+                <Switch
+                  value={!!privacidadeIgreja.ocultarNomesLeitores}
+                  onValueChange={(v) =>
+                    handleTogglePrivacidade("ocultarNomesLeitores", v)
+                  }
+                  disabled={exclusaoAgendada}
+                  trackColor={{
+                    false: dark ? "#555555" : "#ccc",
+                    true: dark ? "#555555" : "#ccc",
+                  }}
+                  thumbColor={
+                    privacidadeIgreja.ocultarNomesLeitores
+                      ? principal
+                      : "#f4f3f4"
+                  }
+                />
+              </View>
+            </View>
+          </>
+        )}
+
+        <AppText variant="regular" style={[styles.hint, { color: muted }]}>
+          {podeFinanceiro
+            ? "As alterações são salvas automaticamente."
+            : "Perfil de leitura: Apenas visualização."}
+        </AppText>
+
+        {isAdmin && (
+          <View style={styles.dangerZone}>
+            {exclusaoAgendada ? (
+              <>
+                <TouchableOpacity
+                  style={[
+                    styles.cancelDeleteBtn,
+                    {
+                      borderColor: principal,
+                      backgroundColor: colors.card,
+                    },
+                    processandoExclusao && { opacity: 0.6 },
+                  ]}
+                  onPress={pedirCancelarExclusao}
+                  disabled={processandoExclusao}
+                  activeOpacity={0.85}
+                >
+                  {processandoExclusao ? (
+                    <ActivityIndicator color={principal} />
+                  ) : (
+                    <AppText
+                      variant="medium"
+                      style={[
+                        styles.cancelDeleteBtnText,
+                        { color: principal },
+                      ]}
+                    >
+                      Cancelar exclusão
+                    </AppText>
+                  )}
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[
+                    styles.newChurchBtn,
+                    { backgroundColor: principal },
+                    (processandoExclusao || criandoNovaIgreja) && {
+                      opacity: 0.7,
+                    },
+                  ]}
+                  onPress={abrirModalNovaIgreja}
+                  disabled={processandoExclusao || criandoNovaIgreja}
+                  activeOpacity={0.85}
+                >
+                  <AppText variant="bold" style={styles.newChurchBtnText}>
+                    Criar nova igreja
+                  </AppText>
+                </TouchableOpacity>
+
+                <AppText
+                  variant="regular"
+                  style={[styles.deleteHint, { color: muted }]}
+                >
+                  A exclusão definitiva está marcada para{" "}
+                  {formatarData(exclusaoPrevistaEm)}.
+                </AppText>
+              </>
+            ) : (
               <TouchableOpacity
                 style={[
                   styles.deleteBtn,
@@ -780,21 +896,123 @@ export default function Configuracoes() {
                 {processandoExclusao ? (
                   <ActivityIndicator color={colors.negativo || "#C62828"} />
                 ) : (
-                  <Text
+                  <AppText
+                    variant="medium"
                     style={[
                       styles.deleteBtnText,
                       { color: colors.negativo || "#C62828" },
                     ]}
                   >
                     Excluir igreja em {DIAS_EXCLUSAO} dias
-                  </Text>
+                  </AppText>
                 )}
               </TouchableOpacity>
-            </>
-          )}
-        </View>
-      )}
-    </ScrollView>
+            )}
+          </View>
+        )}
+      </ScrollView>
+
+      <Modal
+        visible={modalNovaIgreja}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (!criandoNovaIgreja) setModalNovaIgreja(false);
+        }}
+      >
+        <Pressable
+          style={styles.modalOverlay}
+          onPress={() => {
+            if (!criandoNovaIgreja) setModalNovaIgreja(false);
+          }}
+        >
+          <KeyboardAvoidingView
+            behavior={Platform.OS === "ios" ? "padding" : undefined}
+            style={{ width: "100%", alignItems: "center" }}
+          >
+            <Pressable
+              style={[styles.modalCard, { backgroundColor: colors.card }]}
+              onPress={() => {}}
+            >
+              <AppText
+                variant="bold"
+                style={[styles.modalTitle, { color: colors.text }]}
+              >
+                Criar nova igreja
+              </AppText>
+
+              <AppText
+                variant="regular"
+                style={[styles.modalSub, { color: muted }]}
+              >
+                A igreja atual continuará agendada para exclusão até o prazo
+                previsto.
+              </AppText>
+
+              <AppText
+                variant="regular"
+                style={[styles.modalLabel, { color: muted }]}
+              >
+                Nome da igreja
+              </AppText>
+
+              <TextInput
+                style={[
+                  styles.modalInput,
+                  {
+                    backgroundColor: surface,
+                    color: colors.text,
+                    borderColor: colors.border || (dark ? "#333" : "#ececec"),
+                  },
+                ]}
+                value={nomeNovaIgreja}
+                maxLength={25}
+                onChangeText={setNomeNovaIgreja}
+                placeholder="Ex.: Igreja Central"
+                placeholderTextColor={placeholder}
+                autoCapitalize="words"
+                editable={!criandoNovaIgreja}
+                returnKeyType="done"
+                onSubmitEditing={handleConfirmarNovaIgreja}
+              />
+
+              <View style={styles.modalActions}>
+                <TouchableOpacity
+                  style={[styles.modalBtnCancel, { backgroundColor: surface }]}
+                  onPress={() => setModalNovaIgreja(false)}
+                  disabled={criandoNovaIgreja}
+                >
+                  <AppText
+                    variant="medium"
+                    style={[styles.modalBtnCancelText, { color: muted }]}
+                  >
+                    Cancelar
+                  </AppText>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[
+                    styles.modalBtnOk,
+                    { backgroundColor: principal },
+                    criandoNovaIgreja && { opacity: 0.7 },
+                  ]}
+                  onPress={handleConfirmarNovaIgreja}
+                  disabled={criandoNovaIgreja}
+                >
+                  {criandoNovaIgreja ? (
+                    <ActivityIndicator color="#fff" />
+                  ) : (
+                    <AppText variant="bold" style={styles.modalBtnOkText}>
+                      Criar
+                    </AppText>
+                  )}
+                </TouchableOpacity>
+              </View>
+            </Pressable>
+          </KeyboardAvoidingView>
+        </Pressable>
+      </Modal>
+    </>
   );
 }
 
@@ -819,17 +1037,14 @@ const styles = StyleSheet.create({
   },
   warningTitle: {
     fontSize: 14,
-    fontFamily: "Roboto-Bold",
     marginBottom: 4,
   },
   warningText: {
     fontSize: 13,
-    fontFamily: "Roboto-Regular",
     lineHeight: 18,
   },
   sectionHeader: {
     fontSize: 11,
-    fontFamily: "Roboto-Bold",
     marginBottom: 8,
     paddingHorizontal: 4,
     letterSpacing: 0.5,
@@ -859,7 +1074,6 @@ const styles = StyleSheet.create({
   },
   rowLabel: {
     fontSize: 14,
-    fontFamily: "Roboto-Light",
     flexShrink: 0,
   },
   rowInput: {
@@ -879,7 +1093,6 @@ const styles = StyleSheet.create({
   },
   prefixo: {
     fontSize: 14,
-    fontFamily: "Roboto-Regular",
   },
   inputDisabled: {
     opacity: 0.55,
@@ -897,13 +1110,11 @@ const styles = StyleSheet.create({
   createBtnText: {
     color: "#fff",
     fontSize: 15,
-    fontFamily: "Roboto-Bold",
   },
   hint: {
     marginTop: 12,
     paddingHorizontal: 4,
     fontSize: 12,
-    fontFamily: "Roboto-Regular",
     lineHeight: 18,
   },
   dangerZone: {
@@ -919,7 +1130,6 @@ const styles = StyleSheet.create({
   },
   deleteBtnText: {
     fontSize: 15,
-    fontFamily: "Roboto-Medium",
   },
   cancelDeleteBtn: {
     height: 50,
@@ -930,13 +1140,80 @@ const styles = StyleSheet.create({
   },
   cancelDeleteBtnText: {
     fontSize: 15,
-    fontFamily: "Roboto-Medium",
+  },
+  newChurchBtn: {
+    marginTop: 10,
+    height: 50,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  newChurchBtnText: {
+    color: "#fff",
+    fontSize: 15,
   },
   deleteHint: {
     marginTop: 10,
     paddingHorizontal: 4,
     fontSize: 12,
-    fontFamily: "Roboto-Regular",
     lineHeight: 18,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.55)",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 20,
+  },
+  modalCard: {
+    width: "100%",
+    maxWidth: 400,
+    borderRadius: 20,
+    padding: 18,
+  },
+  modalTitle: {
+    fontSize: 17,
+    marginBottom: 6,
+  },
+  modalSub: {
+    fontSize: 13,
+    lineHeight: 18,
+    marginBottom: 14,
+  },
+  modalLabel: {
+    fontSize: 12,
+    marginBottom: 6,
+  },
+  modalInput: {
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 15,
+    fontFamily: "Roboto-Regular",
+    marginBottom: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  modalActions: {
+    flexDirection: "row",
+    gap: 10,
+  },
+  modalBtnCancel: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 12,
+    alignItems: "center",
+  },
+  modalBtnCancelText: {
+    fontSize: 14,
+  },
+  modalBtnOk: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 12,
+    alignItems: "center",
+  },
+  modalBtnOkText: {
+    color: "#fff",
+    fontSize: 14,
   },
 });

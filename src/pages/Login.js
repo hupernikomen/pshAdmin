@@ -8,7 +8,6 @@
 import { useState } from "react";
 import {
   View,
-  Text,
   TextInput,
   Pressable,
   StyleSheet,
@@ -24,6 +23,7 @@ import { useAuth } from "../context/AuthContext";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Ionicons from "react-native-vector-icons/Ionicons";
 import { useAppAlert } from "../context/AlertContext";
+import AppText from "../componentes/AppText";
 
 export default function Login() {
   const { showAlert } = useAppAlert();
@@ -146,26 +146,43 @@ export default function Login() {
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.brandBlock}>
-            <Text style={[styles.brandName, { color: text }]}>
+            <AppText
+              variant="bold"
+              style={[styles.brandName, { color: text }]}
+            >
               Tesouraria Igrejas
-            </Text>
-            <Text style={[styles.brandHint, { color: muted }]}>
+            </AppText>
+            <AppText
+              variant="regular"
+              style={[styles.brandHint, { color: muted }]}
+            >
               Controle financeiro para igrejas
-            </Text>
+            </AppText>
           </View>
 
-          <Text style={[styles.sectionTitle, { color: text }]}>
+          <AppText
+            variant="bold"
+            style={[styles.sectionTitle, { color: text }]}
+          >
             {modo === "entrar" ? "Entrar" : "Criar conta"}
-          </Text>
-          <Text style={[styles.sectionSub, { color: muted }]}>
+          </AppText>
+          <AppText
+            variant="regular"
+            style={[styles.sectionSub, { color: muted }]}
+          >
             {modo === "entrar"
               ? "Use e-mail e senha ou entre com Google"
               : "Preencha os dados para começar"}
-          </Text>
+          </AppText>
 
           {modo === "cadastrar" && (
             <View style={[styles.field, { backgroundColor: inputBg }]}>
-              <Text style={[styles.fieldLabel, { color: muted }]}>Nome</Text>
+              <AppText
+                variant="regular"
+                style={[styles.fieldLabel, { color: muted }]}
+              >
+                Nome
+              </AppText>
               <TextInput
                 style={[styles.fieldInput, { color: text }]}
                 value={nome}
@@ -178,7 +195,12 @@ export default function Login() {
           )}
 
           <View style={[styles.field, { backgroundColor: inputBg }]}>
-            <Text style={[styles.fieldLabel, { color: muted }]}>E-mail</Text>
+            <AppText
+              variant="regular"
+              style={[styles.fieldLabel, { color: muted }]}
+            >
+              E-mail
+            </AppText>
             <TextInput
               style={[styles.fieldInput, { color: text }]}
               value={email}
@@ -192,7 +214,12 @@ export default function Login() {
           </View>
 
           <View style={[styles.field, { backgroundColor: inputBg }]}>
-            <Text style={[styles.fieldLabel, { color: muted }]}>Senha</Text>
+            <AppText
+              variant="regular"
+              style={[styles.fieldLabel, { color: muted }]}
+            >
+              Senha
+            </AppText>
             <View style={styles.fieldRow}>
               <TextInput
                 style={[styles.fieldInput, { color: text, flex: 1 }]}
@@ -220,9 +247,12 @@ export default function Login() {
 
           {modo === "entrar" && (
             <Pressable onPress={handleEsqueciSenha} style={styles.forgotRow}>
-              <Text style={[styles.forgot, { color: principal }]}>
+              <AppText
+                variant="medium"
+                style={[styles.forgot, { color: principal }]}
+              >
                 Esqueceu a senha?
-              </Text>
+              </AppText>
             </Pressable>
           )}
 
@@ -239,15 +269,20 @@ export default function Login() {
             {loading ? (
               <ActivityIndicator color="#fff" />
             ) : (
-              <Text style={styles.btnPrimaryText}>
+              <AppText variant="bold" style={styles.btnPrimaryText}>
                 {modo === "cadastrar" ? "Criar conta" : "Entrar"}
-              </Text>
+              </AppText>
             )}
           </Pressable>
 
           <View style={styles.dividerRow}>
             <View style={[styles.dividerLine, { backgroundColor: line }]} />
-            <Text style={[styles.orText, { color: muted }]}>ou</Text>
+            <AppText
+              variant="regular"
+              style={[styles.orText, { color: muted }]}
+            >
+              ou
+            </AppText>
             <View style={[styles.dividerLine, { backgroundColor: line }]} />
           </View>
 
@@ -265,22 +300,31 @@ export default function Login() {
               style={styles.googleLogo}
               resizeMode="contain"
             />
-            <Text style={[styles.btnGoogleText, { color: text }]}>
+            <AppText
+              variant="medium"
+              style={[styles.btnGoogleText, { color: text }]}
+            >
               Continuar com Google
-            </Text>
+            </AppText>
           </Pressable>
 
           <View style={styles.footer}>
-            <Text style={[styles.footerMuted, { color: muted }]}>
+            <AppText
+              variant="regular"
+              style={[styles.footerMuted, { color: muted }]}
+            >
               {modo === "entrar" ? "Não tem conta?" : "Já tem conta?"}
-            </Text>
+            </AppText>
             <Pressable
               onPress={() => setModo(modo === "entrar" ? "cadastrar" : "entrar")}
               hitSlop={8}
             >
-              <Text style={[styles.footerLink, { color: principal }]}>
+              <AppText
+                variant="medium"
+                style={[styles.footerLink, { color: principal }]}
+              >
                 {modo === "entrar" ? " Cadastre-se" : " Entrar"}
-              </Text>
+              </AppText>
             </Pressable>
           </View>
         </ScrollView>
@@ -302,22 +346,18 @@ const styles = StyleSheet.create({
     marginBottom: 32,
   },
   brandName: {
-    fontFamily: "Roboto-Bold",
     fontSize: 26,
     letterSpacing: -0.4,
   },
   brandHint: {
     marginTop: 6,
-    fontFamily: "Roboto-Regular",
     fontSize: 14,
   },
   sectionTitle: {
-    fontFamily: "Roboto-Bold",
     fontSize: 18,
     marginBottom: 4,
   },
   sectionSub: {
-    fontFamily: "Roboto-Regular",
     fontSize: 14,
     lineHeight: 18,
     marginBottom: 18,
@@ -329,7 +369,6 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   fieldLabel: {
-    fontFamily: "Roboto-Regular",
     fontSize: 11,
     marginBottom: 4,
   },
@@ -352,7 +391,6 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   forgot: {
-    fontFamily: "Roboto-Medium",
     fontSize: 13,
   },
   btnPrimary: {
@@ -364,7 +402,6 @@ const styles = StyleSheet.create({
   btnPrimaryText: {
     color: "#fff",
     fontSize: 16,
-    fontFamily: "Roboto-Bold",
   },
   dividerRow: {
     flexDirection: "row",
@@ -377,7 +414,6 @@ const styles = StyleSheet.create({
     height: StyleSheet.hairlineWidth,
   },
   orText: {
-    fontFamily: "Roboto-Regular",
     fontSize: 12,
   },
   btnGoogle: {
@@ -394,7 +430,6 @@ const styles = StyleSheet.create({
     height: 20,
   },
   btnGoogleText: {
-    fontFamily: "Roboto-Medium",
     fontSize: 15,
   },
   footer: {
@@ -405,11 +440,9 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
   },
   footerMuted: {
-    fontFamily: "Roboto-Regular",
     fontSize: 14,
   },
   footerLink: {
-    fontFamily: "Roboto-Medium",
     fontSize: 14,
   },
 });

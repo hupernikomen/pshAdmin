@@ -1,8 +1,17 @@
 // src/pages/Home.js
 import { useEffect, useMemo, useState } from "react";
-import { View, StyleSheet, FlatList, RefreshControl } from "react-native";
+import {
+  View,
+  StyleSheet,
+  FlatList,
+  RefreshControl,
+  TouchableOpacity,
+  Modal,
+  Pressable,
+} from "react-native";
 import { useNavigation, useTheme } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Ionicons from "react-native-vector-icons/Ionicons";
 import { useAuth } from "../context/AuthContext";
 import { useAppAlert } from "../context/AlertContext";
 import Load from "../componentes/Load";
@@ -10,10 +19,10 @@ import Saldo from "../componentes/Saldo";
 import SwipeCard from "../componentes/SwipeCard";
 import HomeTopo from "../componentes/HomeTopo";
 import HomeEmptyState from "../componentes/HomeEmptyState";
+import AppText from "../componentes/AppText";
 import { useAppTheme } from "../context/ThemeContext";
 import { arred, fimDoDiaTs, dataDoItem } from "../utils/financeiro";
 
-// 👈 Importando os novos hooks especializados
 import { useFinanceiro } from "../context/FinanceiroContext";
 import { useIgreja } from "../context/IgrejaContext";
 
@@ -25,7 +34,6 @@ import {
 } from "../services/homeService";
 
 export default function Home() {
-  // 👈 Consumindo do FinanceiroContext
   const {
     saldo,
     saldoDisponivel,
@@ -42,8 +50,11 @@ export default function Home() {
     formatoMoeda,
   } = useFinanceiro();
 
-  // 👈 Consumindo do IgrejaContext
-  const { igrejaAtiva } = useIgreja();
+  const {
+    igrejaAtiva,
+    igrejasDoUsuario,
+    selecionarIgreja,
+  } = useIgreja();
 
   const { isDark, toggleLightDark } = useAppTheme();
   const { user, logout } = useAuth();
@@ -54,13 +65,17 @@ export default function Home() {
 
   const [refreshing, setRefreshing] = useState(false);
   const [cardAbertoId, setCardAbertoId] = useState(null);
+  const [pickerAberto, setPickerAberto] = useState(false);
+  const [trocandoIgreja, setTrocandoIgreja] = useState(false);
 
   const foto = user?.photoURL || null;
   const nome = user?.displayName || "Conta";
   const semIgreja = !igrejaAtiva?.id;
+  const variasIgrejas = (igrejasDoUsuario || []).length > 1;
 
   const principal = colors.principal || colors.primary;
   const muted = colors.muted || (dark ? "#9aa0a6" : "#888");
+    const border = dark ? "#363636ff" : "#e6e6e6ff";
   const bg = colors.background;
 
   useEffect(() => {
@@ -75,6 +90,26 @@ export default function Home() {
         title: "Erro",
         message: "Não foi possível sair.",
       });
+    }
+  }
+
+  async function handleSelecionarIgreja(igrejaId) {
+    if (!igrejaId || igrejaId === igrejaAtiva?.id || trocandoIgreja) {
+      setPickerAberto(false);
+      return;
+    }
+
+    try {
+      setTrocandoIgreja(true);
+      setPickerAberto(false);
+      await selecionarIgreja?.(igrejaId);
+    } catch (e) {
+      showAlert({
+        title: "Erro",
+        message: "Não foi possível trocar de igreja.",
+      });
+    } finally {
+      setTrocandoIgreja(false);
     }
   }
 
@@ -264,6 +299,7 @@ export default function Home() {
     foto,
     nome,
     principal,
+    border,
     text: colors.text,
     isDark,
     toggleLightDark,
@@ -287,70 +323,166 @@ export default function Home() {
           paddingTop={insets.top + 30}
         />
       ) : (
-        <FlatList
-          data={resumoItens}
-          keyExtractor={(item) => item.id}
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.content}
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={onRefresh}
-              colors={[principal]}
-              tintColor={principal}
-            />
-          }
-          ListHeaderComponentStyle={{ marginBottom: 7 }}
-          ListHeaderComponent={
-            <View>
-              <HomeTopo {...topoProps} />
-              <Saldo
-                caixaGeral={caixaGeral}
-                saldoAtual={saldoAtual}
-                saldoAnterior={saldoAnterior}
-                projecaoFutura={projecaoFutura}
-                projecaoMeses={projecaoMeses}
-                qtdCaixinhas={qtdCaixinhas}
-                emCaixinhas={emCaixinhas}
+        <>
+          <FlatList
+            data={resumoItens}
+            keyExtractor={(item) => item.id}
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.content}
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={onRefresh}
+                colors={[principal]}
+                tintColor={principal}
               />
-            </View>
-          }
-          renderItem={({ item }) => (
-            <SwipeCard
-              key={item.id || item.label}
-              icon={item.icon}
-              iconColor={item.iconColor}
-              tint={item.tint}
-              title={item.label}
-              subtitle={item.sub}
-              value={item.value}
-              open={cardAbertoId === (item.id || item.label)}
-              onOpenChange={(isOpen) => {
-                if (isOpen) {
-                  setCardAbertoId(item.id || item.label);
-                } else if (cardAbertoId === (item.id || item.label)) {
-                  setCardAbertoId(null);
+            }
+            ListHeaderComponentStyle={{ marginBottom: 7 }}
+            ListHeaderComponent={
+              <View>
+                <HomeTopo {...topoProps} />
+
+                <TouchableOpacity
+                  style={[
+                    styles.igrejaPicker,
+                    {
+                      backgroundColor: colors.card,
+                      borderColor: colors.border || (dark ? "#2c2c2c" : "#e8eaed"),
+                    },
+                  ]}
+                  onPress={() => {
+                    if (variasIgrejas) setPickerAberto(true);
+                  }}
+                  activeOpacity={variasIgrejas ? 0.75 : 1}
+                  disabled={!variasIgrejas || trocandoIgreja}
+                >
+                  <View style={styles.igrejaPickerLeft}>
+   
+                    <AppText
+                      variant="medium"
+                      style={[styles.igrejaPickerText, { color: colors.text }]}
+                      numberOfLines={1}
+                    >
+                      {igrejaAtiva?.nome || "Igreja"}
+                    </AppText>
+                  </View>
+
+                  {variasIgrejas && (
+                    <Ionicons
+                      name="chevron-down"
+                      size={16}
+                      color={muted}
+                    />
+                  )}
+                </TouchableOpacity>
+
+                <Saldo
+                  caixaGeral={caixaGeral}
+                  saldoAtual={saldoAtual}
+                  saldoAnterior={saldoAnterior}
+                  projecaoFutura={projecaoFutura}
+                  projecaoMeses={projecaoMeses}
+                  qtdCaixinhas={qtdCaixinhas}
+                  emCaixinhas={emCaixinhas}
+                />
+              </View>
+            }
+            renderItem={({ item }) => (
+              <SwipeCard
+                key={item.id || item.label}
+                icon={item.icon}
+                iconColor={item.iconColor}
+                tint={item.tint}
+                title={item.label}
+                subtitle={item.sub}
+                value={item.value}
+                open={cardAbertoId === (item.id || item.label)}
+                onOpenChange={(isOpen) => {
+                  if (isOpen) {
+                    setCardAbertoId(item.id || item.label);
+                  } else if (cardAbertoId === (item.id || item.label)) {
+                    setCardAbertoId(null);
+                  }
+                }}
+                actions={
+                  item.route
+                    ? [
+                        {
+                          key: "go",
+                          icon: "arrow-forward",
+                          backgroundColor: principal,
+                          onPress: () => navigation.navigate(item.route),
+                        },
+                      ]
+                    : []
                 }
-              }}
-              actions={
-                item.route
-                  ? [
-                      {
-                        key: "go",
-                        icon: "arrow-forward",
-                        backgroundColor: principal,
-                        onPress: () => navigation.navigate(item.route),
-                      },
-                    ]
-                  : []
-              }
-              onPress={
-                item.route ? () => navigation.navigate(item.route) : undefined
-              }
-            />
-          )}
-          ListFooterComponent={<View style={{ height: 100 }} />}
-        />
+                onPress={
+                  item.route ? () => navigation.navigate(item.route) : undefined
+                }
+              />
+            )}
+            ListFooterComponent={<View style={{ height: 100 }} />}
+          />
+
+          <Modal
+            visible={pickerAberto}
+            transparent
+            animationType="fade"
+            onRequestClose={() => setPickerAberto(false)}
+          >
+            <Pressable
+              style={styles.modalOverlay}
+              onPress={() => setPickerAberto(false)}
+            >
+              <Pressable
+                style={[styles.modalCard, { backgroundColor: colors.card }]}
+                onPress={() => {}}
+              >
+                <AppText
+                  variant="bold"
+                  style={[styles.modalTitle, { color: colors.text }]}
+                >
+                  Selecionar igreja
+                </AppText>
+
+                {(igrejasDoUsuario || []).map((ig) => {
+                  const ativa = ig.igrejaId === igrejaAtiva?.id;
+                  return (
+                    <TouchableOpacity
+                      key={ig.igrejaId}
+                      style={[
+                        styles.opcaoItem,
+                        ativa && {
+                          backgroundColor: dark ? "#1d2b1f" : "#f1fbf0",
+                        },
+                      ]}
+                      onPress={() => handleSelecionarIgreja(ig.igrejaId)}
+                      activeOpacity={0.75}
+                    >
+                      <AppText
+                        variant={ativa ? "bold" : "medium"}
+                        style={[
+                          styles.opcaoTexto,
+                          { color: ativa ? principal : colors.text },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {ig.nome || "Igreja"}
+                      </AppText>
+                      {ativa && (
+                        <Ionicons
+                          name="checkmark"
+                          size={18}
+                          color={principal}
+                        />
+                      )}
+                    </TouchableOpacity>
+                  );
+                })}
+              </Pressable>
+            </Pressable>
+          </Modal>
+        </>
       )}
     </View>
   );
@@ -361,5 +493,56 @@ const styles = StyleSheet.create({
   content: {
     gap: 7,
     paddingHorizontal: 16,
+  },
+  igrejaPicker: {
+    marginBottom: 14,
+    minHeight: 42,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 18,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  igrejaPickerLeft: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  igrejaPickerText: {
+    flex: 1,
+    fontSize: 14,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.45)",
+    justifyContent: "center",
+    padding: 20,
+  },
+  modalCard: {
+    borderRadius: 18,
+    padding: 16,
+    gap: 6,
+  },
+  modalTitle: {
+    fontSize: 16,
+    marginBottom: 6,
+    paddingHorizontal: 4,
+  },
+  opcaoItem: {
+    minHeight: 46,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  opcaoTexto: {
+    flex: 1,
+    fontSize: 14,
   },
 });

@@ -8,7 +8,6 @@
 import { useEffect, useState, useCallback } from "react";
 import {
   View,
-  Text,
   FlatList,
   StyleSheet,
   TouchableOpacity,
@@ -24,6 +23,7 @@ import Ionicons from "react-native-vector-icons/Ionicons";
 import { useAppAlert } from "../context/AlertContext";
 import Load from "../componentes/Load";
 import SwipeCard from "../componentes/SwipeCard";
+import AppText from "../componentes/AppText";
 import { PLAN_CONFIG } from "../constants/appConfig";
 
 // 👈 Importando o novo hook especializado da Igreja
@@ -247,9 +247,12 @@ export default function Membros() {
           />
         }
         ListEmptyComponent={
-          <Text style={[styles.empty, { color: muted }]}>
+          <AppText
+            variant="regular"
+            style={[styles.empty, { color: muted }]}
+          >
             Nenhum membro cadastrado.
-          </Text>
+          </AppText>
         }
         renderItem={({ item }) => {
           const visual = tintPapel(item.papel, dark);
@@ -302,14 +305,19 @@ export default function Membros() {
           activeOpacity={0.85}
         >
           <Ionicons name="person-add-outline" size={22} color="#fff" />
-          <Text style={styles.fabText}>Cadastrar e-mail</Text>
+          <AppText variant="bold" style={styles.fabText}>
+            Cadastrar e-mail
+          </AppText>
         </TouchableOpacity>
       )}
 
       {!isAdmin && (
-        <Text style={[styles.somenteLeitura, { color: muted }]}>
+        <AppText
+          variant="regular"
+          style={[styles.somenteLeitura, { color: muted }]}
+        >
           Apenas administradores gerenciam membros.
-        </Text>
+        </AppText>
       )}
 
       <Modal
@@ -330,14 +338,25 @@ export default function Membros() {
               style={[styles.modal, { backgroundColor: card }]}
               onPress={() => {}}
             >
-              <Text style={[styles.modalTitle, { color: text }]}>
+              <AppText
+                variant="bold"
+                style={[styles.modalTitle, { color: text }]}
+              >
                 Novo membro
-              </Text>
-              <Text style={[styles.modalSub, { color: muted }]}>
+              </AppText>
+              <AppText
+                variant="regular"
+                style={[styles.modalSub, { color: muted }]}
+              >
                 Use o mesmo e-mail da conta Google da pessoa.
-              </Text>
+              </AppText>
 
-              <Text style={[styles.label, { color: muted }]}>E-mail</Text>
+              <AppText
+                variant="regular"
+                style={[styles.label, { color: muted }]}
+              >
+                E-mail
+              </AppText>
               <TextInput
                 style={[
                   styles.input,
@@ -351,7 +370,12 @@ export default function Membros() {
                 placeholderTextColor={muted}
               />
 
-              <Text style={[styles.label, { color: muted }]}>Papel</Text>
+              <AppText
+                variant="regular"
+                style={[styles.label, { color: muted }]}
+              >
+                Papel
+              </AppText>
               <View style={[styles.segment, { backgroundColor: inputBg }]}>
                 {PAPEIS.map((p) => {
                   const ativo = papel === p.id;
@@ -364,7 +388,8 @@ export default function Membros() {
                       ]}
                       onPress={() => setPapel(p.id)}
                     >
-                      <Text
+                      <AppText
+                        variant="medium"
                         style={[
                           styles.segmentText,
                           { color: muted },
@@ -372,7 +397,7 @@ export default function Membros() {
                         ]}
                       >
                         {p.label}
-                      </Text>
+                      </AppText>
                     </TouchableOpacity>
                   );
                 })}
@@ -383,9 +408,12 @@ export default function Membros() {
                   style={[styles.btnCancel, { backgroundColor: inputBg }]}
                   onPress={() => setModalVisible(false)}
                 >
-                  <Text style={[styles.btnCancelText, { color: text }]}>
+                  <AppText
+                    variant="medium"
+                    style={[styles.btnCancelText, { color: text }]}
+                  >
                     Cancelar
-                  </Text>
+                  </AppText>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={[
@@ -396,9 +424,9 @@ export default function Membros() {
                   onPress={salvarMembro}
                   disabled={salvando}
                 >
-                  <Text style={styles.btnOkText}>
+                  <AppText variant="bold" style={styles.btnOkText}>
                     {salvando ? "Salvando..." : "Salvar"}
-                  </Text>
+                  </AppText>
                 </TouchableOpacity>
               </View>
             </Pressable>
@@ -415,7 +443,6 @@ const styles = StyleSheet.create({
   empty: {
     textAlign: "center",
     marginTop: 40,
-    fontFamily: "Roboto-Regular",
   },
   fab: {
     position: "absolute",
@@ -432,12 +459,10 @@ const styles = StyleSheet.create({
   fabText: {
     color: "#fff",
     fontSize: 15,
-    fontFamily: "Roboto-Bold",
   },
   somenteLeitura: {
     textAlign: "center",
     padding: 16,
-    fontFamily: "Roboto-Regular",
     fontSize: 13,
   },
   overlay: {
@@ -455,17 +480,14 @@ const styles = StyleSheet.create({
   },
   modalTitle: {
     fontSize: 17,
-    fontFamily: "Roboto-Bold",
   },
   modalSub: {
     marginTop: 4,
     marginBottom: 14,
     fontSize: 13,
-    fontFamily: "Roboto-Regular",
   },
   label: {
     fontSize: 12,
-    fontFamily: "Roboto-Regular",
     marginBottom: 4,
   },
   input: {
@@ -490,7 +512,6 @@ const styles = StyleSheet.create({
   },
   segmentText: {
     fontSize: 12,
-    fontFamily: "Roboto-Medium",
   },
   modalActions: { flexDirection: "row", gap: 10 },
   btnCancel: {
@@ -501,7 +522,6 @@ const styles = StyleSheet.create({
   },
   btnCancelText: {
     fontSize: 14,
-    fontFamily: "Roboto-Medium",
   },
   btnOk: {
     flex: 1,
@@ -511,7 +531,6 @@ const styles = StyleSheet.create({
   },
   btnOkText: {
     fontSize: 14,
-    fontFamily: "Roboto-Bold",
     color: "#fff",
   },
 });

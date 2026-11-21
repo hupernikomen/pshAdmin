@@ -8,7 +8,6 @@
 import { useMemo, useState } from "react";
 import {
   View,
-  Text,
   FlatList,
   StyleSheet,
   TouchableOpacity,
@@ -32,6 +31,7 @@ import {
 } from "firebase/firestore";
 import Load from "../componentes/Load";
 import SwipeCard from "../componentes/SwipeCard";
+import AppText from "../componentes/AppText";
 import { useAuth } from "../context/AuthContext";
 import { useAppAlert } from "../context/AlertContext";
 import {
@@ -313,14 +313,20 @@ export default function AReceber() {
                 color={muted}
               />
             </View>
-            <Text style={[styles.emptyTitle, { color: muted }]}>
+            <AppText
+              variant="medium"
+              style={[styles.emptyTitle, { color: muted }]}
+            >
               Nada a receber
-            </Text>
-            <Text style={[styles.emptyText, { color: muted }]}>
+            </AppText>
+            <AppText
+              variant="regular"
+              style={[styles.emptyText, { color: muted }]}
+            >
               {!uid
                 ? "Faça login para ver os valores."
                 : "Quando houver entradas em aberto ou com data futura, elas aparecem aqui."}
-            </Text>
+            </AppText>
           </View>
         }
         renderItem={({ item }) => {
@@ -390,36 +396,51 @@ export default function AReceber() {
               style={[styles.modalCard, { backgroundColor: card }]}
               onPress={() => {}}
             >
-              <Text style={[styles.modalTitle, { color: text }]}>
+              <AppText
+                variant="bold"
+                style={[styles.modalTitle, { color: text }]}
+              >
                 {itemSel?.isFuturo
                   ? "Baixar entrada futura"
                   : "Registrar recebimento"}
-              </Text>
-              <Text style={[styles.modalSub, { color: muted }]}>
+              </AppText>
+              <AppText
+                variant="regular"
+                style={[styles.modalSub, { color: muted }]}
+              >
                 {itemSel?.descricao || ""} · R${" "}
                 {formatoMoeda.format(itemSel?.falta || 0)}
-              </Text>
+              </AppText>
 
               {!!itemSel?.isFuturo && (
-                <Text style={[styles.hintFuturo, { color: warnOrange }]}>
+                <AppText
+                  variant="regular"
+                  style={[styles.hintFuturo, { color: warnOrange }]}
+                >
                   Esta entrada tem data futura. Ao confirmar, a data do registro
                   passa a ser a data do recebimento e o valor entra no caixa
                   nessa data.
-                </Text>
+                </AppText>
               )}
 
-              <Text style={[styles.inputLabel, { color: muted }]}>
+              <AppText
+                variant="regular"
+                style={[styles.inputLabel, { color: muted }]}
+              >
                 Data do recebimento
-              </Text>
+              </AppText>
               <TouchableOpacity
                 style={[styles.dateBox, { backgroundColor: surface }]}
                 onPress={() => setShowDatePicker(true)}
                 activeOpacity={0.8}
               >
                 <Ionicons name="calendar-outline" size={18} color={muted} />
-                <Text style={[styles.dateText, { color: text }]}>
+                <AppText
+                  variant="medium"
+                  style={[styles.dateText, { color: text }]}
+                >
                   {dataRecebimento.toLocaleDateString("pt-BR")}
-                </Text>
+                </AppText>
               </TouchableOpacity>
 
               {showDatePicker && (
@@ -437,15 +458,21 @@ export default function AReceber() {
                   style={styles.dateOk}
                   onPress={() => setShowDatePicker(false)}
                 >
-                  <Text style={[styles.dateOkText, { color: principal }]}>
+                  <AppText
+                    variant="bold"
+                    style={[styles.dateOkText, { color: principal }]}
+                  >
                     OK
-                  </Text>
+                  </AppText>
                 </TouchableOpacity>
               )}
 
-              <Text style={[styles.inputLabel, { color: muted }]}>
+              <AppText
+                variant="regular"
+                style={[styles.inputLabel, { color: muted }]}
+              >
                 Valor recebido
-              </Text>
+              </AppText>
               <TextInput
                 style={[
                   styles.input,
@@ -467,9 +494,12 @@ export default function AReceber() {
                   style={[styles.btnCancel, { backgroundColor: surface }]}
                   onPress={fecharModal}
                 >
-                  <Text style={[styles.btnCancelText, { color: muted }]}>
+                  <AppText
+                    variant="medium"
+                    style={[styles.btnCancelText, { color: muted }]}
+                  >
                     Cancelar
-                  </Text>
+                  </AppText>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={[
@@ -480,9 +510,9 @@ export default function AReceber() {
                   onPress={confirmarRecebimento}
                   disabled={salvando}
                 >
-                  <Text style={styles.btnOkText}>
+                  <AppText variant="bold" style={styles.btnOkText}>
                     {salvando ? "Salvando..." : "Confirmar"}
-                  </Text>
+                  </AppText>
                 </TouchableOpacity>
               </View>
             </Pressable>
@@ -511,12 +541,10 @@ const styles = StyleSheet.create({
   emptyTitle: {
     marginTop: 14,
     fontSize: 16,
-    fontFamily: "Roboto-Medium",
   },
   emptyText: {
     marginTop: 6,
     fontSize: 13,
-    fontFamily: "Roboto-Regular",
     textAlign: "center",
   },
   modalOverlay: {
@@ -534,23 +562,19 @@ const styles = StyleSheet.create({
   },
   modalTitle: {
     fontSize: 17,
-    fontFamily: "Roboto-Bold",
   },
   modalSub: {
     marginTop: 4,
     marginBottom: 10,
     fontSize: 13,
-    fontFamily: "Roboto-Regular",
   },
   hintFuturo: {
     fontSize: 12,
-    fontFamily: "Roboto-Regular",
     marginBottom: 12,
     lineHeight: 18,
   },
   inputLabel: {
     fontSize: 12,
-    fontFamily: "Roboto-Regular",
     marginBottom: 4,
   },
   input: {
@@ -573,7 +597,6 @@ const styles = StyleSheet.create({
   },
   dateText: {
     fontSize: 15,
-    fontFamily: "Roboto-Medium",
   },
   dateOk: {
     alignSelf: "flex-end",
@@ -583,7 +606,6 @@ const styles = StyleSheet.create({
   },
   dateOkText: {
     fontSize: 15,
-    fontFamily: "Roboto-Bold",
   },
   modalActions: { flexDirection: "row", gap: 10, marginTop: 8 },
   btnCancel: {
@@ -594,7 +616,6 @@ const styles = StyleSheet.create({
   },
   btnCancelText: {
     fontSize: 14,
-    fontFamily: "Roboto-Medium",
   },
   btnOk: {
     flex: 1,
@@ -604,7 +625,6 @@ const styles = StyleSheet.create({
   },
   btnOkText: {
     fontSize: 14,
-    fontFamily: "Roboto-Bold",
     color: "#fff",
   },
 });

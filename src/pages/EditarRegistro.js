@@ -1,11 +1,12 @@
 /**
  * RESPONSABILIDADE DESTE ARQUIVO (Page):
  * Tela de Edição e Exclusão de Registros Financeiros.
- * - Permite editar descrição, valor total, data e observações de entradas ou saídas recentes (janela de 24h).
+ * - Permite editar tipo, natureza (Consumo/Durável em saídas), data, ministério,
+ *   descrição, valor total, recibo (em saídas) e observações dentro da janela de 24h.
  * - Trata o recálculo automático de parcelas e alinhamento de datas em pagamentos parciais.
  * - Gerencia a exclusão segura do registro, incluindo estorno de valores para caixinhas e remoção de recibos na nuvem.
  */
-import { useContext, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   View,
   Text,
@@ -13,10 +14,16 @@ import {
   StyleSheet,
   TextInput,
   TouchableOpacity,
+  Image,
   Platform,
+  Modal,
+  Pressable,
+  KeyboardAvoidingView,
 } from "react-native";
 import { useNavigation, useRoute, useTheme } from "@react-navigation/native";
 import DateTimePicker from "@react-native-community/datetimepicker";
+import { launchImageLibrary } from "react-native-image-picker";
+import Ionicons from "react-native-vector-icons/Ionicons";
 import {
   doc,
   getDoc,
@@ -28,16 +35,18 @@ import {
 import { db } from "../firebaseConnection";
 import { useAppAlert } from "../context/AlertContext";
 import Load from "../componentes/Load";
+import AppText from "../componentes/AppText";
 import { LIMITE_MS } from "../utils/registroEdit";
+import { MINISTERIOS } from "../constants/ministerios";
+import { verificarStatusAssinatura } from "../utils/assinatura";
 
-// 👈 Importando os novos hooks especializados
+// 👈 Importando os hooks especializados
 import { useFinanceiro } from "../context/FinanceiroContext";
 import { useIgreja } from "../context/IgrejaContext";
 
-// 👈 Importando o serviço isolado de edição de registro
+// 👈 Importando serviços isolados
 import {
   parseNumero,
-  arred,
   tsParaDate,
   formatarData,
   alinharDatasLista,
@@ -45,7 +54,35 @@ import {
   recalcularParcelas,
   devolverParaCaixinhas,
   removerReciboDoStorage,
+  montarDevolucoesCaixinha,
 } from "../services/editarRegistroService";
+import { salvarImagemNoStorage } from "../services/registroService";
+
+const TIPOS_ENTRADA = [
+  { id: "Dízimo", exemplo: "" },
+  { id: "Oferta", exemplo: "Oferta de culto, oferta alçada, etc." },
+  { id: "Campanhas", exemplo: "Campanha de construção, arrecadações, etc." },
+  { id: "Outros", exemplo: "Doações, vendas, etc." },
+];
+
+const TIPOS_SAIDA = [
+  { id: "Fixa", exemplo: "Energia, internet, aluguel, prebenda, etc." },
+  { id: "Avulsa", exemplo: "Manutenção, material de limpeza, serviços, etc." },
+  { id: "Parcelada", exemplo: "Compras no cartão ou acordadas." },
+];
+
+const CATEGORIAS_BEM = [
+  {
+    id: "consumo",
+    label: "Consumo",
+    descricao: "Itens de circulação rápida e uso recorrente no dia a dia.",
+  },
+  {
+    id: "duravel",
+    label: "Durável",
+    descricao: "Bens que duram anos; não entram na base de consumo da projeção.",
+  },
+];
 
 export default function EditarRegistro() {
   const { id } = useRoute().params || {};
@@ -69,11 +106,22 @@ export default function EditarRegistro() {
   const [salvando, setSalvando] = useState(false);
   const [excluindo, setExcluindo] = useState(false);
   const [item, setItem] = useState(null);
+
+  const [tipo, setTipo] = useState("");
+  const [categoriaBem, setCategoriaBem] = useState("consumo");
+  const [ministerio, setMinisterio] = useState("");
   const [descricao, setDescricao] = useState("");
   const [observacao, setObservacao] = useState("");
   const [valorTotal, setValorTotal] = useState("");
   const [data, setData] = useState(new Date());
   const [showDate, setShowDate] = useState(false);
+
+  const [reciboAtualUrl, setReciboAtualUrl] = useState(null);
+  const [novoReciboUri, setNovoReciboUri] = useState(null);
+  const [removerReciboMarcado, setRemoverReciboMarcado] = useState(false);
+
+  const [modalTipo, setModalTipo] = useState(false);
+  const [modalMinisterio, setModalMinisterio] = useState(false);
 
   const igrejaId = getIgrejaId?.() || igrejaAtiva?.id || null;
   const podeEditar = podeEditarFinanceiro?.() !== false;
@@ -83,6 +131,8 @@ export default function EditarRegistro() {
   const muted = colors.muted || "#9aa0a6";
   const card = colors.card;
   const bg = colors.background;
+  const surface = dark ? "#2a2a2a" : "#f4f5f7";
+  const separator = dark ? "#3a3a3a" : "#ececec";
   const placeholder = muted;
   const deleteBorder = dark ? "#5c2b2b" : "#ffcdd2";
   const deleteTextColor = dark ? "#E57373" : "#C62828";
@@ -140,10 +190,16 @@ export default function EditarRegistro() {
       }
 
       setItem(dataDoc);
+      setTipo(dataDoc.tipo || "");
+      setCategoriaBem(dataDoc.categoriaBem === "duravel" ? "duravel" : "consumo");
+      setMinisterio(dataDoc.ministerio || "");
       setDescricao(dataDoc.descricao || "");
       setObservacao(dataDoc.observacao || "");
       setValorTotal(String(dataDoc.valorTotal ?? "").replace(".", ","));
       setData(tsParaDate(dataDoc.data || dataDoc.createdAt || dataDoc.reg));
+      setReciboAtualUrl(dataDoc.reciboUrl || null);
+      setNovoReciboUri(null);
+      setRemoverReciboMarcado(false);
     } catch (e) {
       showAlert({
         title: "Erro",
@@ -172,6 +228,39 @@ export default function EditarRegistro() {
         }
       }
       setData(selected);
+    }
+  }
+
+  async function escolherDaGaleria() {
+    const statusAssinatura = verificarStatusAssinatura(igrejaAtiva);
+    if (!statusAssinatura.isPremium) {
+      showAlert({
+        title: "Recurso liberado no plano ativo",
+        message:
+          "A inserção de recibos e comprovantes está disponível nos Recursos Liberados. Todos os outros recursos do app são gratuitos.",
+      });
+      navigation.navigate("Paywall");
+      return;
+    }
+
+    try {
+      const result = await launchImageLibrary({
+        mediaType: "photo",
+        quality: 0.7,
+        maxWidth: 1200,
+        maxHeight: 1200,
+        selectionLimit: 1,
+      });
+      if (result.didCancel || result.errorCode) return;
+      const asset = result.assets?.[0];
+      if (!asset?.uri) return;
+      setNovoReciboUri(asset.uri);
+      setRemoverReciboMarcado(false);
+    } catch (e) {
+      showAlert({
+        title: "Erro",
+        message: "Não foi possível abrir a galeria.",
+      });
     }
   }
 
@@ -204,6 +293,10 @@ export default function EditarRegistro() {
     }
 
     const novoTotal = parseNumero(valorTotal);
+    if (!tipo.trim()) {
+      showAlert({ title: "Atenção", message: "Selecione o tipo." });
+      return;
+    }
     if (!descricao.trim()) {
       showAlert({ title: "Atenção", message: "Informe a descrição." });
       return;
@@ -232,6 +325,17 @@ export default function EditarRegistro() {
       }
     }
 
+    const statusAssinatura = verificarStatusAssinatura(igrejaAtiva);
+    if (novoReciboUri && !statusAssinatura.isPremium) {
+      showAlert({
+        title: "Recurso liberado no plano ativo",
+        message:
+          "A inserção de recibos nos registros está bloqueada no momento. Todos os outros recursos do app são gratuitos.",
+      });
+      navigation.navigate("Paywall");
+      return;
+    }
+
     const pagoAtual =
       Number(item.valorPagoTotal || item.valorRecebidoTotal || 0) || 0;
 
@@ -257,8 +361,26 @@ export default function EditarRegistro() {
       const dataAntiga = Number(item.data || 0);
       const dataNova = data.getTime();
       const status = novoTotal <= novoValorEfetivo ? "quitada" : "aberta";
+      const categoriaFinal = categoriaBem === "duravel" ? "duravel" : "consumo";
+
+      let reciboUrlFinal = reciboAtualUrl || null;
+      if (novoReciboUri) {
+        const alvoIgreja = item.igrejaId || igrejaId;
+        if (reciboAtualUrl) {
+          await removerReciboDoStorage(reciboAtualUrl);
+        }
+        reciboUrlFinal = alvoIgreja
+          ? await salvarImagemNoStorage(novoReciboUri, alvoIgreja)
+          : novoReciboUri;
+      } else if (removerReciboMarcado) {
+        if (reciboAtualUrl) {
+          await removerReciboDoStorage(reciboAtualUrl);
+        }
+        reciboUrlFinal = null;
+      }
 
       const patch = {
+        tipo: tipo.trim(),
         descricao: descricao.trim(),
         observacao: (observacao || "").trim(),
         valorTotal: novoTotal,
@@ -278,9 +400,20 @@ export default function EditarRegistro() {
         }
         patch.valorRecebidoTotal = novoTotal;
       } else if (item.tipoMovimento === "saida") {
+        patch.categoriaBem = categoriaFinal;
+        patch.ministerio = ministerio || null;
+        patch.reciboUrl = reciboUrlFinal;
+
         if (Array.isArray(item.valoresPagos) && item.valoresPagos.length > 0) {
           patch.valoresPagos = item.valoresPagos.map((p, index) =>
-            index === 0 ? { ...p, valor: novoTotal, data: dataNova } : p
+            index === 0
+              ? {
+                  ...p,
+                  valor: novoTotal,
+                  data: dataNova,
+                  categoriaBem: categoriaFinal,
+                }
+              : p
           );
         }
         patch.valorPagoTotal = novoTotal;
@@ -351,7 +484,10 @@ export default function EditarRegistro() {
       return;
     }
 
-    const devolucoes = montarDevolucoesCaixinha(item);
+    const devolucoes =
+      typeof montarDevolucoesCaixinha === "function"
+        ? montarDevolucoesCaixinha(item)
+        : new Map();
     let extra = "";
     if (devolucoes.size > 0) {
       const totalDev = [...devolucoes.values()].reduce((a, b) => a + b, 0);
@@ -425,118 +561,445 @@ export default function EditarRegistro() {
   if (load) return <Load />;
 
   const ocupado = salvando || excluindo;
+  const isSaida = item?.tipoMovimento === "saida";
+  const listaTipos = isSaida ? TIPOS_SAIDA : TIPOS_ENTRADA;
+  const categoriaAtualInfo =
+    CATEGORIAS_BEM.find((c) => c.id === categoriaBem) || CATEGORIAS_BEM[0];
+  const fotoExibida =
+    novoReciboUri || (!removerReciboMarcado ? reciboAtualUrl : null);
 
   return (
-    <ScrollView
+    <KeyboardAvoidingView
       style={[styles.container, { backgroundColor: bg }]}
-      contentContainerStyle={styles.content}
-      keyboardShouldPersistTaps="handled"
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+      keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 24}
     >
-      <TouchableOpacity
-        style={[styles.field, { backgroundColor: card }]}
-        onPress={() => !ocupado && setShowDate(true)}
-        activeOpacity={0.8}
-        disabled={ocupado}
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        automaticallyAdjustKeyboardInsets
       >
-        <Text style={[styles.label, { color: muted }]}>Data</Text>
-        <Text style={[styles.input, { color: text }]}>
-          {formatarData(data)}
-        </Text>
-      </TouchableOpacity>
-
-      {showDate && (
-        <DateTimePicker
-          value={data}
-          mode="date"
-          maximumDate={item?.veioDaProjecao ? new Date() : undefined}
-          display={Platform.OS === "ios" ? "spinner" : "default"}
-          onChange={onChangeData}
-        />
-      )}
-
-      {Platform.OS === "ios" && showDate ? (
         <TouchableOpacity
-          style={styles.dateOk}
-          onPress={() => setShowDate(false)}
+          style={[styles.field, { backgroundColor: card }]}
+          onPress={() => !ocupado && setModalTipo(true)}
+          activeOpacity={0.8}
+          disabled={ocupado}
         >
-          <Text style={[styles.dateOkText, { color: principal }]}>
-            Confirmar data
+          <Text style={[styles.label, { color: muted }]}>Tipo</Text>
+          <View style={styles.fieldRow}>
+            <Text style={[styles.input, { color: tipo ? text : muted, flex: 1 }]}>
+              {tipo || "Selecione o tipo"}
+            </Text>
+            <Ionicons name="chevron-down" size={18} color={muted} />
+          </View>
+        </TouchableOpacity>
+
+        {isSaida && (
+          <View style={[styles.field, { backgroundColor: card }]}>
+            <Text style={[styles.label, { color: muted }]}>
+              Natureza do item
+            </Text>
+            <View
+              style={[
+                styles.segment,
+                { backgroundColor: surface, marginTop: 2, marginBottom: 8 },
+              ]}
+            >
+              {CATEGORIAS_BEM.map((cat) => {
+                const ativo = categoriaBem === cat.id;
+                return (
+                  <TouchableOpacity
+                    key={cat.id}
+                    style={[
+                      styles.segmentBtn,
+                      ativo && { backgroundColor: principal },
+                    ]}
+                    onPress={() => !ocupado && setCategoriaBem(cat.id)}
+                    disabled={ocupado}
+                    activeOpacity={0.8}
+                  >
+                    <AppText
+                      variant="medium"
+                      style={[
+                        styles.segmentText,
+                        { color: muted },
+                        ativo && { color: "#fff" },
+                      ]}
+                    >
+                      {cat.label}
+                    </AppText>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            <AppText
+              variant="regular"
+              style={[styles.categoriaExplicacaoTexto, { color: muted }]}
+            >
+              <AppText variant="bold" style={{ color: text }}>
+                {categoriaAtualInfo.label}:
+              </AppText>{" "}
+              {categoriaAtualInfo.descricao}
+            </AppText>
+          </View>
+        )}
+
+        <TouchableOpacity
+          style={[styles.field, { backgroundColor: card }]}
+          onPress={() => !ocupado && setShowDate(true)}
+          activeOpacity={0.8}
+          disabled={ocupado}
+        >
+          <Text style={[styles.label, { color: muted }]}>Data</Text>
+          <Text style={[styles.input, { color: text }]}>
+            {formatarData(data)}
           </Text>
         </TouchableOpacity>
-      ) : null}
 
-      <View style={[styles.field, { backgroundColor: card }]}>
-        <Text style={[styles.label, { color: muted }]}>Descrição</Text>
-        <TextInput
-          style={[styles.input, { color: text }]}
-          value={descricao}
-          onChangeText={setDescricao}
-          placeholder="Descrição"
-          placeholderTextColor={placeholder}
-          editable={!ocupado}
-        />
-      </View>
+        {showDate && (
+          <DateTimePicker
+            value={data}
+            mode="date"
+            maximumDate={item?.veioDaProjecao ? new Date() : undefined}
+            display={Platform.OS === "ios" ? "spinner" : "default"}
+            onChange={onChangeData}
+          />
+        )}
 
-      <View style={[styles.field, { backgroundColor: card }]}>
-        <Text style={[styles.label, { color: muted }]}>Valor total</Text>
-        <TextInput
-          style={[styles.input, { color: text }]}
-          value={valorTotal}
-          onChangeText={setValorTotal}
-          keyboardType="decimal-pad"
-          placeholder="0,00"
-          placeholderTextColor={placeholder}
-          editable={!ocupado}
-        />
-      </View>
+        {Platform.OS === "ios" && showDate ? (
+          <TouchableOpacity
+            style={styles.dateOk}
+            onPress={() => setShowDate(false)}
+          >
+            <Text style={[styles.dateOkText, { color: principal }]}>
+              Confirmar data
+            </Text>
+          </TouchableOpacity>
+        ) : null}
 
-      <View style={[styles.field, { backgroundColor: card }]}>
-        <Text style={[styles.label, { color: muted }]}>Observação</Text>
-        <TextInput
+        {isSaida && (
+          <TouchableOpacity
+            style={[styles.field, { backgroundColor: card }]}
+            onPress={() => !ocupado && setModalMinisterio(true)}
+            activeOpacity={0.8}
+            disabled={ocupado}
+          >
+            <Text style={[styles.label, { color: muted }]}>
+              Ministério (opcional)
+            </Text>
+            <View style={styles.fieldRow}>
+              <Text
+                style={[
+                  styles.input,
+                  { color: ministerio ? text : muted, flex: 1 },
+                ]}
+              >
+                {ministerio || "Selecione o ministério"}
+              </Text>
+              <Ionicons name="chevron-down" size={18} color={muted} />
+            </View>
+          </TouchableOpacity>
+        )}
+
+        <View style={[styles.field, { backgroundColor: card }]}>
+          <Text style={[styles.label, { color: muted }]}>Descrição</Text>
+          <TextInput
+            style={[styles.input, { color: text }]}
+            value={descricao}
+            onChangeText={setDescricao}
+            placeholder="Descrição"
+            placeholderTextColor={placeholder}
+            editable={!ocupado}
+          />
+        </View>
+
+        <View style={[styles.field, { backgroundColor: card }]}>
+          <Text style={[styles.label, { color: muted }]}>Valor total</Text>
+          <TextInput
+            style={[styles.input, { color: text }]}
+            value={valorTotal}
+            onChangeText={setValorTotal}
+            keyboardType="decimal-pad"
+            placeholder="0,00"
+            placeholderTextColor={placeholder}
+            editable={!ocupado}
+          />
+        </View>
+
+        {isSaida && (
+          <View style={[styles.field, { backgroundColor: card }]}>
+            <Text style={[styles.label, { color: muted }]}>
+              Comprovante / Recibo (opcional)
+            </Text>
+            <View style={styles.reciboContainer}>
+              {fotoExibida ? (
+                <View style={styles.reciboPreviewRow}>
+                  <Image
+                    source={{ uri: fotoExibida }}
+                    style={styles.reciboMini}
+                  />
+                  <View style={{ flex: 1, gap: 6 }}>
+                    <TouchableOpacity
+                      onPress={escolherDaGaleria}
+                      disabled={ocupado}
+                    >
+                      <AppText
+                        variant="medium"
+                        style={[styles.reciboAcaoText, { color: principal }]}
+                      >
+                        Trocar foto
+                      </AppText>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => {
+                        setNovoReciboUri(null);
+                        setRemoverReciboMarcado(true);
+                      }}
+                      disabled={ocupado}
+                    >
+                      <AppText
+                        variant="medium"
+                        style={[
+                          styles.reciboAcaoText,
+                          { color: deleteTextColor },
+                        ]}
+                      >
+                        Remover foto
+                      </AppText>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              ) : (
+                <TouchableOpacity
+                  style={[styles.uploadBtn, { borderColor: muted }]}
+                  onPress={escolherDaGaleria}
+                  disabled={ocupado}
+                >
+                  <Ionicons
+                    name="camera-outline"
+                    size={20}
+                    color={principal}
+                  />
+                  <AppText
+                    variant="medium"
+                    style={[styles.uploadText, { color: text }]}
+                  >
+                    Adicionar foto do recibo
+                  </AppText>
+                </TouchableOpacity>
+              )}
+            </View>
+          </View>
+        )}
+
+        <View style={[styles.field, { backgroundColor: card }]}>
+          <Text style={[styles.label, { color: muted }]}>Observação</Text>
+          <TextInput
+            style={[
+              styles.input,
+              { color: text, minHeight: 80, textAlignVertical: "top" },
+            ]}
+            value={observacao}
+            onChangeText={setObservacao}
+            multiline
+            placeholder="Opcional"
+            placeholderTextColor={placeholder}
+            editable={!ocupado}
+          />
+        </View>
+
+        <TouchableOpacity
           style={[
-            styles.input,
-            { color: text, minHeight: 80, textAlignVertical: "top" },
+            styles.saveBtn,
+            { backgroundColor: principal },
+            ocupado && { opacity: 0.7 },
           ]}
-          value={observacao}
-          onChangeText={setObservacao}
-          multiline
-          placeholder="Opcional"
-          placeholderTextColor={placeholder}
-          editable={!ocupado}
-        />
-      </View>
+          onPress={salvar}
+          disabled={ocupado}
+        >
+          <Text style={styles.saveText}>
+            {salvando ? "Salvando..." : "Salvar alterações"}
+          </Text>
+        </TouchableOpacity>
 
-      <TouchableOpacity
-        style={[
-          styles.saveBtn,
-          { backgroundColor: principal },
-          ocupado && { opacity: 0.7 },
-        ]}
-        onPress={salvar}
-        disabled={ocupado}
-      >
-        <Text style={styles.saveText}>
-          {salvando ? "Salvando..." : "Salvar alterações"}
-        </Text>
-      </TouchableOpacity>
+        <TouchableOpacity
+          style={[
+            styles.deleteBtn,
+            {
+              backgroundColor: deleteBg,
+              borderColor: deleteBorder,
+            },
+            ocupado && { opacity: 0.7 },
+          ]}
+          onPress={confirmarExcluir}
+          disabled={ocupado}
+        >
+          <Text style={[styles.deleteText, { color: deleteTextColor }]}>
+            {excluindo ? "Excluindo..." : "Excluir registro"}
+          </Text>
+        </TouchableOpacity>
+      </ScrollView>
 
-      <TouchableOpacity
-        style={[
-          styles.deleteBtn,
-          {
-            backgroundColor: deleteBg,
-            borderColor: deleteBorder,
-          },
-          ocupado && { opacity: 0.7 },
-        ]}
-        onPress={confirmarExcluir}
-        disabled={ocupado}
+      <Modal
+        visible={modalTipo}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setModalTipo(false)}
       >
-        <Text style={[styles.deleteText, { color: deleteTextColor }]}>
-          {excluindo ? "Excluindo..." : "Excluir registro"}
-        </Text>
-      </TouchableOpacity>
-    </ScrollView>
+        <Pressable
+          style={styles.modalOverlay}
+          onPress={() => setModalTipo(false)}
+        >
+          <Pressable
+            style={[styles.modalCard, { backgroundColor: card }]}
+            onPress={() => {}}
+          >
+            <AppText
+              variant="bold"
+              style={[styles.modalTitle, { color: text }]}
+            >
+              Tipo
+            </AppText>
+            <ScrollView
+              style={styles.modalList}
+              contentContainerStyle={styles.modalListContent}
+              showsVerticalScrollIndicator
+              keyboardShouldPersistTaps="handled"
+              nestedScrollEnabled
+            >
+              {listaTipos.map((itemTipo, index) => {
+                const ativo = tipo === itemTipo.id;
+                const ultimo = index === listaTipos.length - 1;
+                return (
+                  <TouchableOpacity
+                    key={itemTipo.id}
+                    style={[
+                      styles.modalItem,
+                      !ultimo && {
+                        borderBottomWidth: StyleSheet.hairlineWidth,
+                        borderBottomColor: separator,
+                      },
+                    ]}
+                    onPress={() => {
+                      setTipo(itemTipo.id);
+                      setModalTipo(false);
+                    }}
+                  >
+                    <View style={styles.modalItemLeft}>
+                      <AppText
+                        variant="medium"
+                        style={[styles.modalItemText, { color: text }]}
+                      >
+                        {itemTipo.id}
+                      </AppText>
+                      {!!itemTipo.exemplo && (
+                        <AppText
+                          variant="regular"
+                          style={[styles.modalItemExemplo, { color: muted }]}
+                        >
+                          {itemTipo.exemplo}
+                        </AppText>
+                      )}
+                    </View>
+                    {ativo && (
+                      <Ionicons name="checkmark" size={18} color={principal} />
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      <Modal
+        visible={modalMinisterio}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setModalMinisterio(false)}
+      >
+        <Pressable
+          style={styles.modalOverlay}
+          onPress={() => setModalMinisterio(false)}
+        >
+          <Pressable
+            style={[styles.modalCard, { backgroundColor: card }]}
+            onPress={() => {}}
+          >
+            <AppText
+              variant="bold"
+              style={[styles.modalTitle, { color: text }]}
+            >
+              Ministério
+            </AppText>
+            <ScrollView
+              style={styles.modalList}
+              contentContainerStyle={styles.modalListContent}
+              showsVerticalScrollIndicator
+              keyboardShouldPersistTaps="handled"
+              nestedScrollEnabled
+            >
+              <TouchableOpacity
+                style={[
+                  styles.modalItem,
+                  {
+                    borderBottomWidth: StyleSheet.hairlineWidth,
+                    borderBottomColor: separator,
+                  },
+                ]}
+                onPress={() => {
+                  setMinisterio("");
+                  setModalMinisterio(false);
+                }}
+              >
+                <AppText
+                  variant="medium"
+                  style={[styles.modalItemText, { color: muted }]}
+                >
+                  Nenhum
+                </AppText>
+                {!ministerio && (
+                  <Ionicons name="checkmark" size={18} color={principal} />
+                )}
+              </TouchableOpacity>
+
+              {(MINISTERIOS || []).map((m, index) => {
+                const ativo = ministerio === m;
+                const ultimo = index === (MINISTERIOS || []).length - 1;
+                return (
+                  <TouchableOpacity
+                    key={m}
+                    style={[
+                      styles.modalItem,
+                      !ultimo && {
+                        borderBottomWidth: StyleSheet.hairlineWidth,
+                        borderBottomColor: separator,
+                      },
+                    ]}
+                    onPress={() => {
+                      setMinisterio(m);
+                      setModalMinisterio(false);
+                    }}
+                  >
+                    <AppText
+                      variant="medium"
+                      style={[styles.modalItemText, { color: text }]}
+                    >
+                      {m}
+                    </AppText>
+                    {ativo && (
+                      <Ionicons name="checkmark" size={18} color={principal} />
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </Pressable>
+        </Pressable>
+      </Modal>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -546,12 +1009,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
   },
   content: {
-    paddingVertical: 14,
+    paddingTop: 14,
+    paddingBottom: 100,
   },
   field: {
     borderRadius: 16,
     padding: 14,
     marginBottom: 10,
+  },
+  fieldRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
   },
   label: {
     fontSize: 11,
@@ -562,6 +1032,55 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontFamily: "Roboto-Regular",
     padding: 0,
+  },
+  segment: {
+    flexDirection: "row",
+    borderRadius: 14,
+    padding: 4,
+  },
+  segmentBtn: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 11,
+    alignItems: "center",
+  },
+  segmentText: {
+    fontSize: 13,
+  },
+  categoriaExplicacaoTexto: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  reciboContainer: {
+    marginTop: 2,
+  },
+  uploadBtn: {
+    height: 46,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderStyle: "dashed",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
+  uploadText: {
+    fontSize: 13.5,
+  },
+  reciboPreviewRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    marginTop: 2,
+  },
+  reciboMini: {
+    width: 48,
+    height: 60,
+    borderRadius: 8,
+    backgroundColor: "#eee",
+  },
+  reciboAcaoText: {
+    fontSize: 13,
   },
   dateOk: {
     alignSelf: "flex-end",
@@ -596,5 +1115,49 @@ const styles = StyleSheet.create({
   deleteText: {
     fontSize: 15,
     fontFamily: "Roboto-Medium",
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.55)",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 20,
+  },
+  modalCard: {
+    width: "100%",
+    maxWidth: 400,
+    borderRadius: 20,
+    padding: 16,
+    maxHeight: "80%",
+  },
+  modalTitle: {
+    fontSize: 17,
+    marginBottom: 8,
+  },
+  modalList: {
+    maxHeight: 360,
+  },
+  modalListContent: {
+    paddingBottom: 4,
+  },
+  modalItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingVertical: 14,
+    paddingHorizontal: 4,
+    gap: 12,
+  },
+  modalItemLeft: {
+    flex: 1,
+    paddingRight: 8,
+  },
+  modalItemText: {
+    fontSize: 15,
+  },
+  modalItemExemplo: {
+    marginTop: 3,
+    fontSize: 12,
+    lineHeight: 16,
   },
 });

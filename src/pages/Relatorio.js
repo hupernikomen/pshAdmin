@@ -4,12 +4,11 @@
  * - Permite selecionar o mês e ano para filtragem de dados financeiros.
  * - Calcula o resumo do período (entradas, saídas, dízimos, saldos e projeções).
  * - Processa a série temporal para gráficos e histórico de movimentações.
- * - Integra-se com o serviço de PDF para exportar relatórios completos (verificando status Premium).
+ * - Integra-se com o serviço de PDF para exportar relatórios completos (verificando acesso a Recursos Liberados).
  */
-import { useContext, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   View,
-  Text,
   ScrollView,
   StyleSheet,
   TouchableOpacity,
@@ -21,6 +20,7 @@ import { useAuth } from "../context/AuthContext";
 import { useAppAlert } from "../context/AlertContext";
 import Load from "../componentes/Load";
 import SeletorMesAno from "../componentes/SeletorMesAno";
+import AppText from "../componentes/AppText";
 import { exportarRelatorioPDF } from "../utils/relatorioPdf";
 import { montarComentarioRelatorio } from "../utils/comentarioRelatorioOffline";
 import { verificarStatusAssinatura } from "../utils/assinatura";
@@ -32,19 +32,39 @@ import {
   valorAPagarAte,
 } from "../utils/financeiro";
 
-// 👈 Importando os novos hooks especializados
+// 👈 Importando os hooks especializados
 import { useFinanceiro } from "../context/FinanceiroContext";
 import { useIgreja } from "../context/IgrejaContext";
 import { usePreferencias } from "../context/PreferenciasContext";
 
 const MESES = [
-  "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
-  "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro",
+  "Janeiro",
+  "Fevereiro",
+  "Março",
+  "Abril",
+  "Maio",
+  "Junho",
+  "Julho",
+  "Agosto",
+  "Setembro",
+  "Outubro",
+  "Novembro",
+  "Dezembro",
 ];
 
 const MESES_CURTO = [
-  "Jan", "Fev", "Mar", "Abr", "Mai", "Jun",
-  "Jul", "Ago", "Set", "Out", "Nov", "Dez",
+  "Jan",
+  "Fev",
+  "Mar",
+  "Abr",
+  "Mai",
+  "Jun",
+  "Jul",
+  "Ago",
+  "Set",
+  "Out",
+  "Nov",
+  "Dez",
 ];
 
 function isDizimo(item) {
@@ -320,8 +340,9 @@ function noMes(ts, ano, mes) {
 }
 
 export default function Relatorio({ navigation }) {
-  // 👈 Consumindo dos novos hooks especializados
-  const { dadosFinancas, caixinhas, financasProntas, formatoMoeda } = useFinanceiro();
+  // 👈 Consumindo dos hooks especializados
+  const { dadosFinancas, caixinhas, financasProntas, formatoMoeda } =
+    useFinanceiro();
   const { igrejaAtiva } = useIgreja();
   const { ocultarNomesDoadores } = usePreferencias();
 
@@ -442,7 +463,7 @@ export default function Relatorio({ navigation }) {
           if (!noMes(ts, slot.ano, slot.mes)) return;
           const v = Number(item.valorRecebidoTotal) || 0;
           receita += v;
-          if (isDizimo(item)) dizimos += v;
+          if (isDizimo(item)) dizimo += v;
           return;
         }
 
@@ -578,12 +599,18 @@ export default function Relatorio({ navigation }) {
 
           <View style={[styles.filtroAtivo, { borderTopColor: border }]}>
             <Ionicons name="calendar-outline" size={14} color={muted} />
-            <Text style={[styles.filtroAtivoText, { color: muted }]}>
+            <AppText
+              variant="regular"
+              style={[styles.filtroAtivoText, { color: muted }]}
+            >
               {labelPeriodo}
-            </Text>
-            <Text style={[styles.filtroQtd, { color: muted }]}>
+            </AppText>
+            <AppText
+              variant="medium"
+              style={[styles.filtroQtd, { color: muted }]}
+            >
               {resumo.quantidade} reg.
-            </Text>
+            </AppText>
           </View>
 
           <TouchableOpacity
@@ -601,21 +628,29 @@ export default function Relatorio({ navigation }) {
             ) : (
               <>
                 <Ionicons name="document-text-outline" size={20} color="#fff" />
-                <Text style={styles.pdfBtnText}>Gerar relatório</Text>
+                <AppText variant="bold" style={styles.pdfBtnText}>
+                  Gerar relatório
+                </AppText>
               </>
             )}
           </TouchableOpacity>
 
           {statusAssinatura.isPremium && (
-            <Text style={styles.textoTimer}>{statusAssinatura.tempoRestanteTexto}</Text>
+            <AppText variant="regular" style={styles.textoTimer}>
+              {statusAssinatura.tempoRestanteTexto}
+            </AppText>
           )}
         </View>
 
         <View style={styles.containerChamativo}>
-          <Ionicons name="sparkles-outline" size={18} color={'#FFB74D'} />
-          <Text style={[styles.textoChamativo, { color: muted }]}>
-            Gere relatórios incríveis e completos com os principais dados financeiros registrados para a sua igreja.
-          </Text>
+          <Ionicons name="sparkles-outline" size={18} color={"#FFB74D"} />
+          <AppText
+            variant="medium"
+            style={[styles.textoChamativo, { color: muted }]}
+          >
+            Gere relatórios incríveis e completos com os principais dados
+            financeiros registrados para a sua igreja.
+          </AppText>
         </View>
       </ScrollView>
     </View>
@@ -644,11 +679,9 @@ const styles = StyleSheet.create({
   filtroAtivoText: {
     flex: 1,
     fontSize: 13,
-    fontFamily: "Roboto-Regular",
   },
   filtroQtd: {
     fontSize: 12,
-    fontFamily: "Roboto-Medium",
   },
   pdfBtn: {
     marginTop: 16,
@@ -662,11 +695,9 @@ const styles = StyleSheet.create({
   pdfBtnText: {
     color: "#fff",
     fontSize: 16,
-    fontFamily: "Roboto-Bold",
   },
   textoTimer: {
     fontSize: 11,
-    fontFamily: "Roboto-Regular",
     color: "#64748b",
     textAlign: "center",
     marginTop: 10,
@@ -682,7 +713,6 @@ const styles = StyleSheet.create({
   textoChamativo: {
     flex: 1,
     fontSize: 13,
-    fontFamily: "Roboto-Medium",
     lineHeight: 18,
   },
 });

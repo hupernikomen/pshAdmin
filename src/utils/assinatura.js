@@ -13,10 +13,14 @@ export function calcularDataExpiracao(tipoPlano) {
 
 export function verificarStatusAssinatura(igrejaAtiva) {
   const status = PLAN_CONFIG.verificarStatus(igrejaAtiva);
-  
+
   return {
     isPremium: status.isPremium,
+    tipo: status.tipo,
+    diasRestantes: status.diasRestantes ?? 0,
     isTrial: status.tipo === "TRIAL",
+    isPago: status.tipo === "PAGO",
+    isVitalicio: status.tipo === "VITALICIO",
     tempoRestanteTexto: status.textoStatus,
   };
 }

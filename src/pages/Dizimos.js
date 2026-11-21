@@ -8,7 +8,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   View,
-  Text,
   FlatList,
   StyleSheet,
   RefreshControl,
@@ -19,6 +18,7 @@ import Load from "../componentes/Load";
 import SwipeCard from "../componentes/SwipeCard";
 import SeletorMesAno from "../componentes/SeletorMesAno";
 import ValorOculto from "../componentes/ValorOculto";
+import AppText from "../componentes/AppText";
 import { arred } from "../utils/financeiro";
 
 // 👈 Importando os hooks especializados
@@ -155,12 +155,18 @@ export default function Dizimos() {
                 },
               ]}
             >
-              <Text style={[styles.totalLabel, { color: muted }]}>
+              <AppText
+                variant="regular"
+                style={[styles.totalLabel, { color: muted }]}
+              >
                 {MESES[mes]} {ano}
-              </Text>
-              <Text style={[styles.totalValue, { color: text }]}>
+              </AppText>
+              <AppText
+                variant="bold"
+                style={[styles.totalValue, { color: text }]}
+              >
                 R$ {formatoMoeda.format(totalMes)}
-              </Text>
+              </AppText>
             </View>
           </View>
         }
@@ -191,12 +197,18 @@ export default function Dizimos() {
             <View style={[styles.emptyIcon, { backgroundColor: card }]}>
               <Ionicons name="hand-left-outline" size={28} color={muted} />
             </View>
-            <Text style={[styles.emptyTitle, { color: text }]}>
+            <AppText
+              variant="medium"
+              style={[styles.emptyTitle, { color: text }]}
+            >
               Nenhum dízimo
-            </Text>
-            <Text style={[styles.emptyText, { color: muted }]}>
+            </AppText>
+            <AppText
+              variant="regular"
+              style={[styles.emptyText, { color: muted }]}
+            >
               Não há dízimos registrados em {MESES[mes]} de {ano}.
-            </Text>
+            </AppText>
           </View>
         }
         ListFooterComponent={<View style={{ height: 40 }} />}
@@ -224,12 +236,10 @@ const styles = StyleSheet.create({
   },
   totalLabel: {
     fontSize: 13,
-    fontFamily: "Roboto-Regular",
     marginBottom: 4,
   },
   totalValue: {
     fontSize: 20,
-    fontFamily: "Roboto-Bold",
     letterSpacing: -0.4,
   },
   emptyContainer: {
@@ -247,12 +257,10 @@ const styles = StyleSheet.create({
   emptyTitle: {
     marginTop: 14,
     fontSize: 16,
-    fontFamily: "Roboto-Medium",
   },
   emptyText: {
     marginTop: 6,
     fontSize: 13,
-    fontFamily: "Roboto-Regular",
     textAlign: "center",
   },
 });

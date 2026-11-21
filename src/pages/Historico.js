@@ -4,7 +4,6 @@ import {
   View,
   FlatList,
   RefreshControl,
-  Text,
   StyleSheet,
   Image,
   Modal,
@@ -20,9 +19,8 @@ import { useAppAlert } from "../context/AlertContext";
 import Load from "../componentes/Load";
 import SwipeCard from "../componentes/SwipeCard";
 import ValorOculto from "../componentes/ValorOculto";
+import AppText from "../componentes/AppText";
 import { podeEditarRegistro } from "../utils/registroEdit";
-import { verificarStatusAssinatura } from "../utils/assinatura";
-import { PLAN_CONFIG } from "../constants/appConfig";
 
 // 👈 Importando os hooks especializados
 import { useFinanceiro } from "../context/FinanceiroContext";
@@ -37,10 +35,17 @@ import {
 } from "../services/historicoService";
 
 const LIMITES = [
-  { n: 15, label: "Últimos 15", premium: false },
-  { n: 30, label: "Últimos 30", premium: true },
-  { n: 90, label: "Últimos 90", premium: true },
+  { n: 15, label: "Últimos 15" },
+  { n: 30, label: "Últimos 30" },
+  { n: 90, label: "Últimos 90" },
 ];
+
+function formatarCategoriaBem(item) {
+  const cat = item?.categoriaBem;
+  if (cat === "consumo") return "Consumo";
+  if (cat === "duravel") return "Durável";
+  return null;
+}
 
 export default function Historico() {
   // 👈 Consumindo do FinanceiroContext
@@ -86,11 +91,6 @@ export default function Historico() {
   const card = colors.card;
   const bg = colors.background;
   const border = colors.border;
-
-  const lockConfig = PLAN_CONFIG.PREMIUM_LOCK || {};
-  const lockColor = dark ? lockConfig.colorDark : lockConfig.colorLight;
-
-  const statusAssinatura = verificarStatusAssinatura(igrejaAtiva);
 
   const onRefresh = async () => {
     if (!uid) return;
@@ -166,14 +166,20 @@ export default function Historico() {
             <View style={[styles.emptyIcon, { backgroundColor: card }]}>
               <Ionicons name="receipt-outline" size={28} color={muted} />
             </View>
-            <Text style={[styles.emptyTitle, { color: text }]}>
+            <AppText
+              variant="medium"
+              style={[styles.emptyTitle, { color: text }]}
+            >
               Nenhum registro
-            </Text>
-            <Text style={[styles.emptyText, { color: muted }]}>
+            </AppText>
+            <AppText
+              variant="regular"
+              style={[styles.emptyText, { color: muted }]}
+            >
               {!uid
                 ? "Faça login para ver seus registros."
                 : "Quando houver movimentações, elas aparecem aqui."}
-            </Text>
+            </AppText>
           </View>
         }
         ListHeaderComponent={
@@ -185,8 +191,6 @@ export default function Historico() {
             >
               {LIMITES.map((itemFiltro) => {
                 const ativo = limite === itemFiltro.n;
-                const isBloqueado =
-                  itemFiltro.premium && !statusAssinatura.isPremium;
 
                 return (
                   <TouchableOpacity
@@ -198,38 +202,20 @@ export default function Historico() {
                         backgroundColor: principal,
                         borderColor: principal,
                       },
-                      isBloqueado &&
-                        !ativo && { borderColor: lockColor + "60" },
                     ]}
-                    onPress={() => {
-                      if (isBloqueado) {
-                        navigation.navigate("Paywall");
-                        return;
-                      }
-                      setLimite(itemFiltro.n);
-                    }}
+                    onPress={() => setLimite(itemFiltro.n)}
                     activeOpacity={0.8}
                   >
-                    <View style={styles.chipContent}>
-                      {isBloqueado && (
-                        <Ionicons
-                          name={lockConfig.icon || "star"}
-                          size={lockConfig.size || 12}
-                          color={ativo ? "#fff" : lockColor}
-                        />
-                      )}
-                      <Text
-                        style={[
-                          styles.filtroChipText,
-                          { color: text },
-                          ativo && { color: "#fff", fontFamily: "Roboto-Bold" },
-                          isBloqueado &&
-                            !ativo && { fontFamily: "Roboto-Medium" },
-                        ]}
-                      >
-                        {itemFiltro.label}
-                      </Text>
-                    </View>
+                    <AppText
+                      variant={ativo ? "bold" : "medium"}
+                      style={[
+                        styles.filtroChipText,
+                        { color: text },
+                        ativo && { color: "#fff" },
+                      ]}
+                    >
+                      {itemFiltro.label}
+                    </AppText>
                   </TouchableOpacity>
                 );
               })}
@@ -262,6 +248,7 @@ export default function Historico() {
 
           const temRecibo = !!item.reciboUrl;
           const origem = textoOrigem(item);
+          const categoriaLabel = formatarCategoriaBem(item);
           const editavel = podeEditarPapel && podeEditarRegistro(item);
 
           const dataStr = item.data
@@ -277,6 +264,7 @@ export default function Historico() {
           const partesSub = [
             dataStr,
             item.tipo,
+            categoriaLabel,
             textoParcela,
             origem ? `Pago: ${origem}` : null,
             obsLimpa ? `${obsLimpa}` : null,
@@ -361,7 +349,9 @@ export default function Historico() {
               style={[styles.closeBtn, { backgroundColor: principal }]}
               onPress={() => setFotoSelecionada(null)}
             >
-              <Text style={styles.closeBtnText}>Fechar</Text>
+              <AppText variant="bold" style={styles.closeBtnText}>
+                Fechar
+              </AppText>
             </TouchableOpacity>
           </View>
         </Pressable>
@@ -389,14 +379,8 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     borderWidth: 1,
   },
-  chipContent: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-  },
   filtroChipText: {
     fontSize: 12,
-    fontFamily: "Roboto-Medium",
   },
   listContent: {
     paddingTop: 4,
@@ -418,12 +402,10 @@ const styles = StyleSheet.create({
   emptyTitle: {
     marginTop: 14,
     fontSize: 16,
-    fontFamily: "Roboto-Medium",
   },
   emptyText: {
     marginTop: 6,
     fontSize: 13,
-    fontFamily: "Roboto-Regular",
     textAlign: "center",
   },
   modalOverlay: {
@@ -451,6 +433,5 @@ const styles = StyleSheet.create({
   closeBtnText: {
     color: "#fff",
     fontSize: 14,
-    fontFamily: "Roboto-Bold",
   },
 });

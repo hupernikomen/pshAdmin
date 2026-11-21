@@ -14,9 +14,14 @@ import Membros from "../pages/Membros";
 import Configuracoes from "../pages/Configuracoes";
 import Dizimos from "../pages/Dizimos";
 import Projecao from "../pages/ProjecaoGastos";
-import PaywallScreen from "../pages/PaywallScreen";
+// import PaywallScreen from "../pages/PaywallScreen";
 import Menu from "../pages/Menu";
 import TrocarIgreja from "../pages/TrocarIgreja"
+import PaywallScreen from  "../pages/PaywallScreen"
+import StatusPlanoScreen from "../pages/StatusPlanoScreen"
+import EscolherPlanoScreen from "../pages/EscolherPlanoScreen"
+import DetalhePlanoScreen from "../pages/DetalhePlanoScreen"
+import PagamentoPixScreen from "../pages/PagamentoPixScreen"
 
 const Stack = createNativeStackNavigator();
 
@@ -32,7 +37,6 @@ export default function Rotas() {
             backgroundColor: colors.background,
           },
           headerTitleStyle: {
-            fontFamily: 'Roboto-Bold',
             color: colors.text,
             fontSize: 20,
           },
@@ -54,11 +58,11 @@ export default function Rotas() {
           options={{ title: "Projeção de Gastos" }}
         />
 
-        <Stack.Screen
+        {/* <Stack.Screen
           name="Paywall"
           component={PaywallScreen}
           options={{ title: "Planos", animation: "slide_from_right" }}
-        />
+        /> */}
 
         <Stack.Screen
           name="Menu"
@@ -118,6 +122,12 @@ export default function Rotas() {
           component={TrocarIgreja}
           options={{ title: "Trocar Igreja" }}
         />
+
+        <Stack.Screen name="Paywall" component={PaywallScreen} options={{ title: "Assinatura" }} />
+        <Stack.Screen name="StatusPlano" component={StatusPlanoScreen} options={{ title: "Status" }} />
+        <Stack.Screen name="EscolherPlano" component={EscolherPlanoScreen} options={{ title: "Preços" }} />
+        <Stack.Screen name="DetalhePlano" component={DetalhePlanoScreen} options={{ title: "Detalhamento" }} />
+        <Stack.Screen name="PagamentoPix" component={PagamentoPixScreen} options={{ title: "Pagamento Pix" }} />
       </Stack.Navigator>
     </View>
   );

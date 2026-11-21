@@ -5,10 +5,9 @@
  * - Permite criar novas caixinhas, realizar depósitos (reservas) e retiradas utilizando o caixa livre.
  * - Controla permissões de edição e restrições de assinatura (Paywall).
  */
-import { useContext, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   View,
-  Text,
   StyleSheet,
   FlatList,
   TouchableOpacity,
@@ -24,6 +23,7 @@ import Ionicons from "react-native-vector-icons/Ionicons";
 import { useAppAlert } from "../context/AlertContext";
 import Load from "../componentes/Load";
 import SwipeCard from "../componentes/SwipeCard";
+import AppText from "../componentes/AppText";
 
 import { PLAN_CONFIG } from "../constants/appConfig";
 import { verificarStatusAssinatura } from "../utils/assinatura";
@@ -323,12 +323,18 @@ export default function Caixinhas() {
             <View style={[styles.emptyIcon, { backgroundColor: card }]}>
               <Ionicons name="wallet-outline" size={26} color={muted} />
             </View>
-            <Text style={[styles.emptyTitle, { color: muted }]}>
+            <AppText
+              variant="medium"
+              style={[styles.emptyTitle, { color: muted }]}
+            >
               Nenhuma caixinha
-            </Text>
-            <Text style={[styles.emptyText, { color: muted }]}>
+            </AppText>
+            <AppText
+              variant="regular"
+              style={[styles.emptyText, { color: muted }]}
+            >
               Reserve valores do caixa livre para ministérios ou projetos.
-            </Text>
+            </AppText>
             {podeEditar && (
               <TouchableOpacity
                 style={[
@@ -351,7 +357,9 @@ export default function Caixinhas() {
                     style={{ marginRight: 6 }}
                   />
                 )}
-                <Text style={styles.emptyBtnText}>Criar caixinha</Text>
+                <AppText variant="bold" style={styles.emptyBtnText}>
+                  Criar caixinha
+                </AppText>
               </TouchableOpacity>
             )}
           </View>
@@ -433,7 +441,9 @@ export default function Caixinhas() {
           ) : (
             <Ionicons name="add" size={22} color="#fff" />
           )}
-          <Text style={styles.fabText}>Nova caixinha</Text>
+          <AppText variant="bold" style={styles.fabText}>
+            Nova caixinha
+          </AppText>
         </TouchableOpacity>
       )}
 
@@ -455,13 +465,15 @@ export default function Caixinhas() {
               style={[styles.modal, { backgroundColor: card }]}
               onPress={() => {}}
             >
-              <Text style={[styles.modalTitle, { color: text }]}>
+              <AppText variant="bold" style={[styles.modalTitle, { color: text }]}>
                 {tituloModal}
-              </Text>
+              </AppText>
 
               {modoModal === "criar" && (
                 <>
-                  <Text style={[styles.label, { color: muted }]}>Nome</Text>
+                  <AppText variant="regular" style={[styles.label, { color: muted }]}>
+                    Nome
+                  </AppText>
                   <TextInput
                     style={[
                       styles.input,
@@ -480,14 +492,14 @@ export default function Caixinhas() {
               )}
 
               {modoModal !== "criar" && (
-                <Text style={[styles.modalSub, { color: muted }]}>
+                <AppText variant="regular" style={[styles.modalSub, { color: muted }]}>
                   {cxSel?.nome}
-                </Text>
+                </AppText>
               )}
 
-              <Text style={[styles.label, { color: muted }]}>
+              <AppText variant="regular" style={[styles.label, { color: muted }]}>
                 {modoModal === "retirar" ? "Valor a retirar" : "Valor"}
-              </Text>
+              </AppText>
               <TextInput
                 style={[
                   styles.input,
@@ -505,15 +517,15 @@ export default function Caixinhas() {
               />
 
               {modoModal !== "retirar" && (
-                <Text style={[styles.hint, { color: muted }]}>
+                <AppText variant="regular" style={[styles.hint, { color: muted }]}>
                   Disponível no caixa livre: R${" "}
                   {formatoMoeda.format(saldoDisponivel || 0)}
-                </Text>
+                </AppText>
               )}
               {modoModal === "retirar" && (
-                <Text style={[styles.hint, { color: muted }]}>
+                <AppText variant="regular" style={[styles.hint, { color: muted }]}>
                   Na caixinha: R$ {formatoMoeda.format(cxSel?.valor || 0)}
-                </Text>
+                </AppText>
               )}
 
               <View style={styles.modalActions}>
@@ -521,9 +533,12 @@ export default function Caixinhas() {
                   style={[styles.btnCancel, { backgroundColor: surface }]}
                   onPress={() => setModalVisible(false)}
                 >
-                  <Text style={[styles.btnCancelText, { color: muted }]}>
+                  <AppText
+                    variant="medium"
+                    style={[styles.btnCancelText, { color: muted }]}
+                  >
                     Cancelar
-                  </Text>
+                  </AppText>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={[
@@ -534,9 +549,9 @@ export default function Caixinhas() {
                   onPress={confirmarModal}
                   disabled={salvando}
                 >
-                  <Text style={styles.btnOkText}>
+                  <AppText variant="bold" style={styles.btnOkText}>
                     {salvando ? "Salvando..." : "Confirmar"}
-                  </Text>
+                  </AppText>
                 </TouchableOpacity>
               </View>
             </Pressable>
@@ -565,12 +580,10 @@ const styles = StyleSheet.create({
   emptyTitle: {
     marginTop: 14,
     fontSize: 16,
-    fontFamily: "Roboto-Medium",
   },
   emptyText: {
     marginTop: 6,
     fontSize: 13,
-    fontFamily: "Roboto-Regular",
     textAlign: "center",
   },
   emptyBtn: {
@@ -584,7 +597,6 @@ const styles = StyleSheet.create({
   emptyBtnText: {
     color: "#fff",
     fontSize: 14,
-    fontFamily: "Roboto-Bold",
   },
   fab: {
     position: "absolute",
@@ -601,7 +613,6 @@ const styles = StyleSheet.create({
   fabText: {
     color: "#fff",
     fontSize: 15,
-    fontFamily: "Roboto-Bold",
   },
   overlay: {
     flex: 1,
@@ -618,17 +629,14 @@ const styles = StyleSheet.create({
   },
   modalTitle: {
     fontSize: 17,
-    fontFamily: "Roboto-Bold",
     marginBottom: 12,
   },
   modalSub: {
     fontSize: 13,
-    fontFamily: "Roboto-Regular",
     marginBottom: 10,
   },
   label: {
     fontSize: 12,
-    fontFamily: "Roboto-Regular",
     marginBottom: "4%",
   },
   input: {
@@ -642,7 +650,6 @@ const styles = StyleSheet.create({
   },
   hint: {
     fontSize: 12,
-    fontFamily: "Roboto-Regular",
     marginBottom: 12,
   },
   modalActions: { flexDirection: "row", gap: 10 },
@@ -654,7 +661,6 @@ const styles = StyleSheet.create({
   },
   btnCancelText: {
     fontSize: 14,
-    fontFamily: "Roboto-Medium",
   },
   btnOk: {
     flex: 1,
@@ -664,7 +670,6 @@ const styles = StyleSheet.create({
   },
   btnOkText: {
     fontSize: 14,
-    fontFamily: "Roboto-Bold",
     color: "#fff",
   },
 });

@@ -8,7 +8,6 @@
 import { useMemo, useState } from "react";
 import {
   View,
-  Text,
   FlatList,
   StyleSheet,
   TouchableOpacity,
@@ -33,6 +32,7 @@ import {
 } from "firebase/firestore";
 import Load from "../componentes/Load";
 import SwipeCard from "../componentes/SwipeCard";
+import AppText from "../componentes/AppText";
 import { useAuth } from "../context/AuthContext";
 import { useAppAlert } from "../context/AlertContext";
 import { arred, tsDoDia } from "../utils/financeiro";
@@ -457,14 +457,20 @@ export default function APagar() {
                 color={muted}
               />
             </View>
-            <Text style={[styles.emptyTitle, { color: muted }]}>
+            <AppText
+              variant="medium"
+              style={[styles.emptyTitle, { color: muted }]}
+            >
               Nada a pagar
-            </Text>
-            <Text style={[styles.emptyText, { color: muted }]}>
+            </AppText>
+            <AppText
+              variant="regular"
+              style={[styles.emptyText, { color: muted }]}
+            >
               {!uid
                 ? "Faça login para ver os valores."
                 : "Quando houver despesas em aberto, elas aparecem aqui."}
-            </Text>
+            </AppText>
           </View>
         }
         renderItem={({ item }) => {
@@ -539,29 +545,41 @@ export default function APagar() {
               style={[styles.modalCard, { backgroundColor: card }]}
               onPress={() => {}}
             >
-              <Text style={[styles.modalTitle, { color: text }]}>
+              <AppText
+                variant="bold"
+                style={[styles.modalTitle, { color: text }]}
+              >
                 {itemSel?.isParcela ? "Pagar parcela" : "Registrar pagamento"}
-              </Text>
-              <Text style={[styles.modalSub, { color: muted }]}>
+              </AppText>
+              <AppText
+                variant="regular"
+                style={[styles.modalSub, { color: muted }]}
+              >
                 {itemSel?.descricao || ""}
                 {itemSel?.isParcela
                   ? ` · Parcela ${itemSel.parcelaNumero}/${itemSel.parcelaTotal}`
                   : ""}{" "}
                 · R$ {formatoMoeda.format(itemSel?.falta || 0)}
-              </Text>
+              </AppText>
 
-              <Text style={[styles.inputLabel, { color: muted }]}>
+              <AppText
+                variant="regular"
+                style={[styles.inputLabel, { color: muted }]}
+              >
                 Data do pagamento
-              </Text>
+              </AppText>
               <TouchableOpacity
                 style={[styles.dateBox, { backgroundColor: surface }]}
                 onPress={() => setShowDatePicker(true)}
                 activeOpacity={0.8}
               >
                 <Ionicons name="calendar-outline" size={18} color={muted} />
-                <Text style={[styles.dateText, { color: text }]}>
+                <AppText
+                  variant="medium"
+                  style={[styles.dateText, { color: text }]}
+                >
                   {dataPagamento.toLocaleDateString("pt-BR")}
-                </Text>
+                </AppText>
               </TouchableOpacity>
 
               {showDatePicker && (
@@ -579,17 +597,23 @@ export default function APagar() {
                   style={styles.dateOk}
                   onPress={() => setShowDatePicker(false)}
                 >
-                  <Text style={[styles.dateOkText, { color: principal }]}>
+                  <AppText
+                    variant="bold"
+                    style={[styles.dateOkText, { color: principal }]}
+                  >
                     OK
-                  </Text>
+                  </AppText>
                 </TouchableOpacity>
               )}
 
               {!itemSel?.isParcela && (
                 <>
-                  <Text style={[styles.inputLabel, { color: muted }]}>
+                  <AppText
+                    variant="regular"
+                    style={[styles.inputLabel, { color: muted }]}
+                  >
                     Valor
-                  </Text>
+                  </AppText>
                   <TextInput
                     style={[
                       styles.input,
@@ -608,9 +632,12 @@ export default function APagar() {
                 </>
               )}
 
-              <Text style={[styles.inputLabel, { color: muted }]}>
+              <AppText
+                variant="regular"
+                style={[styles.inputLabel, { color: muted }]}
+              >
                 Pagar com
-              </Text>
+              </AppText>
               <View style={[styles.segment, { backgroundColor: surface }]}>
                 {[
                   { id: "geral", label: "Caixa livre" },
@@ -629,7 +656,8 @@ export default function APagar() {
                         if (opt.id === "geral") setCaixinhaId(null);
                       }}
                     >
-                      <Text
+                      <AppText
+                        variant="medium"
                         style={[
                           styles.segmentText,
                           { color: muted },
@@ -637,22 +665,28 @@ export default function APagar() {
                         ]}
                       >
                         {opt.label}
-                      </Text>
+                      </AppText>
                     </TouchableOpacity>
                   );
                 })}
               </View>
 
               {origemPagamento === "geral" ? (
-                <Text style={[styles.hint, { color: muted }]}>
+                <AppText
+                  variant="regular"
+                  style={[styles.hint, { color: muted }]}
+                >
                   Disponível: R$ {formatoMoeda.format(saldoDisponivel || 0)}
-                </Text>
+                </AppText>
               ) : (
                 <>
                   {caixinhasComSaldo.length === 0 ? (
-                    <Text style={[styles.hint, { color: muted }]}>
+                    <AppText
+                      variant="regular"
+                      style={[styles.hint, { color: muted }]}
+                    >
                       Nenhuma caixinha com saldo
-                    </Text>
+                    </AppText>
                   ) : (
                     caixinhasComSaldo.map((cx) => {
                       const ativo = caixinhaId === cx.id;
@@ -668,12 +702,18 @@ export default function APagar() {
                           ]}
                           onPress={() => setCaixinhaId(cx.id)}
                         >
-                          <Text style={[styles.cxNome, { color: text }]}>
+                          <AppText
+                            variant="medium"
+                            style={[styles.cxNome, { color: text }]}
+                          >
                             {cx.nome}
-                          </Text>
-                          <Text style={[styles.cxValor, { color: muted }]}>
+                          </AppText>
+                          <AppText
+                            variant="regular"
+                            style={[styles.cxValor, { color: muted }]}
+                          >
                             R$ {formatoMoeda.format(cx.valor || 0)}
-                          </Text>
+                          </AppText>
                         </TouchableOpacity>
                       );
                     })
@@ -686,9 +726,12 @@ export default function APagar() {
                   style={[styles.btnCancel, { backgroundColor: surface }]}
                   onPress={fecharModal}
                 >
-                  <Text style={[styles.btnCancelText, { color: muted }]}>
+                  <AppText
+                    variant="medium"
+                    style={[styles.btnCancelText, { color: muted }]}
+                  >
                     Cancelar
-                  </Text>
+                  </AppText>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={[
@@ -699,9 +742,9 @@ export default function APagar() {
                   onPress={confirmarPagamento}
                   disabled={salvando}
                 >
-                  <Text style={styles.btnOkText}>
+                  <AppText variant="bold" style={styles.btnOkText}>
                     {salvando ? "Salvando..." : "Confirmar"}
-                  </Text>
+                  </AppText>
                 </TouchableOpacity>
               </View>
             </Pressable>
@@ -730,12 +773,10 @@ const styles = StyleSheet.create({
   emptyTitle: {
     marginTop: 14,
     fontSize: 16,
-    fontFamily: "Roboto-Medium",
   },
   emptyText: {
     marginTop: 6,
     fontSize: 13,
-    fontFamily: "Roboto-Regular",
     textAlign: "center",
   },
   modalOverlay: {
@@ -753,17 +794,14 @@ const styles = StyleSheet.create({
   },
   modalTitle: {
     fontSize: 17,
-    fontFamily: "Roboto-Bold",
   },
   modalSub: {
     marginTop: 4,
     marginBottom: 14,
     fontSize: 13,
-    fontFamily: "Roboto-Regular",
   },
   inputLabel: {
     fontSize: 12,
-    fontFamily: "Roboto-Regular",
     marginBottom: 4,
   },
   input: {
@@ -786,7 +824,6 @@ const styles = StyleSheet.create({
   },
   dateText: {
     fontSize: 15,
-    fontFamily: "Roboto-Medium",
   },
   dateOk: {
     alignSelf: "flex-end",
@@ -796,7 +833,6 @@ const styles = StyleSheet.create({
   },
   dateOkText: {
     fontSize: 15,
-    fontFamily: "Roboto-Bold",
   },
   segment: {
     flexDirection: "row",
@@ -812,11 +848,9 @@ const styles = StyleSheet.create({
   },
   segmentText: {
     fontSize: 13,
-    fontFamily: "Roboto-Medium",
   },
   hint: {
     fontSize: 12,
-    fontFamily: "Roboto-Regular",
     marginBottom: 10,
   },
   cxItem: {
@@ -829,11 +863,9 @@ const styles = StyleSheet.create({
   },
   cxNome: {
     fontSize: 14,
-    fontFamily: "Roboto-Medium",
   },
   cxValor: {
     fontSize: 13,
-    fontFamily: "Roboto-Regular",
   },
   modalActions: { flexDirection: "row", gap: 10, marginTop: 8 },
   btnCancel: {
@@ -844,7 +876,6 @@ const styles = StyleSheet.create({
   },
   btnCancelText: {
     fontSize: 14,
-    fontFamily: "Roboto-Medium",
   },
   btnOk: {
     flex: 1,
@@ -854,7 +885,6 @@ const styles = StyleSheet.create({
   },
   btnOkText: {
     fontSize: 14,
-    fontFamily: "Roboto-Bold",
     color: "#fff",
   },
 });

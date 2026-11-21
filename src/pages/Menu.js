@@ -1,9 +1,9 @@
 /**
  * RESPONSABILIDADE DESTE ARQUIVO (Screen):
  * Tela de Menu Lateral / Gaveta de Opções do App.
- * - Exibe informações da conta do usuário logado (foto, nome, e-mail).
+ * - Exibe informações da conta do usuário logado (foto, nome, papel na igreja).
  * - Mostra a igreja ativa atual e atalhos para gestão de membros, projeção de gastos, troca de igrejas e configurações.
- * - Exibe o status dinâmico do plano (Grátis, Trial, Premium, Vitalício ou Expirado) e o botão de logout.
+ * - Exibe o status dinâmico dos Recursos Liberados (Trial, Ativo, Vitalício ou Bloqueado) e o botão de logout.
  */
 import React, { useEffect } from "react";
 import {
@@ -21,8 +21,14 @@ import { useAppAlert } from "../context/AlertContext";
 import { PLAN_CONFIG } from "../constants/appConfig";
 import AppText from "../componentes/AppText";
 
-// 👈 Importando o novo hook especializado da Igreja
+// 👈 Importando o hook especializado da Igreja
 import { useIgreja } from "../context/IgrejaContext";
+
+const LABELS_PAPEL = {
+  admin: "Administrador",
+  tesoureiro: "Tesoureiro",
+  leitura: "Leitura",
+};
 
 export default function MenuScreen() {
   const { colors, dark } = useTheme();
@@ -38,6 +44,9 @@ export default function MenuScreen() {
   const nome = user?.displayName || "Conta";
   const isAdmin = igrejaAtiva?.papel === "admin";
   const variasIgrejas = (igrejasDoUsuario || []).length > 1;
+  const papelFormatado = igrejaAtiva?.papel
+    ? LABELS_PAPEL[igrejaAtiva.papel] || igrejaAtiva.papel
+    : "";
 
   const principal = colors.principal || colors.primary || "#65C556";
   const text = colors.text;
@@ -64,8 +73,8 @@ export default function MenuScreen() {
   }
 
   const statusPlano = PLAN_CONFIG.verificarStatus(igrejaAtiva);
-  let menuPremiumTitulo = "Seja Premium";
-  let menuPremiumSub = "Desbloqueie todos os recursos";
+  let menuPremiumTitulo = "Recursos Liberados";
+  let menuPremiumSub = "Relatórios e recibos · Demais recursos grátis";
   let menuPremiumColor = "#10b981";
 
   if (statusPlano.tipo === "VITALICIO") {
@@ -73,16 +82,20 @@ export default function MenuScreen() {
     menuPremiumSub = "Seu acesso é ilimitado e definitivo";
     menuPremiumColor = "#f59e0b";
   } else if (statusPlano.tipo === "PAGO") {
-    menuPremiumTitulo = "Plano Premium";
-    menuPremiumSub = `Ativo · Restam ${statusPlano.diasRestantes} dias`;
+    menuPremiumTitulo = "Recursos Liberados";
+    menuPremiumSub = `Ativo · Restam ${statusPlano.diasRestantes} ${
+      statusPlano.diasRestantes === 1 ? "dia" : "dias"
+    }`;
     menuPremiumColor = "#3b82f6";
   } else if (statusPlano.tipo === "TRIAL") {
     menuPremiumTitulo = "Período de Teste";
-    menuPremiumSub = `Restam ${statusPlano.diasRestantes} dias gratuitos`;
+    menuPremiumSub = `Restam ${statusPlano.diasRestantes} ${
+      statusPlano.diasRestantes === 1 ? "dia" : "dias"
+    }`;
     menuPremiumColor = "#8b5cf6";
   } else if (statusPlano.tipo === "EXPIRADO") {
-    menuPremiumTitulo = "Plano Expirado";
-    menuPremiumSub = "Toque para reativar seu acesso";
+    menuPremiumTitulo = "Recursos Liberados";
+    menuPremiumSub = "Relatórios e recibos bloqueados · Demais grátis";
     menuPremiumColor = "#ef4444";
   }
 
@@ -98,19 +111,21 @@ export default function MenuScreen() {
         <View style={[styles.headerUsuario, { borderBottomColor: border }]}>
           <View style={styles.headerTopRow}>
             <View style={styles.profileRow}>
-              {foto ? (
-                <Image source={{ uri: foto }} style={styles.avatar} />
-              ) : (
-                <View
-                  style={[
-                    styles.avatar,
-                    styles.avatarFallback,
-                    { backgroundColor: principal },
-                  ]}
-                >
-                  <Ionicons name="person" size={24} color="#fff" />
-                </View>
-              )}
+              <View style={[styles.avatarRing, { borderColor: border }]}>
+                {foto ? (
+                  <Image source={{ uri: foto }} style={styles.avatarInner} />
+                ) : (
+                  <View
+                    style={[
+                      styles.avatarInner,
+                      styles.avatarFallback,
+                      { backgroundColor: principal },
+                    ]}
+                  >
+                    <Ionicons name="person" size={22} color="#fff" />
+                  </View>
+                )}
+              </View>
               <View style={styles.profileTexts}>
                 <AppText
                   variant="bold"
@@ -119,13 +134,15 @@ export default function MenuScreen() {
                 >
                   {nome}
                 </AppText>
-                <AppText
-                  variant="regular"
-                  style={[styles.profileEmail, { color: muted }]}
-                  numberOfLines={1}
-                >
-                  {user?.email || ""}
-                </AppText>
+                {!!papelFormatado && (
+                  <AppText
+                    variant="regular"
+                    style={[styles.profileRole, { color: muted }]}
+                    numberOfLines={1}
+                  >
+                    {papelFormatado}
+                  </AppText>
+                )}
               </View>
             </View>
 
@@ -139,23 +156,7 @@ export default function MenuScreen() {
             </TouchableOpacity>
           </View>
 
-          {!!igrejaAtiva?.nome && (
-            <View style={[styles.igrejaInfoRow, { backgroundColor: principal + "12" }]}>
-              <AppText
-                variant="medium"
-                style={[styles.igrejaNomeText, { color: text }]}
-                numberOfLines={1}
-              >
-                {igrejaAtiva.nome}
-              </AppText>
-              <AppText
-                variant="bold"
-                style={[styles.igrejaPapelBadge, { color: principal }]}
-              >
-                {igrejaAtiva.papel}
-              </AppText>
-            </View>
-          )}
+          
         </View>
 
         <View style={styles.listaContainer}>
@@ -313,10 +314,19 @@ const styles = StyleSheet.create({
     flex: 1,
     marginRight: 12,
   },
-  avatar: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
+  avatarRing: {
+    width: 59,
+    height: 59,
+    borderRadius: 30,
+    borderWidth: 4,
+    padding: 2,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  avatarInner: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
   },
   avatarFallback: {
     alignItems: "center",
@@ -328,7 +338,7 @@ const styles = StyleSheet.create({
   profileName: {
     fontSize: 17,
   },
-  profileEmail: {
+  profileRole: {
     fontSize: 13,
     marginTop: 2,
   },
@@ -347,6 +357,7 @@ const styles = StyleSheet.create({
     padding: 8,
     borderRadius: 10,
     gap: 8,
+    justifyContent: "flex-end",
   },
   igrejaNomeText: {
     flex: 1,

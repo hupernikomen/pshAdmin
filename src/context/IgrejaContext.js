@@ -127,8 +127,8 @@ export function IgrejaProvider({ children }) {
       ...dadosAtualizados,
     }));
   }
-
-  useEffect(() => {
+  
+useEffect(() => {
     if (!igrejaAtiva?.id) return;
 
     const unsubscribe = onSnapshot(
@@ -144,6 +144,14 @@ export function IgrejaProvider({ children }) {
               dataExpiracaoPremium:
                 dadosFirestore.dataExpiracaoPremium ?? prev.dataExpiracaoPremium,
               nome: dadosFirestore.nome ?? prev.nome,
+              exclusaoAgendadaEm:
+                dadosFirestore.exclusaoAgendadaEm !== undefined
+                  ? dadosFirestore.exclusaoAgendadaEm
+                  : prev.exclusaoAgendadaEm,
+              exclusaoPrevistaEm:
+                dadosFirestore.exclusaoPrevistaEm !== undefined
+                  ? dadosFirestore.exclusaoPrevistaEm
+                  : prev.exclusaoPrevistaEm,
               privacidade: dadosFirestore.privacidade
                 ? resolverPrivacidade(dadosFirestore.privacidade)
                 : prev.privacidade,

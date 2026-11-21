@@ -168,7 +168,7 @@ export default function SwipeCard({
               {ocultarValores ? (
                 <ValorOculto size="medium" style={{ alignSelf: "center" }} />
               ) : (
-                <AppText variant="bold" style={[styles.value, { color: text }]} numberOfLines={1}>
+                <AppText variant="medium" style={[styles.value, { color: text }]} numberOfLines={1}>
                   {value}
                 </AppText>
               )}
@@ -279,7 +279,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   value: {
-    fontSize: 13,
+    fontSize: 14,
   },
   subRow: {
     marginTop: 2,
