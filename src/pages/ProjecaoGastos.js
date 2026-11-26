@@ -151,6 +151,7 @@ export default function ProjecaoGastos() {
   const [mesSelecionado, setMesSelecionado] = useState(() => hoje.getMonth());
   const [anoSelecionado, setAnoSelecionado] = useState(() => hoje.getFullYear());
   const [seletorAberto, setSeletorAberto] = useState(false);
+  const [resumoAberto, setResumoAberto] = useState(false);
 
   const caixaLivreDisponivel = useMemo(() => {
     if (typeof caixaGeral === "number") return arred(caixaGeral);
@@ -196,6 +197,26 @@ export default function ProjecaoGastos() {
     return new Date(anoSelecionado, mesSelecionado, dia);
   }, [anoSelecionado, mesSelecionado]);
 
+  const itensDoMes = useMemo(
+    () =>
+      (lista || []).filter(
+        (item) => valorGastoNoMes(item, anoSelecionado, mesSelecionado) > 0
+      ),
+    [lista, anoSelecionado, mesSelecionado]
+  );
+
+  const totalPrevistoNoMes = useMemo(
+    () =>
+      arred(
+        itensDoMes.reduce(
+          (acc, item) =>
+            acc + valorGastoNoMes(item, anoSelecionado, mesSelecionado),
+          0
+        )
+      ),
+    [itensDoMes, anoSelecionado, mesSelecionado]
+  );
+
   const dataReferenciaSimulacao = useMemo(() => {
     if (!modal) return dataReferenciaPeriodo;
     return tipo === "Parcelada" ? dataPrimeira : dataPag;
@@ -204,12 +225,29 @@ export default function ProjecaoGastos() {
   const valorSimuladoNoModal = useMemo(() => {
     const v = parseNumero(valorTxt);
     if (!(v > 0)) return 0;
-    if (tipo === "Parcelada") {
-      const n = Math.max(1, parseInt(qtdParcelas, 10) || 1);
-      return arred(v / n);
-    }
-    return arred(v);
-  }, [valorTxt, tipo, qtdParcelas]);
+    const parcelaOuValor =
+      tipo === "Parcelada"
+        ? arred(v / Math.max(1, parseInt(qtdParcelas, 10) || 1))
+        : arred(v);
+
+    const ref = dataReferenciaSimulacao;
+    const entraNoMesSelecionado =
+      ref instanceof Date &&
+      ref.getFullYear() === anoSelecionado &&
+      ref.getMonth() === mesSelecionado;
+
+    return entraNoMesSelecionado
+      ? arred(totalPrevistoNoMes + parcelaOuValor)
+      : parcelaOuValor;
+  }, [
+    valorTxt,
+    tipo,
+    qtdParcelas,
+    dataReferenciaSimulacao,
+    anoSelecionado,
+    mesSelecionado,
+    totalPrevistoNoMes,
+  ]);
 
   const analiseModal = useMemo(
     () =>
@@ -236,22 +274,15 @@ export default function ProjecaoGastos() {
         caixaLivre: caixaLivreDisponivel,
         igrejaAtiva,
         dataAlvo: dataReferenciaPeriodo,
-        valorGastoPlanejado: 0,
+        valorGastoPlanejado: totalPrevistoNoMes,
       }),
     [
       dadosFinancasConsumo,
       caixaLivreDisponivel,
       igrejaAtiva,
       dataReferenciaPeriodo,
+      totalPrevistoNoMes,
     ]
-  );
-
-  const itensDoMes = useMemo(
-    () =>
-      (lista || []).filter(
-        (item) => valorGastoNoMes(item, anoSelecionado, mesSelecionado) > 0
-      ),
-    [lista, anoSelecionado, mesSelecionado]
   );
 
   const fmtMoeda = useCallback(
@@ -482,7 +513,7 @@ export default function ProjecaoGastos() {
     });
   }
 
-  function renderResumoDecisao(analise, compacto = false) {
+  function renderResumoDecisao(analise) {
     const mesLabel = `${MESES_CURTOS[analise.mesAlvo]}/${analise.anoAlvo}`;
     const janelaLabel = `dia ${analise.diaInicioJanelaRestante} ao ${analise.diaFimJanelaRestante}`;
 
@@ -510,139 +541,139 @@ export default function ProjecaoGastos() {
         ? "#3D1B1B"
         : "#FFEBEE";
 
+    const corSaldo =
+      analise.saldoEstimadoFimMes < 0
+        ? danger
+        : dark
+        ? "#81C784"
+        : "#2E7D32";
+
     return (
-      <View
-        style={[
-          styles.decisaoBox,
-          { backgroundColor: compacto ? surface : card },
-        ]}
-      >
-        <View style={styles.statusHeader}>
-          <View style={[styles.badge, { backgroundColor: fundoBadge }]}>
+      <View style={[styles.decisaoBox, { backgroundColor: card }]}>
+        <TouchableOpacity
+          style={styles.decisaoHeader}
+          onPress={() => setResumoAberto((v) => !v)}
+          activeOpacity={0.75}
+        >
+          <View style={[styles.badge]}>
             <AppText
-              variant="bold"
+              variant="medium"
               style={[styles.badgeText, { color: corBadge }]}
             >
               {analise.tituloStatus}
             </AppText>
           </View>
-          <AppText
-            variant="regular"
-            style={[styles.baseMesesTxt, { color: muted }]}
-          >
-            {analise.qtdMesesBase > 0
-              ? `Consumo · ${analise.qtdMesesBase} ${
-                  analise.qtdMesesBase === 1 ? "mês" : "meses"
-                }`
-              : "Sem histórico"}
-          </AppText>
-        </View>
 
-        <AppText
-          variant="regular"
-          style={[styles.statusResumo, { color: text }]}
-        >
-          {analise.resumoStatus}
-        </AppText>
+          <View style={styles.decisaoHeaderRight}>
 
-        <View style={[styles.divider, { backgroundColor: separator }]} />
+            <Ionicons
+              name={resumoAberto ? "chevron-up" : "chevron-down"}
+              size={18}
+              color={muted}
+            />
+          </View>
+        </TouchableOpacity>
 
-        {/* <View style={styles.linhaDetalhe}>
-          <AppText
-            variant="regular"
-            style={[styles.detalheLabel, { color: muted }]}
-          >
-            Caixa livre inicial
-          </AppText>
-          <AppText
-            variant="medium"
-            style={[styles.detalheValor, { color: text }]}
-          >
-            {fmtMoeda(analise.caixaLivreBase)}
-          </AppText>
-        </View> */}
+        {resumoAberto && (
+          <View style={styles.decisaoCorpoAberto}>
+            <View style={styles.statusMetaRow}>
+              <AppText
+                variant="regular"
+                style={[styles.baseMesesTxt, { color: muted }]}
+              >
+                {analise.qtdMesesBase > 0
+                  ? `Consumo · ${analise.qtdMesesBase} ${
+                      analise.qtdMesesBase === 1 ? "mês" : "meses"
+                    }`
+                  : "Sem histórico"}
+              </AppText>
+            </View>
 
-        <View style={styles.linhaDetalhe}>
-          <AppText
-            variant="regular"
-            style={[styles.detalheLabel, { color: muted }]}
-          >
-            Entradas médias ({janelaLabel})
-          </AppText>
-          <AppText
-            variant="medium"
-            style={[
-              styles.detalheValor,
-              { color: dark ? "#81C784" : "#2E7D32" },
-            ]}
-          >
-            + {fmtMoeda(analise.mediaEntradasRestantes)}
-          </AppText>
-        </View>
-
-        <View style={styles.linhaDetalhe}>
-          <AppText
-            variant="regular"
-            style={[styles.detalheLabel, { color: muted }]}
-          >
-            Saídas médias de consumo ({janelaLabel})
-          </AppText>
-          <AppText
-            variant="medium"
-            style={[styles.detalheValor, { color: danger }]}
-          >
-            - {fmtMoeda(analise.mediaSaidasRestantes)}
-          </AppText>
-        </View>
-
-        {analise.gastoPlanejado > 0 && (
-          <View style={styles.linhaDetalhe}>
             <AppText
               variant="regular"
-              style={[styles.detalheLabel, { color: muted }]}
+              style={[styles.statusResumo, { color: text }]}
             >
-              Gasto simulado
+              {analise.resumoStatus}
             </AppText>
-            <AppText
-              variant="medium"
-              style={[styles.detalheValor, { color: text }]}
-            >
-              - {fmtMoeda(analise.gastoPlanejado)}
-            </AppText>
+
+            <View style={[styles.divider, { backgroundColor: separator }]} />
+
+            <View style={styles.linhaDetalhe}>
+              <AppText
+                variant="regular"
+                style={[styles.detalheLabel, { color: muted }]}
+              >
+                Entradas médias ({janelaLabel})
+              </AppText>
+              <AppText
+                variant="medium"
+                style={[
+                  styles.detalheValor,
+                  { color: dark ? "#81C784" : "#2E7D32" },
+                ]}
+              >
+                + {fmtMoeda(analise.mediaEntradasRestantes)}
+              </AppText>
+            </View>
+
+            <View style={styles.linhaDetalhe}>
+              <AppText
+                variant="regular"
+                style={[styles.detalheLabel, { color: muted }]}
+              >
+                Saídas médias de consumo ({janelaLabel})
+              </AppText>
+              <AppText
+                variant="medium"
+                style={[styles.detalheValor, { color: danger }]}
+              >
+                - {fmtMoeda(analise.mediaSaidasRestantes)}
+              </AppText>
+            </View>
+
+            {analise.gastoPlanejado > 0 && (
+              <View style={styles.linhaDetalhe}>
+                <AppText
+                  variant="regular"
+                  style={[styles.detalheLabel, { color: muted }]}
+                >
+                  Gastos previstos no mês
+                </AppText>
+                <AppText
+                  variant="medium"
+                  style={[styles.detalheValor, { color: danger }]}
+                >
+                  - {fmtMoeda(analise.gastoPlanejado)}
+                </AppText>
+              </View>
+            )}
+
+            <View style={[styles.divider, { backgroundColor: separator }]} />
+
+            <View style={styles.linhaDetalhe}>
+              <View style={{ flex: 1 }}>
+                <AppText
+                  variant="medium"
+                  style={[styles.totalLabel, { color: text }]}
+                >
+                  Saldo estimado ({mesLabel})
+                </AppText>
+                <AppText
+                  variant="regular"
+                  style={[styles.subNota, { color: muted }]}
+                >
+                  Baseado em itens de consumo (bens duráveis excluídos)
+                </AppText>
+              </View>
+              <AppText
+                variant="medium"
+                style={[styles.totalValor, { color: corSaldo }]}
+              >
+                {fmtMoeda(analise.saldoEstimadoFimMes)}
+              </AppText>
+            </View>
           </View>
         )}
-
-        <View style={[styles.divider, { backgroundColor: separator }]} />
-
-        <View style={styles.linhaDetalhe}>
-          <View style={{ flex: 1 }}>
-            <AppText variant="bold" style={[styles.totalLabel, { color: text }]}>
-              Saldo estimado ({mesLabel})
-            </AppText>
-            <AppText
-              variant="regular"
-              style={[styles.subNota, { color: muted }]}
-            >
-              Baseado em itens de consumo (bens duráveis excluídos)
-            </AppText>
-          </View>
-          <AppText
-            variant="bold"
-            style={[
-              styles.totalValor,
-              {
-                color:
-                  analise.saldoEstimadoFimMes < 0
-                    ? danger
-                    : dark
-                    ? "#81C784"
-                    : "#2E7D32",
-              },
-            ]}
-          >
-            {fmtMoeda(analise.saldoEstimadoFimMes)}
-          </AppText>
-        </View>
       </View>
     );
   }
@@ -670,8 +701,6 @@ export default function ProjecaoGastos() {
         }
         ListHeaderComponent={
           <View style={styles.headerBlock}>
-
-            
             <View style={[styles.kpiCard, { backgroundColor: card }]}>
               <View style={styles.kpiInfoCol}>
                 <AppText
@@ -698,21 +727,17 @@ export default function ProjecaoGastos() {
                 </TouchableOpacity>
               )}
             </View>
-            <View style={[styles.periodoCard, { backgroundColor: card }]}>
 
+            <View style={[styles.periodoCard, { backgroundColor: card }]}>
               <TouchableOpacity
                 style={styles.periodoHeader}
                 onPress={() => setSeletorAberto((v) => !v)}
                 activeOpacity={0.75}
               >
                 <View style={styles.periodoTitleRow}>
-                  <Ionicons
-                    name="calendar-outline"
-                    size={16}
-                    color={principal}
-                  />
+ 
                   <AppText
-                    variant="bold"
+                    variant="medium"
                     style={[styles.periodoLabel, { color: text }]}
                   >
                     Período: {labelPeriodoAtual.toUpperCase()}
@@ -736,8 +761,7 @@ export default function ProjecaoGastos() {
               )}
             </View>
 
-
-            {renderResumoDecisao(analisePeriodo, false)}
+            {renderResumoDecisao(analisePeriodo)}
 
             <View style={styles.secaoListaHeader}>
               <AppText
@@ -1255,15 +1279,29 @@ const styles = StyleSheet.create({
     padding: 14,
     marginBottom: 12,
   },
+  decisaoHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  decisaoHeaderRight: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  decisaoCorpoAberto: {
+    marginTop: 10,
+  },
+  statusMetaRow: {
+    marginBottom: 6,
+  },
   secaoListaHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "flex-end",
     paddingHorizontal: 4,
     marginBottom: 2,
-  },
-  secaoListaTitulo: {
-    fontSize: 13,
   },
   secaoListaSub: {
     fontSize: 12,
@@ -1272,20 +1310,11 @@ const styles = StyleSheet.create({
     fontSize: 11,
     lineHeight: 15,
   },
-  statusHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 8,
-    marginBottom: 6,
-  },
   badge: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
     borderRadius: 10,
   },
   badgeText: {
-    fontSize: 12,
+    fontSize: 13,
   },
   baseMesesTxt: {
     fontSize: 11,

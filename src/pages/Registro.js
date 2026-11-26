@@ -100,11 +100,11 @@ export default function Registro() {
 
   const principal = colors.principal || colors.primary;
   const text = colors.text;
-  const muted = colors.muted || (dark ? "#9aa0a6" : "#8a8f98");
+  const muted = colors.muted || (dark ? "#9aa0a6" : "#adb0b6ff");
   const card = colors.card;
   const bg = colors.background;
   const surface = dark ? "#2a2a2a" : "#f4f5f7";
-  const placeholder = muted;
+  const placeholder = dark ? "#656565ff": "#b7babcff"//;
   const separator = dark ? "#3a3a3a" : "#ececec";
   const danger = colors.negativo || "#C62828";
 
@@ -208,7 +208,7 @@ export default function Registro() {
     try {
       const result = await launchImageLibrary({
         mediaType: "photo",
-        quality: 0.7,
+        quality: 0.3,
         maxWidth: 1200,
         maxHeight: 1200,
         selectionLimit: 1,
@@ -663,39 +663,7 @@ export default function Registro() {
               </View>
             )}
 
-            <View style={styles.section}>
-              <AppText
-                variant="medium"
-                style={[styles.sectionTitle, { color: muted }]}
-              >
-                Dados
-              </AppText>
-              <TouchableOpacity
-                style={[
-                  styles.field,
-                  { backgroundColor: card, marginBottom: 24 },
-                ]}
-                onPress={() => setModalTipo(true)}
-                activeOpacity={0.8}
-              >
-                <AppText
-                  variant="regular"
-                  style={[styles.fieldLabel, { color: muted }]}
-                >
-                  Tipo
-                </AppText>
-                <View style={styles.fieldRow}>
-                  <AppText
-                    variant="medium"
-                    style={[styles.fieldValue, { color: tipo ? text : muted }]}
-                  >
-                    {tipo || "Selecione o tipo"}
-                  </AppText>
-                  <Ionicons name="chevron-down" size={18} color={muted} />
-                </View>
-              </TouchableOpacity>
-
-              {tipoMovimento === "saida" && (
+                          {tipoMovimento === "saida" && (
                 <View style={[styles.field, { backgroundColor: card }]}>
     
                   <View
@@ -746,6 +714,35 @@ export default function Registro() {
                   </AppText>
                 </View>
               )}
+
+            <View style={styles.section}>
+
+              <TouchableOpacity
+                style={[
+                  styles.field,
+                  { backgroundColor: card, marginBottom: 24 },
+                ]}
+                onPress={() => setModalTipo(true)}
+                activeOpacity={0.8}
+              >
+                <AppText
+                  variant="regular"
+                  style={[styles.fieldLabel, { color: muted }]}
+                >
+                  Tipo
+                </AppText>
+                <View style={styles.fieldRow}>
+                  <AppText
+                    variant="medium"
+                    style={[styles.fieldValue, { color: tipo ? text : muted }]}
+                  >
+                    {tipo || "Selecione o tipo"}
+                  </AppText>
+                  <Ionicons name="chevron-down" size={18} color={muted} />
+                </View>
+              </TouchableOpacity>
+
+
 
               {tipo !== "Parcelada" && (
                 <TouchableOpacity
@@ -1197,7 +1194,7 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     marginTop: 2,
   },
-  section: { marginBottom: 18 },
+  section: { marginVertical: 18 },
   sectionTitle: {
     fontSize: 13,
     marginBottom: 10,

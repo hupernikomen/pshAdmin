@@ -3,7 +3,7 @@
 export const PLAN_CONFIG = {
   PRECO_MES: 2.40,
   PRECO_ANUAL: 14.4,
-  DIAS_TRIAL_GRATUITO: 0,
+  DIAS_TRIAL_GRATUITO: 90,
   DIAS_EXCLUSAO_IGREJA: 7,
 
   // ⏱️ Limite de tempo para editar um registro (ex: 48 horas em milissegundos)

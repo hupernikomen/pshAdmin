@@ -1,17 +1,18 @@
 // src/pages/Historico.js
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   View,
   FlatList,
   RefreshControl,
   StyleSheet,
-  Image,
   Modal,
   TouchableOpacity,
-  Pressable,
   ScrollView,
+  Animated,
+  PanResponder,
 } from "react-native";
 import { useNavigation, useTheme } from "@react-navigation/native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Ionicons from "react-native-vector-icons/Ionicons";
 import RNFS from "react-native-fs";
 import { useAuth } from "../context/AuthContext";
@@ -40,11 +41,254 @@ const LIMITES = [
   { n: 90, label: "Últimos 90" },
 ];
 
+const ZOOM_MIN = 1;
+const ZOOM_MAX = 4;
+const ZOOM_PASSO = 0.75;
+
+function limitarZoom(valor) {
+  return Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Number(valor.toFixed(2))));
+}
+
+function limitarDeslocamento(valor, limite) {
+  if (limite <= 0) return 0;
+  return Math.max(-limite, Math.min(limite, valor));
+}
+
 function formatarCategoriaBem(item) {
   const cat = item?.categoriaBem;
   if (cat === "consumo") return "Consumo";
   if (cat === "duravel") return "Durável";
   return null;
+}
+
+function ReciboViewerModal({ uri, principal, insets, onFechar }) {
+  const [zoom, setZoom] = useState(1);
+  const [areaTamanho, setAreaTamanho] = useState({ width: 320, height: 420 });
+
+  const scaleAnim = useRef(new Animated.Value(1)).current;
+  const translateXAnim = useRef(new Animated.Value(0)).current;
+  const translateYAnim = useRef(new Animated.Value(0)).current;
+
+  const estadoRef = useRef({
+    zoom: 1,
+    x: 0,
+    y: 0,
+    width: 320,
+    height: 420,
+    ultimoToque: 0,
+  });
+
+  useEffect(() => {
+    estadoRef.current.zoom = 1;
+    estadoRef.current.x = 0;
+    estadoRef.current.y = 0;
+    estadoRef.current.ultimoToque = 0;
+    setZoom(1);
+    scaleAnim.setValue(1);
+    translateXAnim.setValue(0);
+    translateYAnim.setValue(0);
+  }, [uri, scaleAnim, translateXAnim, translateYAnim]);
+
+  function calcularLimites(escalaAtual, larguraArea, alturaArea) {
+    const excessoX = Math.max(0, (larguraArea * (escalaAtual - 1)) / 2);
+    const excessoY = Math.max(0, (alturaArea * (escalaAtual - 1)) / 2);
+    return { excessoX, excessoY };
+  }
+
+  function aplicarZoom(proximoValor) {
+    const validado = limitarZoom(proximoValor);
+    const { excessoX, excessoY } = calcularLimites(
+      validado,
+      estadoRef.current.width,
+      estadoRef.current.height
+    );
+
+    const novoX =
+      validado === 1
+        ? 0
+        : limitarDeslocamento(estadoRef.current.x, excessoX);
+    const novoY =
+      validado === 1
+        ? 0
+        : limitarDeslocamento(estadoRef.current.y, excessoY);
+
+    estadoRef.current.zoom = validado;
+    estadoRef.current.x = novoX;
+    estadoRef.current.y = novoY;
+    setZoom(validado);
+
+    Animated.parallel([
+      Animated.timing(scaleAnim, {
+        toValue: validado,
+        duration: 180,
+        useNativeDriver: true,
+      }),
+      Animated.timing(translateXAnim, {
+        toValue: novoX,
+        duration: 180,
+        useNativeDriver: true,
+      }),
+      Animated.timing(translateYAnim, {
+        toValue: novoY,
+        duration: 180,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }
+
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: (_, gestureState) =>
+          estadoRef.current.zoom > 1.01 &&
+          (Math.abs(gestureState.dx) > 3 || Math.abs(gestureState.dy) > 3),
+        onPanResponderMove: (_, gestureState) => {
+          if (estadoRef.current.zoom <= 1.01) return;
+          const { excessoX, excessoY } = calcularLimites(
+            estadoRef.current.zoom,
+            estadoRef.current.width,
+            estadoRef.current.height
+          );
+          const proxX = limitarDeslocamento(
+            estadoRef.current.x + gestureState.dx,
+            excessoX
+          );
+          const proxY = limitarDeslocamento(
+            estadoRef.current.y + gestureState.dy,
+            excessoY
+          );
+          translateXAnim.setValue(proxX);
+          translateYAnim.setValue(proxY);
+        },
+        onPanResponderRelease: (_, gestureState) => {
+          const movimentoCurto =
+            Math.abs(gestureState.dx) < 7 && Math.abs(gestureState.dy) < 7;
+
+          if (estadoRef.current.zoom > 1.01) {
+            const { excessoX, excessoY } = calcularLimites(
+              estadoRef.current.zoom,
+              estadoRef.current.width,
+              estadoRef.current.height
+            );
+            estadoRef.current.x = limitarDeslocamento(
+              estadoRef.current.x + gestureState.dx,
+              excessoX
+            );
+            estadoRef.current.y = limitarDeslocamento(
+              estadoRef.current.y + gestureState.dy,
+              excessoY
+            );
+          }
+
+          if (movimentoCurto) {
+            const agora = Date.now();
+            if (agora - estadoRef.current.ultimoToque < 300) {
+              aplicarZoom(estadoRef.current.zoom > 1.05 ? 1 : 2.25);
+              estadoRef.current.ultimoToque = 0;
+            } else {
+              estadoRef.current.ultimoToque = agora;
+            }
+          }
+        },
+      }),
+    [scaleAnim, translateXAnim, translateYAnim]
+  );
+
+  function handleLayoutCartao(event) {
+    const { width, height } = event.nativeEvent.layout || {};
+    if (!width || !height) return;
+    estadoRef.current.width = width;
+    estadoRef.current.height = height;
+    setAreaTamanho((prev) =>
+      prev.width === width && prev.height === height ? prev : { width, height }
+    );
+  }
+
+  return (
+    <View
+      style={[
+        styles.modalContent,
+        {
+          paddingTop: Math.max(insets?.top || 0, 16) + 8,
+          paddingBottom: Math.max(insets?.bottom || 0, 16) + 14,
+        },
+      ]}
+    >
+      <View style={styles.modalHeader}>
+        <View style={styles.modalBadge}>
+          <Ionicons name="receipt-outline" size={16} color="#fff" />
+          <AppText variant="medium" style={styles.modalTitulo}>
+            Comprovante / Recibo
+          </AppText>
+        </View>
+
+        <TouchableOpacity
+          style={styles.btnTopoFechar}
+          onPress={onFechar}
+          activeOpacity={0.8}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        >
+          <Ionicons name="close" size={22} color="#fff" />
+        </TouchableOpacity>
+      </View>
+
+      <View
+        style={styles.cartaoImagem}
+        onLayout={handleLayoutCartao}
+        {...panResponder.panHandlers}
+      >
+        <Animated.Image
+          source={{ uri }}
+          style={[
+            styles.modalImage,
+            {
+              width: areaTamanho.width,
+              height: areaTamanho.height,
+              transform: [
+                { translateX: translateXAnim },
+                { translateY: translateYAnim },
+                { scale: scaleAnim },
+              ],
+            },
+          ]}
+          resizeMode="contain"
+        />
+      </View>
+
+      <View style={styles.rodapeAcoes}>
+        <View style={styles.controlesZoom}>
+          <TouchableOpacity
+            style={styles.btnZoom}
+            onPress={() => aplicarZoom(zoom - ZOOM_PASSO)}
+            activeOpacity={0.8}
+          >
+            <Ionicons name="remove-outline" size={20} color="#fff" />
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.btnZoomReset}
+            onPress={() => aplicarZoom(1)}
+            activeOpacity={0.8}
+          >
+            <AppText variant="bold" style={styles.zoomLabel}>
+              {`${zoom.toFixed(1)}x`}
+            </AppText>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.btnZoom}
+            onPress={() => aplicarZoom(zoom + ZOOM_PASSO)}
+            activeOpacity={0.8}
+          >
+            <Ionicons name="add-outline" size={20} color="#fff" />
+          </TouchableOpacity>
+        </View>
+
+
+      </View>
+    </View>
+  );
 }
 
 export default function Historico() {
@@ -80,6 +324,7 @@ export default function Historico() {
   const { uid, authPronto } = useAuth();
   const { colors, dark } = useTheme();
   const navigation = useNavigation();
+  const insets = useSafeAreaInsets();
   const [refreshing, setRefreshing] = useState(false);
   const [fotoSelecionada, setFotoSelecionada] = useState(null);
   const [limite, setLimite] = useState(15);
@@ -235,8 +480,8 @@ export default function Historico() {
 
           const textoParcela =
             item.parcelaNumero != null &&
-            item.parcelaTotal != null &&
-            item.parcelaTotal > 1
+              item.parcelaTotal != null &&
+              item.parcelaTotal > 1
               ? `Parcela ${item.parcelaNumero}/${item.parcelaTotal}`
               : null;
 
@@ -333,28 +578,16 @@ export default function Historico() {
         animationType="fade"
         onRequestClose={() => setFotoSelecionada(null)}
       >
-        <Pressable
-          style={styles.modalOverlay}
-          onPress={() => setFotoSelecionada(null)}
-        >
-          <View style={styles.modalContent}>
-            {!!fotoSelecionada && (
-              <Image
-                source={{ uri: fotoSelecionada }}
-                style={styles.modalImage}
-                resizeMode="contain"
-              />
-            )}
-            <TouchableOpacity
-              style={[styles.closeBtn, { backgroundColor: principal }]}
-              onPress={() => setFotoSelecionada(null)}
-            >
-              <AppText variant="bold" style={styles.closeBtnText}>
-                Fechar
-              </AppText>
-            </TouchableOpacity>
-          </View>
-        </Pressable>
+        <View style={styles.modalOverlay}>
+          {!!fotoSelecionada && (
+            <ReciboViewerModal
+              uri={fotoSelecionada}
+              principal={principal}
+              insets={insets}
+              onFechar={() => setFotoSelecionada(null)}
+            />
+          )}
+        </View>
       </Modal>
     </View>
   );
@@ -410,28 +643,96 @@ const styles = StyleSheet.create({
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.9)",
-    justifyContent: "center",
-    alignItems: "center",
+    backgroundColor: "rgba(10, 12, 16, 0.94)",
   },
   modalContent: {
-    width: "100%",
+    flex: 1,
+    justifyContent: "space-between",
+    paddingHorizontal: 16,
+    gap: 12,
+  },
+  modalHeader: {
+    flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 10,
+    justifyContent: "space-between",
+    paddingVertical: 4,
+  },
+  modalBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "rgba(255,255,255,0.1)",
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+  },
+  modalTitulo: {
+    color: "#fff",
+    fontSize: 13,
+  },
+  btnTopoFechar: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  cartaoImagem: {
+    flex: 1,
+    borderRadius: 20,
+    backgroundColor: "rgba(255,255,255,0.04)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.1)",
+    justifyContent: "center",
+    alignItems: "center",
+    overflow: "hidden",
   },
   modalImage: {
-    width: "100%",
-    height: "80%",
     borderRadius: 12,
   },
-  closeBtn: {
-    marginTop: 16,
-    paddingHorizontal: 24,
-    paddingVertical: 10,
+  rodapeAcoes: {
+    alignItems: "center",
+    gap: 10,
+  },
+  controlesZoom: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    backgroundColor: "rgba(255,255,255,0.1)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.12)",
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 16,
+  },
+  btnZoom: {
+    width: 34,
+    height: 34,
     borderRadius: 10,
+    backgroundColor: "rgba(255,255,255,0.14)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  btnZoomReset: {
+    minWidth: 50,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 6,
+  },
+  zoomLabel: {
+    color: "#fff",
+    fontSize: 13,
+  },
+  closeBtn: {
+    width: "100%",
+    paddingVertical: 12,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
   },
   closeBtnText: {
     color: "#fff",
-    fontSize: 14,
+    fontSize: 15,
   },
 });

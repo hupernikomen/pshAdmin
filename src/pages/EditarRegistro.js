@@ -246,7 +246,7 @@ export default function EditarRegistro() {
     try {
       const result = await launchImageLibrary({
         mediaType: "photo",
-        quality: 0.7,
+        quality: 0.3,
         maxWidth: 1200,
         maxHeight: 1200,
         selectionLimit: 1,

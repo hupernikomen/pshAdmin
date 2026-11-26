@@ -22,7 +22,7 @@ export default function Tabs() {
         },
         headerTitleStyle: {
           color: colors.text,
-          fontSize: 20,
+          fontSize: 18,
         },
         headerTintColor: colors.text,
         headerShadowVisible: false,

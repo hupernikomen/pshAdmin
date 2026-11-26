@@ -4,7 +4,7 @@ import { DefaultTheme, DarkTheme } from "@react-navigation/native";
 export const PRINCIPAL = "#D97706"; // Um âmbar/dourado elegante e vivo
 
 /** Cor principal — tema escuro (mantido intacto) */
-export const PRINCIPAL_DARK = "#488fe0ff";
+export const PRINCIPAL_DARK = "#487de0ff";
 
 export const TemaClaro = {
   ...DefaultTheme,
@@ -12,9 +12,9 @@ export const TemaClaro = {
   colors: {
     ...DefaultTheme.colors,
     primary: "#0284C7", // Azul oceano sóbrio e elegante
-    background: "#F1F3F5", // Cinza neve muito suave
+    background: "#f7f7f7ff", // Cinza neve muito suave
     card: "#FFFFFF", // Cartões brancos para contraste limpo
-    text: "#1E293B", // Azul escuro carvão para leitura nítida
+    text: "#515151ff", // Azul escuro carvão para leitura nítida
     border: "#D1D5DB",
     notification: "#0284C7",
 
@@ -35,7 +35,7 @@ export const TemaEscuro = {
     primary: PRINCIPAL_DARK,
     background: "#131313",
     card: "#1c1c1c",
-    text: "#b4b4b4ff",
+    text: "#a0a0a0",
     border: "#333333",
     notification: PRINCIPAL_DARK,
     principal: PRINCIPAL_DARK,

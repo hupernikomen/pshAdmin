@@ -1,86 +1,170 @@
 // src/componentes/HomeTopo.js
-import React from "react";
-import { View, StyleSheet, TouchableOpacity, Image } from "react-native";
+import React, { useEffect, useRef, useState } from "react";
+import {
+  View,
+  StyleSheet,
+  TouchableOpacity,
+  Image,
+  Animated,
+  Easing,
+} from "react-native";
 import Ionicons from "react-native-vector-icons/Ionicons";
-import { PLAN_CONFIG } from "../constants/appConfig";
+import { usePreferencias } from "../context/PreferenciasContext";
 import AppText from "./AppText";
+
+const INTERVALO_TROCA_MS = 7000;
+const DURACAO_SAIDA_MS = 220;
+const DURACAO_ENTRADA_MS = 320;
 
 export default function HomeTopo({
   foto,
   nome,
+  igrejaNome,
+  ultimoAcessoTexto,
+  variasIgrejas = false,
+  onPressIgreja,
   border,
   text,
-  isDark,
-  toggleLightDark,
   onPressAvatar,
-  onPressPaywall,
   paddingTop,
 }) {
-  const lockConfig = PLAN_CONFIG.PREMIUM_LOCK || {};
-  const lockColor = isDark ? lockConfig.colorDark : lockConfig.colorLight;
+  const { ocultarValores, toggleOcultarValores } = usePreferencias();
   const bordaAvatar = border;
+
+  const [mostrarUltimoAcesso, setMostrarUltimoAcesso] = useState(false);
+  const anim = useRef(new Animated.Value(1)).current; // 1 = visível/centro, 0 = oculto
+
+  const temAlternancia = Boolean(igrejaNome && ultimoAcessoTexto);
+
+  useEffect(() => {
+    setMostrarUltimoAcesso(false);
+    anim.setValue(1);
+  }, [igrejaNome, ultimoAcessoTexto, anim]);
+
+  useEffect(() => {
+    if (!temAlternancia) {
+      setMostrarUltimoAcesso(false);
+      anim.setValue(1);
+      return;
+    }
+
+    const timer = setInterval(() => {
+      Animated.timing(anim, {
+        toValue: 0,
+        duration: DURACAO_SAIDA_MS,
+        easing: Easing.in(Easing.cubic),
+        useNativeDriver: true,
+      }).start(({ finished }) => {
+        if (!finished) return;
+
+        setMostrarUltimoAcesso((prev) => !prev);
+        anim.setValue(0);
+
+        Animated.timing(anim, {
+          toValue: 1,
+          duration: DURACAO_ENTRADA_MS,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }).start();
+      });
+    }, INTERVALO_TROCA_MS);
+
+    return () => clearInterval(timer);
+  }, [temAlternancia, anim]);
+
+  const textoAtual =
+    temAlternancia && mostrarUltimoAcesso
+      ? ultimoAcessoTexto
+      : igrejaNome || ultimoAcessoTexto;
+
+  const podeTrocarIgreja =
+    Boolean(igrejaNome) && !mostrarUltimoAcesso && variasIgrejas;
+
+  const translateY = anim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [mostrarUltimoAcesso ? 5 : -5, 0],
+  });
 
   return (
     <View style={[styles.topo, { paddingTop }]}>
-      <TouchableOpacity
-        onPress={onPressAvatar}
-        style={styles.topoLeft}
-        activeOpacity={0.8}
-      >
-        <View style={[styles.avatarRing, { borderColor: bordaAvatar }]}>
-          {foto ? (
-            <Image source={{ uri: foto }} style={styles.avatarInner} />
-          ) : (
-            <View
-              style={[
-                styles.avatarInner,
-                styles.avatarFallback,
-                { backgroundColor: bordaAvatar },
-              ]}
-            >
-              <Ionicons name="person" size={20} color="#fff" />
-            </View>
-          )}
-        </View>
+      <View style={styles.topoLeft}>
+        <TouchableOpacity onPress={onPressAvatar} activeOpacity={0.8}>
+          <View style={[styles.avatarRing, { borderColor: bordaAvatar }]}>
+            {foto ? (
+              <Image source={{ uri: foto }} style={styles.avatarInner} />
+            ) : (
+              <View
+                style={[
+                  styles.avatarInner,
+                  styles.avatarFallback,
+                  { backgroundColor: bordaAvatar },
+                ]}
+              >
+                <Ionicons name="person" size={20} color="#fff" />
+              </View>
+            )}
+          </View>
+        </TouchableOpacity>
 
         <View style={styles.topoTextos}>
-          <AppText
-            variant="bold"
-            style={[styles.topoOla, { color: text }]}
-            numberOfLines={1}
-          >
-            Olá, {String(nome || "").trim().split(" ")[0] || "Conta"}
-          </AppText>
+          <TouchableOpacity onPress={onPressAvatar} activeOpacity={0.8}>
+            <AppText
+              variant="bold"
+              style={[styles.topoOla, { color: text }]}
+              numberOfLines={1}
+            >
+              Olá, {String(nome || "").trim().split(" ")[0] || "Conta"}
+            </AppText>
+          </TouchableOpacity>
+
+          {!!textoAtual && (
+            <TouchableOpacity
+              onPress={podeTrocarIgreja ? onPressIgreja : undefined}
+              disabled={!podeTrocarIgreja}
+              activeOpacity={podeTrocarIgreja ? 0.7 : 1}
+              style={styles.subLinhaContainer}
+            >
+              <Animated.View
+                style={[
+                  styles.subLinha,
+                  {
+                    opacity: anim,
+                    transform: [{ translateY }],
+                  },
+                ]}
+              >
+                <AppText
+                  variant="light"
+                  style={[styles.topoSub, { color: text }]}
+                  numberOfLines={1}
+                >
+                  {textoAtual}
+                </AppText>
+                {podeTrocarIgreja && (
+                  <Ionicons name="chevron-down" size={12} color={border} />
+                )}
+              </Animated.View>
+            </TouchableOpacity>
+          )}
         </View>
-      </TouchableOpacity>
-
-      <View style={styles.topoRight}>
-        <TouchableOpacity
-          onPress={toggleLightDark}
-          style={styles.topoBtn}
-          activeOpacity={0.7}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-        >
-          <Ionicons
-            name={isDark ? "sunny-outline" : "moon-outline"}
-            size={20}
-            color={text}
-          />
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          onPress={onPressPaywall}
-          style={styles.topoBtn}
-          activeOpacity={0.7}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-        >
-          <Ionicons
-            name={lockConfig.icon || "sparkles"}
-            size={18}
-            color={lockColor}
-          />
-        </TouchableOpacity>
       </View>
+
+      {typeof toggleOcultarValores === "function" && (
+        <View style={styles.topoRight}>
+          <TouchableOpacity
+            onPress={toggleOcultarValores}
+            style={styles.topoBtn}
+            activeOpacity={0.7}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Ionicons
+              name={ocultarValores ? "eye-off-outline" : "eye-outline"}
+              size={20}
+              color={text}
+            />
+          </TouchableOpacity>
+        </View>
+      )}
     </View>
   );
 }
@@ -108,6 +192,20 @@ const styles = StyleSheet.create({
   topoOla: {
     fontSize: 18,
     letterSpacing: -0.2,
+  },
+  subLinhaContainer: {
+    minHeight: 18,
+    justifyContent: "center",
+    overflow: "hidden",
+  },
+  subLinha: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+  },
+  topoSub: {
+    fontSize: 11,
+    letterSpacing: -0.1,
   },
   topoRight: {
     flexDirection: "row",

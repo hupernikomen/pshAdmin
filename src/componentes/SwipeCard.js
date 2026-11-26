@@ -247,7 +247,8 @@ const styles = StyleSheet.create({
     color: "#fff",
   },
   card: {
-    borderRadius: 18,
+    paddingVertical:3,
+    borderRadius: 21,
     overflow: "hidden",
   },
   cardInner: {
@@ -279,7 +280,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   value: {
-    fontSize: 14,
+    fontSize: 13,
   },
   subRow: {
     marginTop: 2,

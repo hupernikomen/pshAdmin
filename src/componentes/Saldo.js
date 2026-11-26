@@ -20,11 +20,7 @@ export default function Saldo({
   qtdCaixinhas,
 }) {
   const { colors } = useTheme();
-  const {
-    formatoMoeda,
-    ocultarValores,
-    toggleOcultarValores,
-  } = usePreferencias();
+  const { formatoMoeda, ocultarValores } = usePreferencias();
   const { podeEditarFinanceiro } = useIgreja();
   const navigation = useNavigation();
 
@@ -38,8 +34,11 @@ export default function Saldo({
       ? `R$ ${formatoMoeda.format(Number(v) || 0)}`
       : `R$ ${(Number(v) || 0).toFixed(2).replace(".", ",")}`;
 
-  // Valida se o usuário tem permissão de escrita (Admin ou Tesoureiro)
   const temPermissaoEscrita = podeEditarFinanceiro ? podeEditarFinanceiro() : true;
+  const saldoEmAlta = (Number(saldoAtual) || 0) > (Number(saldoAnterior) || 0);
+  const corTendencia = saldoEmAlta
+    ? colors.entrada || "#16A34A"
+    : colors.saida || colors.negativo || "#DC2626";
 
   useEffect(() => {
     if (!largura) return;
@@ -104,24 +103,18 @@ export default function Saldo({
               <View style={styles.balanceCard}>
                 <View style={styles.balanceTop}>
                   <View>
-                    <View style={styles.labelWithEye}>
+                    <View style={styles.labelRow}>
                       <AppText
                         variant="light"
                         style={[styles.balanceLabel, { color: colors.text }]}
                       >
                         Saldo atual
                       </AppText>
-                      <TouchableOpacity
-                        onPress={toggleOcultarValores}
-                        activeOpacity={0.7}
-                        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                      >
-                        <Ionicons
-                          name={ocultarValores ? "eye-off-outline" : "eye-outline"}
-                          size={16}
-                          color={colors.muted}
-                        />
-                      </TouchableOpacity>
+                      <Ionicons
+                        name={saldoEmAlta ? "trending-up" : "trending-down"}
+                        size={15}
+                        color={corTendencia}
+                      />
                     </View>
 
                     {ocultarValores ? (
@@ -249,8 +242,7 @@ export default function Saldo({
 }
 
 const styles = StyleSheet.create({
-  container: {
-  },
+  container: {},
   tabsContainer: {
     flexDirection: "row",
     alignItems: "flex-end",
@@ -306,17 +298,17 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  labelWithEye: {
+  labelRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    gap: 5,
   },
   balanceLabel: {
     fontSize: 12,
     fontFamily: FONTES.light,
   },
   balanceValue: {
-    fontSize: 20,
+    fontSize: 22,
     fontFamily: FONTES.bold,
     letterSpacing: -1,
     marginTop: 2,
@@ -327,7 +319,7 @@ const styles = StyleSheet.create({
     marginBottom: 3,
   },
   miniValue: {
-    fontSize: 14,
+    fontSize: 13,
     fontFamily: FONTES.medium,
   },
 });

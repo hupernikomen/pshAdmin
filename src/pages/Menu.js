@@ -2,8 +2,8 @@
  * RESPONSABILIDADE DESTE ARQUIVO (Screen):
  * Tela de Menu Lateral / Gaveta de Opções do App.
  * - Exibe informações da conta do usuário logado (foto, nome, papel na igreja).
- * - Mostra a igreja ativa atual e atalhos para gestão de membros, projeção de gastos, troca de igrejas e configurações.
- * - Exibe o status dinâmico dos Recursos Liberados (Trial, Ativo, Vitalício ou Bloqueado) e o botão de logout.
+ * - Mostra atalhos para gestão de membros, projeção de gastos, troca de igrejas e configurações.
+ * - Exibe o status dinâmico dos Recursos Liberados / Planos (Trial, Ativo, Vitalício ou Expirado) e o botão de logout.
  */
 import React, { useEffect } from "react";
 import {
@@ -19,6 +19,7 @@ import Ionicons from "react-native-vector-icons/Ionicons";
 import { useAuth } from "../context/AuthContext";
 import { useAppAlert } from "../context/AlertContext";
 import { PLAN_CONFIG } from "../constants/appConfig";
+import { verificarStatusAssinatura } from "../utils/assinatura";
 import AppText from "../componentes/AppText";
 
 // 👈 Importando o hook especializado da Igreja
@@ -53,6 +54,7 @@ export default function MenuScreen() {
   const muted = colors.muted || (dark ? "#9aa0a6" : "#888");
   const bg = colors.background;
   const border = colors.border || (dark ? "#333" : "#ececec");
+  const surface = dark ? "#242629" : "#f4f5f7";
   const lockConfig = PLAN_CONFIG.PREMIUM_LOCK || {};
 
   useEffect(() => {
@@ -73,30 +75,46 @@ export default function MenuScreen() {
   }
 
   const statusPlano = PLAN_CONFIG.verificarStatus(igrejaAtiva);
-  let menuPremiumTitulo = "Recursos Liberados";
-  let menuPremiumSub = "Relatórios e recibos · Demais recursos grátis";
-  let menuPremiumColor = "#10b981";
+  const statusAssinatura = verificarStatusAssinatura(igrejaAtiva);
+  const temTempoAtivo = Boolean(statusAssinatura.isPremium);
+
+  const diasRestantes =
+    typeof statusPlano?.diasRestantes === "number"
+      ? Math.max(0, statusPlano.diasRestantes)
+      : null;
+
+  const textoTempo =
+    statusAssinatura?.tempoRestanteTexto ||
+    (diasRestantes !== null
+      ? `${diasRestantes} ${diasRestantes === 1 ? "dia" : "dias"}`
+      : null);
+
+  let menuPremiumTitulo = "Planos e recursos";
+  let menuPremiumSub = "Relatórios em PDF e recibos · Demais funções grátis";
 
   if (statusPlano.tipo === "VITALICIO") {
-    menuPremiumTitulo = "Premium Vitalício";
-    menuPremiumSub = "Seu acesso é ilimitado e definitivo";
-    menuPremiumColor = "#f59e0b";
-  } else if (statusPlano.tipo === "PAGO") {
-    menuPremiumTitulo = "Recursos Liberados";
-    menuPremiumSub = `Ativo · Restam ${statusPlano.diasRestantes} ${
-      statusPlano.diasRestantes === 1 ? "dia" : "dias"
-    }`;
-    menuPremiumColor = "#3b82f6";
-  } else if (statusPlano.tipo === "TRIAL") {
-    menuPremiumTitulo = "Período de Teste";
-    menuPremiumSub = `Restam ${statusPlano.diasRestantes} ${
-      statusPlano.diasRestantes === 1 ? "dia" : "dias"
-    }`;
-    menuPremiumColor = "#8b5cf6";
-  } else if (statusPlano.tipo === "EXPIRADO") {
-    menuPremiumTitulo = "Recursos Liberados";
-    menuPremiumSub = "Relatórios e recibos bloqueados · Demais grátis";
-    menuPremiumColor = "#ef4444";
+    menuPremiumTitulo = "Acesso vitalício";
+    menuPremiumSub = "Acesso liberado por tempo indeterminado";
+  } else if (statusPlano.tipo === "TRIAL" && temTempoAtivo) {
+    menuPremiumTitulo = "Período de teste";
+    menuPremiumSub = textoTempo
+      ? `Resta ${textoTempo} · PDF e recibos liberados`
+      : "PDF e recibos liberados no teste";
+  } else if (temTempoAtivo) {
+    menuPremiumTitulo = "Plano ativo";
+    menuPremiumSub = textoTempo
+      ? `Resta ${textoTempo} · PDF e recibos liberados`
+      : "Assinatura ativa · PDF e recibos liberados";
+  } else {
+    menuPremiumTitulo = "Planos e recursos";
+    menuPremiumSub = "PDF e recibos bloqueados · Restante gratuito";
+  }
+
+  function abrirPaywall() {
+    navigation.navigate("Paywall", {
+      emailUsuario: user?.email,
+      nomeIgreja: igrejaAtiva?.nome,
+    });
   }
 
   return (
@@ -122,7 +140,7 @@ export default function MenuScreen() {
                       { backgroundColor: principal },
                     ]}
                   >
-                    <Ionicons name="person" size={22} color="#fff" />
+                    <Ionicons name="person-outline" size={22} color="#fff" />
                   </View>
                 )}
               </View>
@@ -152,26 +170,20 @@ export default function MenuScreen() {
               activeOpacity={0.7}
               hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             >
-              <Ionicons name="close" size={20} color={text} />
+              <Ionicons name="close-outline" size={20} color={muted} />
             </TouchableOpacity>
           </View>
-
-          
         </View>
 
         <View style={styles.listaContainer}>
-          <AppText variant="bold" style={[styles.sectionTitle, { color: muted }]}>
-            GESTÃO
-          </AppText>
-
           {isAdmin && (
             <TouchableOpacity
               style={styles.menuItem}
               onPress={() => navigation.navigate("Membros")}
               activeOpacity={0.6}
             >
-              <View style={[styles.iconBox, { backgroundColor: "#3b82f615" }]}>
-                <Ionicons name="people" size={20} color="#3b82f6" />
+              <View style={[styles.iconBox, { backgroundColor: surface }]}>
+                <Ionicons name="people-outline" size={20} color={muted} />
               </View>
               <View style={styles.menuItemTextos}>
                 <AppText variant="medium" style={[styles.menuItemTitulo, { color: text }]}>
@@ -190,8 +202,8 @@ export default function MenuScreen() {
             onPress={() => navigation.navigate("Projecao")}
             activeOpacity={0.6}
           >
-            <View style={[styles.iconBox, { backgroundColor: "#f59e0b15" }]}>
-              <Ionicons name="trending-up" size={20} color="#f59e0b" />
+            <View style={[styles.iconBox, { backgroundColor: surface }]}>
+              <Ionicons name="trending-up-outline" size={20} color={muted} />
             </View>
             <View style={styles.menuItemTextos}>
               <AppText variant="medium" style={[styles.menuItemTitulo, { color: text }]}>
@@ -210,8 +222,8 @@ export default function MenuScreen() {
               onPress={() => navigation.navigate("TrocarIgreja")}
               activeOpacity={0.6}
             >
-              <View style={[styles.iconBox, { backgroundColor: "#8b5cf615" }]}>
-                <Ionicons name="swap-horizontal" size={20} color="#8b5cf6" />
+              <View style={[styles.iconBox, { backgroundColor: surface }]}>
+                <Ionicons name="swap-horizontal-outline" size={20} color={muted} />
               </View>
               <View style={styles.menuItemTextos}>
                 <AppText variant="medium" style={[styles.menuItemTitulo, { color: text }]}>
@@ -225,20 +237,13 @@ export default function MenuScreen() {
             </TouchableOpacity>
           )}
 
-          <AppText
-            variant="bold"
-            style={[styles.sectionTitle, { color: muted, marginTop: 18 }]}
-          >
-            CONTA E AJUSTES
-          </AppText>
-
           <TouchableOpacity
             style={styles.menuItem}
             onPress={() => navigation.navigate("Configuracoes")}
             activeOpacity={0.6}
           >
-            <View style={[styles.iconBox, { backgroundColor: principal + "15" }]}>
-              <Ionicons name="settings" size={20} color={principal} />
+            <View style={[styles.iconBox, { backgroundColor: surface }]}>
+              <Ionicons name="settings-outline" size={20} color={muted} />
             </View>
             <View style={styles.menuItemTextos}>
               <AppText variant="medium" style={[styles.menuItemTitulo, { color: text }]}>
@@ -251,32 +256,15 @@ export default function MenuScreen() {
             <Ionicons name="chevron-forward" size={18} color={muted} />
           </TouchableOpacity>
 
-          <TouchableOpacity
-            style={styles.menuItem}
-            onPress={() => navigation.navigate("Paywall")}
-            activeOpacity={0.6}
-          >
-            <View style={[styles.iconBox, { backgroundColor: menuPremiumColor + "15" }]}>
-              <Ionicons name={lockConfig.icon || "sparkles"} size={20} color={menuPremiumColor} />
-            </View>
-            <View style={styles.menuItemTextos}>
-              <AppText variant="medium" style={[styles.menuItemTitulo, { color: text }]}>
-                {menuPremiumTitulo}
-              </AppText>
-              <AppText variant="regular" style={[styles.menuItemSub, { color: muted }]}>
-                {menuPremiumSub}
-              </AppText>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color={muted} />
-          </TouchableOpacity>
+
 
           <TouchableOpacity
             style={styles.menuItem}
             onPress={handleLogout}
             activeOpacity={0.6}
           >
-            <View style={[styles.iconBox, { backgroundColor: muted + "15" }]}>
-              <Ionicons name="log-out-outline" size={20} color={text} />
+            <View style={[styles.iconBox, { backgroundColor: surface }]}>
+              <Ionicons name="log-out-outline" size={20} color={muted} />
             </View>
             <View style={styles.menuItemTextos}>
               <AppText variant="medium" style={[styles.menuItemTitulo, { color: text }]}>
@@ -350,25 +338,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  igrejaInfoRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginTop: 14,
-    padding: 8,
-    borderRadius: 10,
-    gap: 8,
-    justifyContent: "flex-end",
-  },
-  igrejaNomeText: {
-    flex: 1,
-    fontSize: 13,
-  },
-  igrejaPapelBadge: {
-    fontSize: 11,
-    textTransform: "uppercase",
-  },
   listaContainer: {
     paddingHorizontal: 16,
+    gap: 7,
   },
   sectionTitle: {
     fontSize: 11,

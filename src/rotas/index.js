@@ -38,7 +38,7 @@ export default function Rotas() {
           },
           headerTitleStyle: {
             color: colors.text,
-            fontSize: 20,
+            fontSize: 18,
           },
           headerShadowVisible: false,
           contentStyle: {

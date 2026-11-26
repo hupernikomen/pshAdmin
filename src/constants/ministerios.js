@@ -12,6 +12,7 @@ export const MINISTERIOS = [
   "Mídia",
   "Missões",
   "Mulheres",
+  "Oração",
   "Patrimônio",
   "Sonoplastia",
   "Zeladoria"
