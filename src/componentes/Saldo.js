@@ -146,7 +146,7 @@ export default function Saldo({
                       variant="light"
                       style={[styles.miniLabel, { color: colors.text }]}
                     >
-                      Saldo anterior
+                      Anterior
                     </AppText>
                     {ocultarValores ? (
                       <ValorOculto size="medium" style={{ alignSelf: "flex-end" }} />

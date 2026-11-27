@@ -13,17 +13,105 @@ import {
 import Ionicons from "react-native-vector-icons/Ionicons";
 import { useNavigation, useTheme } from "@react-navigation/native";
 import { usePreferencias } from "../context/PreferenciasContext";
+import { useFinanceiro } from "../context/FinanceiroContext";
+import { dataDoItem } from "../utils/financeiro";
 import AppText from "./AppText";
 
 const INTERVALO_TROCA_MS = 7000;
 const DURACAO_SAIDA_MS = 220;
 const DURACAO_ENTRADA_MS = 320;
 
+function extrairTimestampRegistro(item) {
+  if (!item || typeof item !== "object") return 0;
+
+  const candidatos = [
+    item.criadoEm,
+    item.createdAt,
+    item.atualizadoEm,
+    item.updatedAt,
+    typeof dataDoItem === "function" ? dataDoItem(item) : 0,
+    item.data,
+  ];
+
+  for (const raw of candidatos) {
+    if (!raw) continue;
+    if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) {
+      return raw;
+    }
+    if (typeof raw === "object" && typeof raw.toMillis === "function") {
+      const ms = raw.toMillis();
+      if (ms > 0) return ms;
+    }
+    if (typeof raw === "object" && typeof raw.seconds === "number") {
+      const ms = raw.seconds * 1000;
+      if (ms > 0) return ms;
+    }
+    const parsed = new Date(raw).getTime();
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return parsed;
+    }
+  }
+
+  return 0;
+}
+
+function formatarUltimoRegistro(dadosFinancas) {
+  const lista = Array.isArray(dadosFinancas) ? dadosFinancas : [];
+  if (!lista.length) return "";
+
+  let maiorTs = 0;
+
+  for (const item of lista) {
+    if (!item || item.tipo === "Saldo inicial") continue;
+
+    const tsBase = extrairTimestampRegistro(item);
+    if (tsBase > maiorTs) maiorTs = tsBase;
+
+    if (Array.isArray(item.valoresRecebidos)) {
+      for (const r of item.valoresRecebidos) {
+        const tsR = extrairTimestampRegistro(r);
+        if (tsR > maiorTs) maiorTs = tsR;
+      }
+    }
+
+    if (Array.isArray(item.valoresPagos)) {
+      for (const p of item.valoresPagos) {
+        const tsP = extrairTimestampRegistro(p);
+        if (tsP > maiorTs) maiorTs = tsP;
+      }
+    }
+  }
+
+  if (!maiorTs) return "";
+
+  const dataReg = new Date(maiorTs);
+  if (Number.isNaN(dataReg.getTime())) return "";
+
+  const agora = new Date();
+  const mesmoDia =
+    dataReg.getFullYear() === agora.getFullYear() &&
+    dataReg.getMonth() === agora.getMonth() &&
+    dataReg.getDate() === agora.getDate();
+
+  if (mesmoDia) {
+    const hora = dataReg.toLocaleTimeString("pt-BR", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    return `Último registro às ${hora}`;
+  }
+
+  const diaMes = dataReg.toLocaleDateString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+  });
+  return `Último registro em ${diaMes}`;
+}
+
 export default function HomeTopo({
   foto,
   nome,
   igrejaNome,
-  ultimoAcessoTexto,
   variasIgrejas = false,
   onPressIgreja,
   border,
@@ -34,26 +122,29 @@ export default function HomeTopo({
 }) {
   const { colors, dark } = useTheme();
   const { ocultarValores, toggleOcultarValores } = usePreferencias();
+  const { dadosFinancas } = useFinanceiro();
   const navigation = useNavigation();
   const bordaAvatar = border;
 
-  const [mostrarUltimoAcesso, setMostrarUltimoAcesso] = useState(false);
+  const [mostrarUltimoRegistro, setMostrarUltimoRegistro] = useState(false);
   const [menuAberto, setMenuAberto] = useState(false);
   const anim = useRef(new Animated.Value(1)).current;
 
-  const temAlternancia = Boolean(igrejaNome && ultimoAcessoTexto);
+  const ultimoRegistroTexto = formatarUltimoRegistro(dadosFinancas);
+  const temAlternancia = Boolean(igrejaNome && ultimoRegistroTexto);
   const temToggleValores = typeof toggleOcultarValores === "function";
   const listaAcoes = Array.isArray(acoesRapidas) ? acoesRapidas : [];
-  const mostrarMenu = temToggleValores || listaAcoes.length > 0 || Boolean(navigation);
+  const mostrarMenu =
+    temToggleValores || listaAcoes.length > 0 || Boolean(navigation);
 
   useEffect(() => {
-    setMostrarUltimoAcesso(false);
+    setMostrarUltimoRegistro(false);
     anim.setValue(1);
-  }, [igrejaNome, ultimoAcessoTexto, anim]);
+  }, [igrejaNome, ultimoRegistroTexto, anim]);
 
   useEffect(() => {
     if (!temAlternancia) {
-      setMostrarUltimoAcesso(false);
+      setMostrarUltimoRegistro(false);
       anim.setValue(1);
       return;
     }
@@ -67,7 +158,7 @@ export default function HomeTopo({
       }).start(({ finished }) => {
         if (!finished) return;
 
-        setMostrarUltimoAcesso((prev) => !prev);
+        setMostrarUltimoRegistro((prev) => !prev);
         anim.setValue(0);
 
         Animated.timing(anim, {
@@ -83,16 +174,16 @@ export default function HomeTopo({
   }, [temAlternancia, anim]);
 
   const textoAtual =
-    temAlternancia && mostrarUltimoAcesso
-      ? ultimoAcessoTexto
-      : igrejaNome || ultimoAcessoTexto;
+    temAlternancia && mostrarUltimoRegistro
+      ? ultimoRegistroTexto
+      : igrejaNome || ultimoRegistroTexto;
 
   const podeTrocarIgreja =
-    Boolean(igrejaNome) && !mostrarUltimoAcesso && variasIgrejas;
+    Boolean(igrejaNome) && !mostrarUltimoRegistro && variasIgrejas;
 
   const translateY = anim.interpolate({
     inputRange: [0, 1],
-    outputRange: [mostrarUltimoAcesso ? 5 : -5, 0],
+    outputRange: [mostrarUltimoRegistro ? 5 : -5, 0],
   });
 
   const menuBg = colors.card || (dark ? "#1e1e1e" : "#ffffff");
@@ -214,9 +305,6 @@ export default function HomeTopo({
               },
             ]}
           >
-            
-
-
             <TouchableOpacity
               style={styles.menuItem}
               onPress={handleAbrirMenu}
@@ -234,7 +322,6 @@ export default function HomeTopo({
             <View
               style={[styles.menuDivider, { backgroundColor: menuBorder }]}
             />
-
 
             {temToggleValores && (
               <TouchableOpacity
