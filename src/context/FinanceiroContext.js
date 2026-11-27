@@ -3,7 +3,7 @@
  * Gerencia todas as operações financeiras, saldos, reservas e lixeira da igreja ativa:
  * - Busca e mantém o histórico de registros financeiros (entradas e saídas)
  * - Calcula saldo realizado, saldo disponível (caixa livre), a receber, a pagar e projeções
- * - Gerencia Caixinhas e Reservas (carregar, criar, depositar, retirar, excluir e autocriar reserva)
+ * - Gerencia Caixinhas e Reservas (carregar, criar, depositar, retirar, excluir, configurar e autocriar reserva)
  * - Controla registros enviados para a Lixeira
  * - Fornece formatadores monetários e auxiliares de data financeira
  */
@@ -35,6 +35,14 @@ import {
 } from "../utils/financeiro";
 
 export const FinanceiroContext = createContext({});
+
+export const NOME_RESERVA_EMERGENCIA = "Reserva de emergência";
+
+export function chaveMesAtual(data = new Date()) {
+  const ano = data.getFullYear();
+  const mes = String(data.getMonth() + 1).padStart(2, "0");
+  return `${ano}-${mes}`;
+}
 
 export function FinanceiroProvider({ children }) {
   const { user, uid } = useContext(AuthContext);
@@ -144,7 +152,7 @@ export function FinanceiroProvider({ children }) {
 
   async function garantirReservaEmergencia(igrejaId, listaAtual) {
     const jaExiste = (listaAtual || []).some(
-      (c) => c.nome === "Reserva de emergência"
+      (c) => c.nome === NOME_RESERVA_EMERGENCIA
     );
     if (jaExiste) return null;
 
@@ -155,27 +163,25 @@ export function FinanceiroProvider({ children }) {
       const userId = getUserId();
       const agora = Date.now();
 
-      const docRef = await addDoc(collection(db, "caixinhas"), {
+      const payload = {
         igrejaId,
         idUsuario: userId,
-        nome: "Reserva de emergência",
+        nome: NOME_RESERVA_EMERGENCIA,
         valor: 0,
+        diaReservaEmergencia: null,
+        valorMensalEmergencia: 0,
+        ultimoCicloReservaEmergencia: null,
         editavel: false,
         naoExcluir: true,
         reg: agora,
         createdAt: agora,
-      });
+      };
+
+      const docRef = await addDoc(collection(db, "caixinhas"), payload);
 
       return {
         id: docRef.id,
-        igrejaId,
-        idUsuario: userId,
-        nome: "Reserva de emergência",
-        valor: 0,
-        editavel: false,
-        naoExcluir: true,
-        reg: agora,
-        createdAt: agora,
+        ...payload,
       };
     } catch (err) {
       console.log("Erro ao autocriar Reserva de emergência:", err);
@@ -303,6 +309,41 @@ export function FinanceiroProvider({ children }) {
     await CarregarCaixinhas();
   }
 
+  async function ConfigurarReservaEmergencia(diaDoMes, valorMensal) {
+    if (!podeEditarFinanceiro()) throw new Error("Sem permissão.");
+
+    const cx = caixinhas.find((c) => c.nome === NOME_RESERVA_EMERGENCIA);
+    if (!cx) throw new Error("Caixinha Reserva de emergência não encontrada.");
+
+    const diaLimpo =
+      diaDoMes === null || diaDoMes === undefined || diaDoMes === ""
+        ? null
+        : Math.min(31, Math.max(1, parseInt(diaDoMes, 10) || 0));
+
+    const valorLimpo = arredondarMoney(Math.max(0, Number(valorMensal) || 0));
+
+    await updateDoc(doc(db, "caixinhas", cx.id), {
+      diaReservaEmergencia: diaLimpo || null,
+      valorMensalEmergencia: valorLimpo,
+    });
+
+    await CarregarCaixinhas();
+  }
+
+  async function RegistrarDecisaoReservaMes(cicloChave, acao = "reservado") {
+    if (!podeEditarFinanceiro()) throw new Error("Sem permissão.");
+
+    const cx = caixinhas.find((c) => c.nome === NOME_RESERVA_EMERGENCIA);
+    if (!cx) throw new Error("Caixinha Reserva de emergência não encontrada.");
+
+    await updateDoc(doc(db, "caixinhas", cx.id), {
+      ultimoCicloReservaEmergencia: cicloChave,
+      ultimaAcaoReservaEmergencia: acao,
+    });
+
+    await CarregarCaixinhas();
+  }
+
   async function BuscarLixeira() {
     const igrejaId = getIgrejaId();
     if (!igrejaId) {
@@ -391,6 +432,8 @@ export function FinanceiroProvider({ children }) {
         DepositarNaCaixinha,
         RetirarDaCaixinha,
         ExcluirCaixinha,
+        ConfigurarReservaEmergencia,
+        RegistrarDecisaoReservaMes,
         podeGerarPdf,
       }}
     >

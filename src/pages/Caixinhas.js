@@ -1,8 +1,9 @@
 /**
  * RESPONSABILIDADE DESTE ARQUIVO (Page):
  * Tela de Gestão de Caixinhas e Reservas de Valores.
- * - Lista as caixinhas da igreja ativa (como Reserva de Emergência e projetos específicos).
+ * - Lista as caixinhas da igreja ativa (como Reserva de emergência e projetos específicos).
  * - Permite criar novas caixinhas, realizar depósitos (reservas) e retiradas utilizando o caixa livre.
+ * - Permite configurar o agendamento mensal (dia e valor) da Reserva de emergência.
  * - Controla permissões de edição e restrições de assinatura (Paywall).
  */
 import { useEffect, useState } from "react";
@@ -28,8 +29,10 @@ import AppText from "../componentes/AppText";
 import { PLAN_CONFIG } from "../constants/appConfig";
 import { verificarStatusAssinatura } from "../utils/assinatura";
 
-// 👈 Importando os novos hooks especializados
-import { useFinanceiro } from "../context/FinanceiroContext";
+import {
+  useFinanceiro,
+  NOME_RESERVA_EMERGENCIA,
+} from "../context/FinanceiroContext";
 import { useIgreja } from "../context/IgrejaContext";
 
 function parseValor(txt) {
@@ -51,7 +54,6 @@ function parseValor(txt) {
 }
 
 export default function Caixinhas() {
-  // 👈 Consumindo do FinanceiroContext
   const {
     caixinhas,
     saldoDisponivel,
@@ -62,10 +64,10 @@ export default function Caixinhas() {
     DepositarNaCaixinha,
     RetirarDaCaixinha,
     ExcluirCaixinha,
+    ConfigurarReservaEmergencia,
     formatoMoeda,
   } = useFinanceiro();
 
-  // 👈 Consumindo do IgrejaContext
   const { igrejaAtiva, podeEditarFinanceiro } = useIgreja();
 
   const { showAlert } = useAppAlert();
@@ -81,6 +83,12 @@ export default function Caixinhas() {
   const [valor, setValor] = useState("");
   const [salvando, setSalvando] = useState(false);
 
+  const [configModalVisible, setConfigModalVisible] = useState(false);
+  const [cxConfigSel, setCxConfigSel] = useState(null);
+  const [diaConfig, setDiaConfig] = useState("");
+  const [valorMensalConfig, setValorMensalConfig] = useState("");
+  const [salvandoConfig, setSalvandoConfig] = useState(false);
+
   const podeEditar = podeEditarFinanceiro?.() !== false;
 
   const principal = colors.principal || colors.primary;
@@ -92,8 +100,9 @@ export default function Caixinhas() {
   const border = colors.border || (dark ? "#333" : "#ececec");
 
   const danger = dark ? "#FF5252" : "#D32F2F";
-  const okGreen = dark ? "#4CAF50" : "#1B5E20";
-  const warnOrange = dark ? "#FF9800" : "#E65100";
+  const okGreen = "#4CAF50";
+  const warnOrange = "#FF9800";
+  const infoBlue = "#60A5FA";
   const iconMuted = dark ? "#9aa0a6" : "#555";
   const tintCard = dark ? "#2c2c2c" : "#f0f0f0";
 
@@ -178,6 +187,72 @@ export default function Caixinhas() {
     setModalVisible(true);
   }
 
+  function abrirConfigEmergencia(cx) {
+    if (!podeEditar) {
+      showAlert({
+        title: "Somente leitura",
+        message: "Seu perfil não permite alterar configurações.",
+      });
+      return;
+    }
+
+    setAbertoId(null);
+    setCxConfigSel(cx);
+    setDiaConfig(cx?.diaReservaEmergencia ? String(cx.diaReservaEmergencia) : "");
+    setValorMensalConfig(
+      Number(cx?.valorMensalEmergencia) > 0
+        ? formatoMoeda.format(Number(cx.valorMensalEmergencia))
+        : ""
+    );
+    setConfigModalVisible(true);
+  }
+
+  async function salvarConfigEmergencia() {
+    const diaNum = parseInt(String(diaConfig || "").replace(/\D/g, ""), 10);
+    const valorNum = parseValor(valorMensalConfig);
+
+    if (valorNum > 0 && (!diaNum || diaNum < 1 || diaNum > 31)) {
+      showAlert({
+        title: "Dia inválido",
+        message: "Informe um dia do mês entre 1 e 31.",
+      });
+      return;
+    }
+
+    if (diaNum && (diaNum < 1 || diaNum > 31)) {
+      showAlert({
+        title: "Dia inválido",
+        message: "Informe um dia do mês entre 1 e 31.",
+      });
+      return;
+    }
+
+    try {
+      setSalvandoConfig(true);
+      await ConfigurarReservaEmergencia(
+        valorNum > 0 ? diaNum : diaNum || null,
+        valorNum
+      );
+      setConfigModalVisible(false);
+      showAlert({
+        title: "Agendamento salvo",
+        message:
+          valorNum > 0 && diaNum
+            ? `Todo dia ${diaNum} o app exibirá o lembrete para reservar R$ ${formatoMoeda.format(
+              valorNum
+            )}.`
+            : "Configuração mensal atualizada.",
+      });
+    } catch (e) {
+      showAlert({
+        title: "Erro",
+        message: e?.message || "Não foi possível salvar a configuração.",
+      });
+    } finally {
+      setSalvandoConfig(false);
+    }
+  }
+
   function confirmarExcluir(cx) {
     if (!podeEditar) {
       showAlert({
@@ -187,11 +262,11 @@ export default function Caixinhas() {
       return;
     }
 
-    if (cx.naoExcluir || cx.nome === "Reserva de Emergência") {
+    if (cx.naoExcluir || cx.nome === NOME_RESERVA_EMERGENCIA) {
       showAlert({
         title: "Caixinha Protegida",
         message:
-          "A Reserva de Emergência é uma caixinha padrão do sistema e não pode ser excluída.",
+          "A Reserva de emergência é uma caixinha padrão do sistema e não pode ser excluída.",
       });
       return;
     }
@@ -299,8 +374,8 @@ export default function Caixinhas() {
     modoModal === "criar"
       ? "Nova caixinha"
       : modoModal === "depositar"
-      ? "Reservar na caixinha"
-      : "Retirar da caixinha";
+        ? "Reservar na caixinha"
+        : "Retirar da caixinha";
 
   if (load && !refreshing) return <Load />;
 
@@ -366,7 +441,18 @@ export default function Caixinhas() {
         }
         renderItem={({ item }) => {
           const ehReservaEmergencia =
-            item.naoExcluir || item.nome === "Reserva de Emergência";
+            item.naoExcluir || item.nome === NOME_RESERVA_EMERGENCIA;
+
+          const diaAgendado = Number(item.diaReservaEmergencia) || 0;
+          const valorAgendado = Number(item.valorMensalEmergencia) || 0;
+          const temAgendamento =
+            ehReservaEmergencia && diaAgendado >= 1 && valorAgendado > 0;
+
+          const subtituloItem = ehReservaEmergencia
+            ? temAgendamento
+              ? `Todo dia ${diaAgendado} · R$ ${formatoMoeda.format(valorAgendado)}/mês`
+              : "Caixinha protegida"
+            : "Reservado";
 
           const actions = [];
 
@@ -388,7 +474,15 @@ export default function Caixinhas() {
               }
             );
 
-            if (!ehReservaEmergencia) {
+            if (ehReservaEmergencia) {
+              actions.push({
+                key: "configurar",
+                icon: "calendar-outline",
+                label: "Agendar",
+                backgroundColor: infoBlue,
+                onPress: () => abrirConfigEmergencia(item),
+              });
+            } else {
               actions.push({
                 key: "excluir",
                 icon: "trash-outline",
@@ -400,20 +494,24 @@ export default function Caixinhas() {
           }
 
           return (
-            <SwipeCard
-              icon="wallet-outline"
-              iconColor={iconMuted}
-              tint={tintCard}
-              title={item.nome}
-              subtitle={ehReservaEmergencia ? "Caixinha protegida" : "Reservado"}
-              value={`R$ ${formatoMoeda.format(item.valor || 0)}`}
-              actions={actions}
-              open={abertoId === item.id}
-              onOpenChange={(isOpen) => setAbertoId(isOpen ? item.id : null)}
-            />
+            <View style={styles.itemWrapper}>
+              <SwipeCard
+                icon="wallet-outline"
+                iconColor={iconMuted}
+                tint={tintCard}
+                title={item.nome}
+                subtitle={subtituloItem}
+                value={`R$ ${formatoMoeda.format(item.valor || 0)}`}
+                actions={actions}
+                open={abertoId === item.id}
+                onOpenChange={(isOpen) => setAbertoId(isOpen ? item.id : null)}
+              />
+
+
+            </View>
           );
         }}
-        ItemSeparatorComponent={() => <View style={{ height: 2 }} />}
+        ItemSeparatorComponent={() => <View style={{ height: 4 }} />}
         ListFooterComponent={<View style={{ height: 100 }} />}
       />
 
@@ -463,7 +561,7 @@ export default function Caixinhas() {
           >
             <Pressable
               style={[styles.modal, { backgroundColor: card }]}
-              onPress={() => {}}
+              onPress={() => { }}
             >
               <AppText variant="bold" style={[styles.modalTitle, { color: text }]}>
                 {tituloModal}
@@ -558,6 +656,108 @@ export default function Caixinhas() {
           </KeyboardAvoidingView>
         </Pressable>
       </Modal>
+
+      <Modal
+        visible={configModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setConfigModalVisible(false)}
+      >
+        <Pressable
+          style={styles.overlay}
+          onPress={() => setConfigModalVisible(false)}
+        >
+          <KeyboardAvoidingView
+            behavior={Platform.OS === "ios" ? "padding" : undefined}
+            style={{ width: "100%", alignItems: "center" }}
+          >
+            <Pressable
+              style={[styles.modal, { backgroundColor: card }]}
+              onPress={() => { }}
+            >
+              <AppText variant="bold" style={[styles.modalTitle, { color: text }]}>
+                Reserva mensal de emergência
+              </AppText>
+
+              <AppText variant="regular" style={[styles.modalSub, { color: muted }]}>
+                {cxConfigSel?.nome || NOME_RESERVA_EMERGENCIA}
+              </AppText>
+
+              <AppText variant="regular" style={[styles.label, { color: muted }]}>
+                Dia do mês (1 a 31)
+              </AppText>
+              <TextInput
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: surface,
+                    color: text,
+                    borderColor: border,
+                  },
+                ]}
+                value={diaConfig}
+                onChangeText={(txt) =>
+                  setDiaConfig(txt.replace(/\D/g, "").slice(0, 2))
+                }
+                keyboardType="number-pad"
+                placeholder="Ex: 10"
+                placeholderTextColor={muted}
+                maxLength={2}
+              />
+
+              <AppText variant="regular" style={[styles.label, { color: muted }]}>
+                Valor mensal a guardar
+              </AppText>
+              <TextInput
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: surface,
+                    color: text,
+                    borderColor: border,
+                  },
+                ]}
+                value={valorMensalConfig}
+                onChangeText={setValorMensalConfig}
+                keyboardType="decimal-pad"
+                placeholder="0,00"
+                placeholderTextColor={muted}
+              />
+
+              <AppText variant="regular" style={[styles.hint, { color: muted }]}>
+                No dia agendado, um card aparecerá no início para reservar ou desistir.
+              </AppText>
+
+              <View style={styles.modalActions}>
+                <TouchableOpacity
+                  style={[styles.btnCancel, { backgroundColor: surface }]}
+                  onPress={() => setConfigModalVisible(false)}
+                >
+                  <AppText
+                    variant="medium"
+                    style={[styles.btnCancelText, { color: muted }]}
+                  >
+                    Cancelar
+                  </AppText>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[
+                    styles.btnOk,
+                    { backgroundColor: principal },
+                    salvandoConfig && { opacity: 0.7 },
+                  ]}
+                  onPress={salvarConfigEmergencia}
+                  disabled={salvandoConfig}
+                >
+                  <AppText variant="bold" style={styles.btnOkText}>
+                    {salvandoConfig ? "Salvando..." : "Salvar"}
+                  </AppText>
+                </TouchableOpacity>
+              </View>
+            </Pressable>
+          </KeyboardAvoidingView>
+        </Pressable>
+      </Modal>
     </View>
   );
 }
@@ -565,6 +765,26 @@ export default function Caixinhas() {
 const styles = StyleSheet.create({
   container: { flex: 1, paddingTop: 14, paddingHorizontal: 14 },
   list: { paddingBottom: 20 },
+  itemWrapper: {
+    marginBottom: 4,
+  },
+  configBtnInline: {
+    marginTop: 4,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  configBtnInlineText: {
+    flex: 1,
+    fontSize: 13,
+  },
+  configBtnInlineStatus: {
+    fontSize: 12,
+  },
   emptyBox: {
     marginTop: 48,
     alignItems: "center",

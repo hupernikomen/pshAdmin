@@ -17,7 +17,7 @@ import { useFinanceiro } from "../context/FinanceiroContext";
 import { dataDoItem } from "../utils/financeiro";
 import AppText from "./AppText";
 
-const INTERVALO_TROCA_MS = 7000;
+const INTERVALO_TROCA_MS = 5000;
 const DURACAO_SAIDA_MS = 220;
 const DURACAO_ENTRADA_MS = 320;
 

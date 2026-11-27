@@ -29,10 +29,22 @@ export default function Saldo({
 
   const slide = useRef(new Animated.Value(0)).current;
 
-  const fmt = (v) =>
+  const formatarNumero = (v) =>
     formatoMoeda
-      ? `R$ ${formatoMoeda.format(Number(v) || 0)}`
-      : `R$ ${(Number(v) || 0).toFixed(2).replace(".", ",")}`;
+      ? formatoMoeda.format(Math.abs(Number(v) || 0))
+      : Math.abs(Number(v) || 0).toFixed(2).replace(".", ",");
+
+  const fmt = (v) => {
+    const num = Number(v) || 0;
+    const prefixo = num < 0 ? "-R$ " : "R$ ";
+    return `${prefixo}${formatarNumero(num)}`;
+  };
+
+  const fmtComSinal = (v) => {
+    const num = Number(v) || 0;
+    const sinal = num < 0 ? "-" : "+";
+    return `${sinal}${formatarNumero(num)}`;
+  };
 
   const temPermissaoEscrita = podeEditarFinanceiro ? podeEditarFinanceiro() : true;
   const saldoEmAlta = (Number(saldoAtual) || 0) > (Number(saldoAnterior) || 0);
@@ -155,7 +167,7 @@ export default function Saldo({
                         variant="medium"
                         style={[styles.miniValue, { color: colors.text }]}
                       >
-                        {fmt(saldoAnterior)}
+                        {fmtComSinal(saldoAnterior)}
                       </AppText>
                     )}
                   </View>
@@ -174,7 +186,7 @@ export default function Saldo({
                         variant="medium"
                         style={[styles.miniValue, { color: colors.text }]}
                       >
-                        {fmt(caixaGeral)}
+                        {fmtComSinal(caixaGeral)}
                       </AppText>
                     )}
                   </View>

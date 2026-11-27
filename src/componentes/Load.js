@@ -26,7 +26,7 @@ export default function Load() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background || "#f4f5f7" }]}>
-      <View style={[styles.track, { backgroundColor: principalColor + "20" }]}>
+      <View style={[styles.track, { backgroundColor: principalColor + "5" }]}>
         <Animated.View
           style={[
             styles.bar,

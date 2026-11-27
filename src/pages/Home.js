@@ -33,7 +33,11 @@ import AppText from "../componentes/AppText";
 import { useAppTheme } from "../context/ThemeContext";
 import { arred, fimDoDiaTs, dataDoItem } from "../utils/financeiro";
 
-import { useFinanceiro } from "../context/FinanceiroContext";
+import {
+  useFinanceiro,
+  NOME_RESERVA_EMERGENCIA,
+  chaveMesAtual,
+} from "../context/FinanceiroContext";
 import { useIgreja } from "../context/IgrejaContext";
 
 import {
@@ -44,7 +48,7 @@ import {
 } from "../services/homeService";
 import { montarItensAPagar, podeBaixarParcela } from "../services/aPagarService";
 
-const PRAZO_PROXIMA_CONTA_DIAS = 5;
+const PRAZO_PROXIMA_CONTA_DIAS = 7;
 
 function inicioDoDiaTs(d) {
   const x = new Date(d);
@@ -164,6 +168,8 @@ export default function Home() {
     financasProntas,
     HistoricoMovimentos,
     CarregarCaixinhas,
+    DepositarNaCaixinha,
+    RegistrarDecisaoReservaMes,
     formatoMoeda,
   } = financeiro;
 
@@ -186,6 +192,7 @@ export default function Home() {
   const [pickerAberto, setPickerAberto] = useState(false);
   const [trocandoIgreja, setTrocandoIgreja] = useState(false);
   const [ultimoAcessoTexto, setUltimoAcessoTexto] = useState(null);
+  const [processandoReserva, setProcessandoReserva] = useState(false);
 
   const foto = user?.photoURL || null;
   const nome = user?.displayName || "Conta";
@@ -199,6 +206,14 @@ export default function Home() {
   const muted = colors.muted || (dark ? "#9aa0a6" : "#888");
   const border = dark ? "#363636ff" : "#e6e6e6ff";
   const bg = colors.background;
+
+  function formatarValorSemMoeda(valor, sinal = "+") {
+    const num = Number(valor) || 0;
+    const texto = formatoMoeda
+      ? formatoMoeda.format(num)
+      : num.toFixed(2).replace(".", ",");
+    return sinal ? `${sinal} ${texto}` : texto;
+  }
 
   useEffect(() => {
     navigation.setOptions({ headerShown: false });
@@ -293,9 +308,7 @@ export default function Home() {
                   };
                 }
               }
-            } catch (errUser) {
-              // Ignora se coleção usuarios não existir ou não permitir leitura
-            }
+            } catch (errUser) {}
           }
 
           const aindaSemNome = [
@@ -329,21 +342,13 @@ export default function Home() {
                   nomeUsuario: nomePorEmail,
                 };
               }
-            } catch (errEmail) {
-              // Ignora se coleção usuarios não existir ou não permitir leitura
-            }
+            } catch (errEmail) {}
           }
         }
 
         const textoFormatado = maisRecenteAnterior
           ? formatarUltimoAcesso(maisRecenteAnterior)
           : null;
-
-        console.log("[DevTools][UltimoAcessoNome]", {
-          userDisplayName: user?.displayName || null,
-          maisRecenteAnterior,
-          textoFormatado,
-        });
 
         if (ativo) {
           setUltimoAcessoTexto(textoFormatado);
@@ -369,15 +374,9 @@ export default function Home() {
               doc(db, "membros", docUsuarioAtual),
               payloadAtualizacao
             );
-          } catch (errUpdate) {
-            console.log(
-              "[DevTools][UltimoAcesso] Aviso ao atualizar membro:",
-              errUpdate?.message || errUpdate
-            );
-          }
+          } catch (errUpdate) {}
         }
       } catch (e) {
-        console.log("[DevTools][UltimoAcesso] ERRO:", e?.message || e);
         if (ativo) setUltimoAcessoTexto(null);
       }
     }
@@ -519,7 +518,114 @@ export default function Home() {
   );
   const projecaoMeses = mesesHorizonteProjecao(lista);
 
-  const proximaConta20Dias = useMemo(() => {
+  const lembreteEmergencia = useMemo(() => {
+    const cxEmergencia = (caixinhas || []).find(
+      (c) => c.nome === NOME_RESERVA_EMERGENCIA
+    );
+    if (!cxEmergencia) return null;
+
+    const diaAgendado = Number(cxEmergencia.diaReservaEmergencia) || 0;
+    const valorMensal = arred(Number(cxEmergencia.valorMensalEmergencia) || 0);
+    if (diaAgendado < 1 || diaAgendado > 31 || valorMensal <= 0) return null;
+
+    const cicloAtual = chaveMesAtual(agora);
+    if (cxEmergencia.ultimoCicloReservaEmergencia === cicloAtual) {
+      return null;
+    }
+
+    const diaHoje = agora.getDate();
+    if (diaHoje < diaAgendado) return null;
+
+    return {
+      id: "reserva-emergencia-mensal",
+      caixinhaId: cxEmergencia.id,
+      nome: NOME_RESERVA_EMERGENCIA,
+      diaAgendado,
+      valorMensal,
+      cicloAtual,
+    };
+  }, [caixinhas, agora]);
+
+  async function handleConfirmarReservaMensal() {
+    if (!lembreteEmergencia || processandoReserva) return;
+
+    if (!temPermissaoEscrita) {
+      showAlert({
+        title: "Sem permissão",
+        message: "Seu perfil atual não permite movimentar caixinhas.",
+      });
+      return;
+    }
+
+    const disponivelAtual = arred(Number(saldoDisponivel) || 0);
+    if (lembreteEmergencia.valorMensal > disponivelAtual + 0.001) {
+      showAlert({
+        title: "Saldo insuficiente",
+        message: `Você precisa de R$ ${formatoMoeda.format(
+          lembreteEmergencia.valorMensal
+        )}, mas o caixa livre disponível é R$ ${formatoMoeda.format(
+          disponivelAtual
+        )}.`,
+      });
+      return;
+    }
+
+    try {
+      setProcessandoReserva(true);
+      await DepositarNaCaixinha(
+        lembreteEmergencia.caixinhaId,
+        lembreteEmergencia.valorMensal
+      );
+      await RegistrarDecisaoReservaMes(
+        lembreteEmergencia.cicloAtual,
+        "reservado"
+      );
+      setCardAbertoId(null);
+      showAlert({
+        title: "Reserva realizada",
+        message: `R$ ${formatoMoeda.format(
+          lembreteEmergencia.valorMensal
+        )} reservados na ${NOME_RESERVA_EMERGENCIA}.`,
+      });
+    } catch (e) {
+      showAlert({
+        title: "Erro",
+        message: e?.message || "Não foi possível reservar o valor.",
+      });
+    } finally {
+      setProcessandoReserva(false);
+    }
+  }
+
+  async function handleDesistirReservaMensal() {
+    if (!lembreteEmergencia || processandoReserva) return;
+
+    if (!temPermissaoEscrita) {
+      showAlert({
+        title: "Sem permissão",
+        message: "Seu perfil atual não permite alterar este lembrete.",
+      });
+      return;
+    }
+
+    try {
+      setProcessandoReserva(true);
+      await RegistrarDecisaoReservaMes(
+        lembreteEmergencia.cicloAtual,
+        "desistiu"
+      );
+      setCardAbertoId(null);
+    } catch (e) {
+      showAlert({
+        title: "Erro",
+        message: e?.message || "Não foi possível atualizar o lembrete.",
+      });
+    } finally {
+      setProcessandoReserva(false);
+    }
+  }
+
+  const contaAVencer = useMemo(() => {
     const pendentes = montarItensAPagar(lista);
     const inicioHoje = inicioDoDiaTs(agora);
     const limite20Dias = fimDoDiaTs(
@@ -551,16 +657,12 @@ export default function Home() {
     const nomeConta =
       candidato.descricao || candidato.tipo || "Conta a vencer";
 
-    const fmtValor = formatoMoeda
-      ? `R$ ${formatoMoeda.format(Number(candidato.falta) || 0)}`
-      : `R$ ${(Number(candidato.falta) || 0).toFixed(2).replace(".", ",")}`;
-
     return {
       id: "proxima-conta-20d",
       rawItem: candidato,
       label: nomeConta,
       sub: `${prazoTexto}${parcelaTexto}`,
-      value: fmtValor,
+      value: formatarValorSemMoeda(Number(candidato.falta) || 0, "-"),
       icon: "alarm-outline",
       tint: dark ? "#2E2210" : "#FFFBEB",
       iconColor: "#D97706",
@@ -663,8 +765,8 @@ export default function Home() {
       {
         id: "1",
         label: "A receber",
-        sub: "Valores em aberto",
-        value: `R$ ${formatoMoeda.format(aReceberTotal)}`,
+        sub: "Recebimentos futuros",
+        value: formatarValorSemMoeda(aReceberTotal, "+"),
         icon: "arrow-down-outline",
         tint: dark ? "#11221c" : "#F0FDF4",
         iconColor: "#10B981",
@@ -673,8 +775,8 @@ export default function Home() {
       {
         id: "2",
         label: "Despesas Futuras",
-        sub: "Pendentes",
-        value: `R$ ${formatoMoeda.format(despesasFuturas)}`,
+        sub: "Parcelamentos e combinados",
+        value: formatarValorSemMoeda(despesasFuturas, "-"),
         icon: "arrow-up-outline",
         tint: dark ? "#2A1515" : "#FEF2F2",
         iconColor: "#EF4444",
@@ -682,9 +784,9 @@ export default function Home() {
       },
       {
         id: "3",
-        label: "Dízimos no mês",
-        sub: `Média: R$ ${formatoMoeda.format(mediaDizimosFechados)}`,
-        value: `R$ ${formatoMoeda.format(totalDizimosMes)}`,
+        label: "Dízimos",
+        sub: `Méd. de R$ ${formatoMoeda.format(mediaDizimosFechados)} / mês`,
+        value: formatarValorSemMoeda(totalDizimosMes, "+"),
         icon: "hand-left-outline",
         tint: dark ? "#111C2E" : "#EFF6FF",
         iconColor: "#3B82F6",
@@ -723,7 +825,8 @@ export default function Home() {
   if (!semIgreja && !financasProntas && !refreshing) return <Load />;
   if (load && !refreshing && !semIgreja) return <Load />;
 
-  const proximaAberta = cardAbertoId === proximaConta20Dias?.id;
+  const emergenciaAberta = cardAbertoId === lembreteEmergencia?.id;
+  const proximaAberta = cardAbertoId === contaAVencer?.id;
 
   return (
     <View style={[styles.container, { backgroundColor: bg }]}>
@@ -766,7 +869,57 @@ export default function Home() {
                   emCaixinhas={emCaixinhas}
                 />
 
-                {proximaConta20Dias && (
+                {lembreteEmergencia && (
+                  <View
+                    style={[
+                      styles.secaoProximaConta,
+                      { borderColor: border },
+                    ]}
+                  >
+                    <SwipeCard
+                      icon="shield-checkmark-outline"
+                      iconColor="#10B981"
+                      tint={dark ? "#12261d" : "#ECFDF5"}
+                      title={lembreteEmergencia.nome}
+                      subtitle={`Dia ${lembreteEmergencia.diaAgendado} · Livre R$ ${formatoMoeda.format(caixaGeral)}`}
+                      value={formatarValorSemMoeda(
+                        lembreteEmergencia.valorMensal,
+                        "+"
+                      )}
+                      open={emergenciaAberta}
+                      onOpenChange={(isOpen) => {
+                        if (isOpen) {
+                          setCardAbertoId(lembreteEmergencia.id);
+                        } else if (emergenciaAberta) {
+                          setCardAbertoId(null);
+                        }
+                      }}
+                      actions={[
+                        {
+                          key: "reservar",
+                          label: "Reservar",
+                          icon: "checkmark",
+                          backgroundColor: "#16A34A",
+                          onPress: handleConfirmarReservaMensal,
+                        },
+                        {
+                          key: "desistir",
+                          label: "Desistir",
+                          icon: "close",
+                          backgroundColor: "#DC2626",
+                          onPress: handleDesistirReservaMensal,
+                        },
+                      ]}
+                      onPress={() =>
+                        setCardAbertoId(
+                          emergenciaAberta ? null : lembreteEmergencia.id
+                        )
+                      }
+                    />
+                  </View>
+                )}
+
+                {contaAVencer && (
                   <View
                     style={[
                       styles.secaoProximaConta,
@@ -775,22 +928,22 @@ export default function Home() {
                   >
                     <AppText
                       variant="medium"
-                      style={[styles.secaoTitulo, { color: muted }]}
+                      style={[styles.secaoTitulo, { color: colors.text }]}
                     >
                       Próximos vencimentos
                     </AppText>
 
                     <SwipeCard
-                      icon={proximaConta20Dias.icon}
-                      iconColor={proximaConta20Dias.iconColor}
-                      tint={proximaConta20Dias.tint}
-                      title={proximaConta20Dias.label}
-                      subtitle={proximaConta20Dias.sub}
-                      value={proximaConta20Dias.value}
+                      icon={contaAVencer.icon}
+                      iconColor={contaAVencer.iconColor}
+                      tint={contaAVencer.tint}
+                      title={contaAVencer.label}
+                      subtitle={contaAVencer.sub}
+                      value={contaAVencer.value}
                       open={proximaAberta}
                       onOpenChange={(isOpen) => {
                         if (isOpen) {
-                          setCardAbertoId(proximaConta20Dias.id);
+                          setCardAbertoId(contaAVencer.id);
                         } else if (proximaAberta) {
                           setCardAbertoId(null);
                         }
@@ -802,12 +955,12 @@ export default function Home() {
                           icon: "checkmark",
                           backgroundColor: "#16A34A",
                           onPress: () =>
-                            handlePagarProximaConta(proximaConta20Dias.rawItem),
+                            handlePagarProximaConta(contaAVencer.rawItem),
                         },
                       ]}
                       onPress={() =>
                         setCardAbertoId(
-                          proximaAberta ? null : proximaConta20Dias.id
+                          proximaAberta ? null : contaAVencer.id
                         )
                       }
                     />

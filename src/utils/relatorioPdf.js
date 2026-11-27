@@ -49,10 +49,16 @@ function isCampanha(item) {
   return t.includes("campanha");
 }
 
+function isVenda(item) {
+  const t = normalizarTexto(item.tipo);
+  return t.includes("venda");
+}
+
 function classificarReceitaPrincipal(item) {
   if (isDizimo(item)) return "dizimos";
   if (isOferta(item)) return "ofertas";
   if (isCampanha(item)) return "campanhas";
+  if (isVenda(item)) return "vendas";
   return "outros";
 }
 
@@ -338,6 +344,43 @@ export async function exportarRelatorioPDF({
     yLeft -= 14;
   };
 
+  const desenharObs = (textoObs, espacoTopo = 6) => {
+    const obsMaxW = colLeftW * 0.8;
+    const obsSize = 7;
+    const lineH = 9.5;
+    const palavras = safe(textoObs).split(/\s+/).filter(Boolean);
+    const linhas = [];
+    let linhaAtual = "";
+
+    palavras.forEach((palavra) => {
+      const teste = linhaAtual ? `${linhaAtual} ${palavra}` : palavra;
+      if (font.widthOfTextAtSize(teste, obsSize) <= obsMaxW) {
+        linhaAtual = teste;
+      } else {
+        if (linhaAtual) linhas.push(linhaAtual);
+        linhaAtual = palavra;
+      }
+    });
+    if (linhaAtual) linhas.push(linhaAtual);
+
+    yLeft -= espacoTopo;
+    ensureLeft(linhas.length * lineH + 8);
+
+    linhas.forEach((linha, idx) => {
+      page.drawText(linha, {
+        x: xLeft,
+        y: yLeft,
+        size: obsSize,
+        font,
+        color: C.muted,
+        maxWidth: obsMaxW,
+      });
+      if (idx < linhas.length - 1) yLeft -= lineH;
+    });
+
+    yLeft -= 14;
+  };
+
   const drawCard = (
     x,
     top,
@@ -410,35 +453,115 @@ export async function exportarRelatorioPDF({
     yLeft -= 8;
   };
 
+  const caixas = Array.isArray(caixinhasList) ? caixinhasList : [];
+  const totalReservas = caixas.reduce(
+    (acc, c) => acc + (Number(c?.valor) || 0),
+    0
+  );
+
   // 1. Resultado do período
   sectionLeft("Resultado do período");
   {
     const gap = 3;
     const cardH = 44;
     const cardW = (colLeftW - gap * 3) / 4;
-    ensureLeft(cardH + 12);
+    ensureLeft(cardH + 28);
 
     const saldoAnt = Number(resumo.saldoAnterior) || 0;
-    const saldoAtual = Number(resumo.saldoAtual) || 0;
+    const saldoAtualBruto = Number(resumo.saldoAtual) || 0;
+    const caixaLivreAtual = saldoAtualBruto - totalReservas;
 
     const itens = [
-      ["Saldo anterior", moneyComSinal(formatoMoeda, saldoAnt, saldoAnt >= 0 ? "pos" : "neg"), C.black, false],
-      ["Entradas", moneyComSinal(formatoMoeda, resumo.entradas, "pos"), C.black, false],
-      ["Saídas", moneyComSinal(formatoMoeda, resumo.saidas, "neg"), C.black, false],
-      ["Saldo atual", moneyComSinal(formatoMoeda, saldoAtual, saldoAtual >= 0 ? "pos" : "neg"), C.black, true],
+      [
+        "Saldo anterior",
+        moneyComSinal(formatoMoeda, saldoAnt, saldoAnt >= 0 ? "pos" : "neg"),
+        C.black,
+        false,
+      ],
+      [
+        "Entradas",
+        moneyComSinal(formatoMoeda, resumo.entradas, "pos"),
+        C.black,
+        false,
+      ],
+      [
+        "Saídas",
+        moneyComSinal(formatoMoeda, resumo.saidas, "neg"),
+        C.black,
+        false,
+      ],
+      [
+        "Saldo atual",
+        moneyComSinal(
+          formatoMoeda,
+          caixaLivreAtual,
+          caixaLivreAtual >= 0 ? "pos" : "neg"
+        ),
+        C.black,
+        true,
+      ],
     ];
     itens.forEach((k, i) => {
       const x = xLeft + i * (cardW + gap);
       drawCard(x, yLeft, cardW, cardH, k[0], k[1], k[2], k[3]);
     });
-    yLeft -= cardH + 10;
+    yLeft -= cardH;
+
+    desenharObs(
+      "Obs.: O saldo atual informado corresponde ao caixa livre (Saldo atual - Caixinhas e Reservas).",
+      12
+    );
   }
 
-  // 2. Principais Entradas (Top 3 entre Dízimos, Ofertas, Campanhas e Outros)
+  // 1.1 Reservas (logo abaixo de Resultado do período)
+  sectionLeft("Reservas");
+  {
+    if (caixas.length === 0) {
+      ensureLeft(14);
+      page.drawText(safe("Nenhuma caixinha cadastrada."), {
+        x: xLeft,
+        y: yLeft,
+        size: 8,
+        font,
+        color: C.muted,
+      });
+      yLeft -= 16;
+    } else {
+      caixas.forEach((c) => {
+        ensureLeft(15);
+        const nomeCaixa = safe(c.nome || "Caixinha");
+        const valorCaixa = Number(c.valor) || 0;
+        const valStr = `+ ${valSemCifrao(formatoMoeda, valorCaixa)}`;
+
+        page.drawText(nomeCaixa, {
+          x: xLeft,
+          y: yLeft,
+          size: 8,
+          font,
+          color: C.ink,
+          maxWidth: colLeftW - 72,
+        });
+
+        const vw = fontMedium.widthOfTextAtSize(valStr, 8);
+        page.drawText(valStr, {
+          x: xLeft + colLeftW - vw,
+          y: yLeft,
+          size: 8,
+          font: fontMedium,
+          color: C.black,
+        });
+        yLeft -= 14;
+      });
+      yLeft -= 8;
+    }
+  }
+
+  // 2. Principais Entradas (Top 3 entre Dízimos, Ofertas, Campanhas, Vendas e Outros)
   const totaisEntradaGrupo = {
     dizimos: Number(resumo.dizimos) || 0,
     ofertas: 0,
     campanhas: 0,
+    vendas: 0,
     outros: 0,
   };
 
@@ -463,6 +586,7 @@ export async function exportarRelatorioPDF({
     totaisEntradaGrupo.dizimos +
     totaisEntradaGrupo.ofertas +
     totaisEntradaGrupo.campanhas +
+    totaisEntradaGrupo.vendas +
     totaisEntradaGrupo.outros;
 
   if (receitasPeriodo > totalConhecido) {
@@ -495,9 +619,15 @@ export async function exportarRelatorioPDF({
       total: totaisEntradaGrupo.campanhas,
     },
     {
+      key: "vendas",
+      nome: "Vendas",
+      subtitulo: null,
+      total: totaisEntradaGrupo.vendas,
+    },
+    {
       key: "outros",
       nome: "Outros",
-      subtitulo: "Doações, vendas, etc",
+      subtitulo: "Doações, etc",
       total: totaisEntradaGrupo.outros,
     },
   ];
@@ -551,7 +681,11 @@ export async function exportarRelatorioPDF({
 
       yLeft -= 4;
     });
-    yLeft -= 6;
+
+    desenharObs(
+      "Obs.: Valores não representam o total das entradas, apenas as 3 maiores entradas registradas no período.",
+      8
+    );
   }
 
   // 2.1 Tabela de Dízimos Totais (6 meses anteriores terminando no mês selecionado - 100% distribuído)
@@ -559,7 +693,7 @@ export async function exportarRelatorioPDF({
   {
     const { ano: anoSelecionado, mes: mesSelecionado } = obterDataInicialDoPeriodo(labelPeriodo);
     const listaMesesDizimos = [];
-    
+
     for (let i = -5; i <= 0; i++) {
       const dAux = new Date(anoSelecionado, mesSelecionado + i, 1);
       const key = `${dAux.getFullYear()}-${String(dAux.getMonth()).padStart(2, "0")}`;
@@ -630,51 +764,7 @@ export async function exportarRelatorioPDF({
     yLeft -= 18;
   }
 
-  // 2.2 Nova Seção: Caixinhas e Reservas
-  sectionLeft("Reservas");
-  {
-    const caixas = Array.isArray(caixinhasList) ? caixinhasList : [];
-    if (caixas.length === 0) {
-      ensureLeft(14);
-      page.drawText(safe("Nenhuma caixinha cadastrada."), {
-        x: xLeft,
-        y: yLeft,
-        size: 8,
-        font,
-        color: C.muted,
-      });
-      yLeft -= 16;
-    } else {
-      caixas.forEach((c) => {
-        ensureLeft(15);
-        const nomeCaixa = safe(c.nome || "Caixinha");
-        const valorCaixa = Number(c.valor) || 0;
-        const valStr = `+ ${valSemCifrao(formatoMoeda, valorCaixa)}`;
-
-        page.drawText(nomeCaixa, {
-          x: xLeft,
-          y: yLeft,
-          size: 8,
-          font,
-          color: C.ink,
-          maxWidth: colLeftW - 72,
-        });
-
-        const vw = fontMedium.widthOfTextAtSize(valStr, 8);
-        page.drawText(valStr, {
-          x: xLeft + colLeftW - vw,
-          y: yLeft,
-          size: 8,
-          font: fontMedium,
-          color: C.black,
-        });
-        yLeft -= 14;
-      });
-      yLeft -= 8;
-    }
-  }
-
-  // 2.3 Nova Seção: Consumo e Durável
+  // 2.3 Seção: Consumo e Durável
   let totalConsumo = 0;
   let totalDuravel = 0;
   (historicoPeriodo || []).forEach((item) => {
@@ -725,7 +815,7 @@ export async function exportarRelatorioPDF({
 
   const { ano: anoInicial, mes: mesInicial } = obterDataInicialDoPeriodo(labelPeriodo);
   const listaMesesChaves = [];
-  
+
   for (let i = 0; i < 3; i++) {
     const dAux = new Date(anoInicial, mesInicial + i, 1);
     const key = `${dAux.getFullYear()}-${String(dAux.getMonth()).padStart(2, "0")}`;
@@ -998,7 +1088,7 @@ export async function exportarRelatorioPDF({
 
   const palavrasIgreja = String(nomeIgreja || "Igreja").trim().split(/\s+/);
   const ultimaPalavra = palavrasIgreja[palavrasIgreja.length - 1] || "Igreja";
-  
+
   const igrejaSanitizada = String(ultimaPalavra)
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")

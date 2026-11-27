@@ -8,8 +8,8 @@ import {
 } from "react-native";
 import Ionicons from "react-native-vector-icons/Ionicons";
 
-const TAB_SIZE = 54;
-const PILL_SIZE = 50;
+const TAB_SIZE = 56;
+const PILL_SIZE = 52;
 
 function nomeIcone(nome, focado) {
   if (!nome) return "ellipse-outline";
@@ -26,8 +26,8 @@ export default function TabbarPersonalizada({
 
   const principal = colors.principal || colors.primary;
   const card = colors.card;
-  const iconInativo = colors.muted || (dark ? "#9aa0a6" : "#777");
-  const border = dark ? "#212121ff" : "#f3f3f3ff";
+  const iconInativo = dark ? "#9aa0a6" : "#777"
+  const border = colors.oculto;
 
   // Inicializa a posição correta centralizada na aba ativa desde o início
   const slideX = useRef(
