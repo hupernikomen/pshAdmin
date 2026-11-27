@@ -108,7 +108,7 @@ export default function Saldo({
                         variant="light"
                         style={[styles.balanceLabel, { color: colors.text }]}
                       >
-                        Saldo atual
+                        Atual
                       </AppText>
                       <Ionicons
                         name={saldoEmAlta ? "trending-up" : "trending-down"}
@@ -308,7 +308,7 @@ const styles = StyleSheet.create({
     fontFamily: FONTES.light,
   },
   balanceValue: {
-    fontSize: 22,
+    fontSize: 24,
     fontFamily: FONTES.bold,
     letterSpacing: -1,
     marginTop: 2,

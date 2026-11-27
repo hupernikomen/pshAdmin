@@ -27,7 +27,7 @@ export default function TabbarPersonalizada({
   const principal = colors.principal || colors.primary;
   const card = colors.card;
   const iconInativo = colors.muted || (dark ? "#9aa0a6" : "#777");
-  const border = dark ? "#222222" : "#eeeeeeff";
+  const border = dark ? "#212121ff" : "#f3f3f3ff";
 
   // Inicializa a posição correta centralizada na aba ativa desde o início
   const slideX = useRef(
@@ -64,7 +64,7 @@ export default function TabbarPersonalizada({
     <Animated.View style={styles.container}>
       <View style={[styles.content, {
         backgroundColor: card,
-        borderWidth: 4,
+        borderWidth: 3,
         borderColor: border,
       }]}>
         <Animated.View

@@ -203,6 +203,7 @@ function montarHistoricoPeriodo(lista, iniTs, fimTs) {
     if (item.tipo === "Saldo inicial") return;
     const baseDesc = item.descricao || item.tipo || "Movimento";
     const tipo = item.tipo || "Outros";
+    const categoriaBem = item.categoriaBem || "";
 
     if (item.tipoMovimento === "entrada") {
       const recebidos = Array.isArray(item.valoresRecebidos)
@@ -216,6 +217,7 @@ function montarHistoricoPeriodo(lista, iniTs, fimTs) {
             id: `${item.id}_r_${idx}`,
             tipoMovimento: "entrada",
             tipo,
+            categoriaBem,
             descricao: baseDesc,
             data: ts,
             valorRecebidoTotal: Number(r.valor) || 0,
@@ -230,6 +232,7 @@ function montarHistoricoPeriodo(lista, iniTs, fimTs) {
         id: item.id,
         tipoMovimento: "entrada",
         tipo,
+        categoriaBem,
         descricao: baseDesc,
         data: ts,
         valorRecebidoTotal: Number(item.valorRecebidoTotal) || 0,
@@ -251,6 +254,7 @@ function montarHistoricoPeriodo(lista, iniTs, fimTs) {
           id: `${item.id}_p_${idx}`,
           tipoMovimento: "saida",
           tipo,
+          categoriaBem,
           descricao: `${baseDesc}${parc}`,
           data: ts,
           valorRecebidoTotal: 0,
@@ -272,6 +276,7 @@ function montarHistoricoPeriodo(lista, iniTs, fimTs) {
           id: `${item.id}_parc_${p.numero || idx}`,
           tipoMovimento: "saida",
           tipo,
+          categoriaBem,
           descricao: `${baseDesc} (${p.numero || "?"}ª parc.)`,
           data: ts,
           valorRecebidoTotal: 0,
@@ -287,6 +292,7 @@ function montarHistoricoPeriodo(lista, iniTs, fimTs) {
       id: item.id,
       tipoMovimento: "saida",
       tipo,
+      categoriaBem,
       descricao: baseDesc,
       data: ts,
       valorRecebidoTotal: 0,

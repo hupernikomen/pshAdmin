@@ -7,8 +7,11 @@ import {
   Image,
   Animated,
   Easing,
+  Modal,
+  Pressable,
 } from "react-native";
 import Ionicons from "react-native-vector-icons/Ionicons";
+import { useNavigation, useTheme } from "@react-navigation/native";
 import { usePreferencias } from "../context/PreferenciasContext";
 import AppText from "./AppText";
 
@@ -27,14 +30,21 @@ export default function HomeTopo({
   text,
   onPressAvatar,
   paddingTop,
+  acoesRapidas = [],
 }) {
+  const { colors, dark } = useTheme();
   const { ocultarValores, toggleOcultarValores } = usePreferencias();
+  const navigation = useNavigation();
   const bordaAvatar = border;
 
   const [mostrarUltimoAcesso, setMostrarUltimoAcesso] = useState(false);
-  const anim = useRef(new Animated.Value(1)).current; // 1 = visível/centro, 0 = oculto
+  const [menuAberto, setMenuAberto] = useState(false);
+  const anim = useRef(new Animated.Value(1)).current;
 
   const temAlternancia = Boolean(igrejaNome && ultimoAcessoTexto);
+  const temToggleValores = typeof toggleOcultarValores === "function";
+  const listaAcoes = Array.isArray(acoesRapidas) ? acoesRapidas : [];
+  const mostrarMenu = temToggleValores || listaAcoes.length > 0 || Boolean(navigation);
 
   useEffect(() => {
     setMostrarUltimoAcesso(false);
@@ -84,6 +94,28 @@ export default function HomeTopo({
     inputRange: [0, 1],
     outputRange: [mostrarUltimoAcesso ? 5 : -5, 0],
   });
+
+  const menuBg = colors.card || (dark ? "#1e1e1e" : "#ffffff");
+  const menuBorder = colors.border || (dark ? "#333333" : "#ececec");
+  const destaque = colors.principal || colors.primary || "#65C556";
+
+  function handleToggleOlho() {
+    if (!temToggleValores) return;
+    toggleOcultarValores();
+    setMenuAberto(false);
+  }
+
+  function handleAbrirMenu() {
+    setMenuAberto(false);
+    navigation?.navigate("Menu");
+  }
+
+  function handleExecutarAcao(acao) {
+    setMenuAberto(false);
+    if (typeof acao?.onPress === "function") {
+      acao.onPress();
+    }
+  }
 
   return (
     <View style={[styles.topo, { paddingTop }]}>
@@ -149,22 +181,113 @@ export default function HomeTopo({
         </View>
       </View>
 
-      {typeof toggleOcultarValores === "function" && (
+      {mostrarMenu && (
         <View style={styles.topoRight}>
           <TouchableOpacity
-            onPress={toggleOcultarValores}
+            onPress={() => setMenuAberto(true)}
             style={styles.topoBtn}
             activeOpacity={0.7}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
-            <Ionicons
-              name={ocultarValores ? "eye-off-outline" : "eye-outline"}
-              size={20}
-              color={text}
-            />
+            <Ionicons name="menu-outline" size={24} color={text} />
           </TouchableOpacity>
         </View>
       )}
+
+      <Modal
+        visible={menuAberto}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setMenuAberto(false)}
+      >
+        <Pressable
+          style={styles.menuBackdrop}
+          onPress={() => setMenuAberto(false)}
+        >
+          <View
+            style={[
+              styles.menuBox,
+              {
+                backgroundColor: menuBg,
+                borderColor: menuBorder,
+                top: (paddingTop || 16) + 46,
+              },
+            ]}
+          >
+            
+
+
+            <TouchableOpacity
+              style={styles.menuItem}
+              onPress={handleAbrirMenu}
+              activeOpacity={0.75}
+            >
+              <Ionicons name="grid-outline" size={18} color={text} />
+              <AppText
+                variant="medium"
+                style={[styles.menuItemText, { color: text }]}
+              >
+                Menu
+              </AppText>
+            </TouchableOpacity>
+
+            <View
+              style={[styles.menuDivider, { backgroundColor: menuBorder }]}
+            />
+
+
+            {temToggleValores && (
+              <TouchableOpacity
+                style={styles.menuItem}
+                onPress={handleToggleOlho}
+                activeOpacity={0.75}
+              >
+                <Ionicons
+                  name={ocultarValores ? "eye-outline" : "eye-off-outline"}
+                  size={18}
+                  color={text}
+                />
+                <AppText
+                  variant="medium"
+                  style={[styles.menuItemText, { color: text }]}
+                >
+                  {ocultarValores ? "Mostrar valores" : "Ocultar valores"}
+                </AppText>
+              </TouchableOpacity>
+            )}
+
+            {listaAcoes.map((acao, idx) => (
+              <React.Fragment key={acao.id || acao.label || idx}>
+                <View
+                  style={[styles.menuDivider, { backgroundColor: menuBorder }]}
+                />
+                <TouchableOpacity
+                  style={styles.menuItem}
+                  onPress={() => handleExecutarAcao(acao)}
+                  activeOpacity={0.75}
+                >
+                  {!!acao.icone && (
+                    <Ionicons
+                      name={acao.icone}
+                      size={18}
+                      color={acao.destaque ? destaque : text}
+                    />
+                  )}
+                  <AppText
+                    variant="medium"
+                    style={[
+                      styles.menuItemText,
+                      { color: acao.destaque ? destaque : text },
+                    ]}
+                  >
+                    {acao.label}
+                  </AppText>
+                </TouchableOpacity>
+              </React.Fragment>
+            ))}
+          </View>
+        </Pressable>
+      </Modal>
     </View>
   );
 }
@@ -204,7 +327,7 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   topoSub: {
-    fontSize: 11,
+    fontSize: 12.5,
     letterSpacing: -0.1,
   },
   topoRight: {
@@ -213,8 +336,8 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   topoBtn: {
-    padding: 8,
     borderRadius: 12,
+    paddingVertical: 14,
   },
   avatarRing: {
     width: 59,
@@ -233,5 +356,36 @@ const styles = StyleSheet.create({
   avatarFallback: {
     alignItems: "center",
     justifyContent: "center",
+  },
+  menuBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0, 0, 0, 0.44)",
+  },
+  menuBox: {
+    position: "absolute",
+    right: 16,
+    minWidth: 225,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 6,
+    elevation: 8,
+  },
+  menuItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+    gap: 10,
+  },
+  menuItemText: {
+    flex: 1,
+    fontSize: 14,
+  },
+  menuBadge: {
+    fontSize: 12,
+  },
+  menuDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginHorizontal: 10,
   },
 });

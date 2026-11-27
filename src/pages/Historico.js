@@ -608,9 +608,8 @@ const styles = StyleSheet.create({
   },
   filtroChip: {
     paddingHorizontal: 14,
-    paddingVertical: 7,
+    paddingVertical: 10,
     borderRadius: 20,
-    borderWidth: 1,
   },
   filtroChipText: {
     fontSize: 12,

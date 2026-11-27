@@ -26,14 +26,46 @@ function safe(t) {
     .replace(/\u2026/g, "...");
 }
 
+function normalizarTexto(v) {
+  return String(v ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase();
+}
+
 function isDizimo(item) {
-  const t = String(item.tipo || "").toLowerCase();
-  return t.includes("dizimo") || t.includes("dízimo");
+  const t = normalizarTexto(item.tipo);
+  return t.includes("dizimo");
 }
 
 function isOferta(item) {
-  const t = String(item.tipo || "").toLowerCase();
+  const t = normalizarTexto(item.tipo);
   return t.includes("oferta");
+}
+
+function isCampanha(item) {
+  const t = normalizarTexto(item.tipo);
+  return t.includes("campanha");
+}
+
+function classificarReceitaPrincipal(item) {
+  if (isDizimo(item)) return "dizimos";
+  if (isOferta(item)) return "ofertas";
+  if (isCampanha(item)) return "campanhas";
+  return "outros";
+}
+
+function normalizarCategoriaBem(item) {
+  return normalizarTexto(item.categoriaBem);
+}
+
+function isConsumo(item) {
+  return normalizarCategoriaBem(item) === "consumo";
+}
+
+function isDuravel(item) {
+  return normalizarCategoriaBem(item) === "duravel";
 }
 
 function valorEntrada(item) {
@@ -53,7 +85,7 @@ function diaDoRegistro(ts) {
 }
 
 function labelMovimento(item, ocultarNomes = true) {
-  if (ocultarNomes && isDizimo(item)) return "Dízimo (ocultado)";
+  if (ocultarNomes && isDizimo(item)) return "Dízimo";
   const desc = String(item.descricao || "").trim();
   if (desc) return desc;
   return String(item.tipo || "Movimento");
@@ -391,8 +423,8 @@ export async function exportarRelatorioPDF({
 
     const itens = [
       ["Saldo anterior", moneyComSinal(formatoMoeda, saldoAnt, saldoAnt >= 0 ? "pos" : "neg"), C.black, false],
-      ["Receitas", moneyComSinal(formatoMoeda, resumo.entradas, "pos"), C.black, false],
-      ["Despesas", moneyComSinal(formatoMoeda, resumo.saidas, "neg"), C.black, false],
+      ["Entradas", moneyComSinal(formatoMoeda, resumo.entradas, "pos"), C.black, false],
+      ["Saídas", moneyComSinal(formatoMoeda, resumo.saidas, "neg"), C.black, false],
       ["Saldo atual", moneyComSinal(formatoMoeda, saldoAtual, saldoAtual >= 0 ? "pos" : "neg"), C.black, true],
     ];
     itens.forEach((k, i) => {
@@ -402,36 +434,88 @@ export async function exportarRelatorioPDF({
     yLeft -= cardH + 10;
   }
 
-  // 2. Principais Entradas
-  let totalOfertas = 0;
+  // 2. Principais Entradas (Top 3 entre Dízimos, Ofertas, Campanhas e Outros)
+  const totaisEntradaGrupo = {
+    dizimos: Number(resumo.dizimos) || 0,
+    ofertas: 0,
+    campanhas: 0,
+    outros: 0,
+  };
+
+  let somaClassificadaHistorico = 0;
   (historicoPeriodo || []).forEach((item) => {
     if (item.tipoMovimento !== "entrada") return;
-    if (!isOferta(item)) return;
-    totalOfertas += valorEntrada(item);
+    const val = valorEntrada(item);
+    const grupo = classificarReceitaPrincipal(item);
+    if (grupo === "dizimos") {
+      somaClassificadaHistorico += val;
+    } else {
+      totaisEntradaGrupo[grupo] += val;
+    }
   });
 
-  const totalDizimos = Number(resumo.dizimos) || 0;
-  const receitasPeriodo = Number(resumo.entradas) || 0;
+  if (totaisEntradaGrupo.dizimos === 0 && somaClassificadaHistorico > 0) {
+    totaisEntradaGrupo.dizimos = somaClassificadaHistorico;
+  }
 
-  const pctDizimos = receitasPeriodo > 0 ? (totalDizimos / receitasPeriodo) * 100 : 0;
-  const pctOfertas = receitasPeriodo > 0 ? (totalOfertas / receitasPeriodo) * 100 : 0;
+  const receitasPeriodo = Number(resumo.entradas) || 0;
+  const totalConhecido =
+    totaisEntradaGrupo.dizimos +
+    totaisEntradaGrupo.ofertas +
+    totaisEntradaGrupo.campanhas +
+    totaisEntradaGrupo.outros;
+
+  if (receitasPeriodo > totalConhecido) {
+    totaisEntradaGrupo.outros += receitasPeriodo - totalConhecido;
+  }
 
   const fmtPct = (v) =>
     `${v.toLocaleString("pt-BR", {
       minimumFractionDigits: 1,
       maximumFractionDigits: 1,
-    })}%`;
+    })}% das entradas`;
+
+  const candidatosEntrada = [
+    {
+      key: "dizimos",
+      nome: "Dízimos",
+      subtitulo: null,
+      total: totaisEntradaGrupo.dizimos,
+    },
+    {
+      key: "ofertas",
+      nome: "Ofertas",
+      subtitulo: null,
+      total: totaisEntradaGrupo.ofertas,
+    },
+    {
+      key: "campanhas",
+      nome: "Campanhas",
+      subtitulo: null,
+      total: totaisEntradaGrupo.campanhas,
+    },
+    {
+      key: "outros",
+      nome: "Outros",
+      subtitulo: "Doações, vendas, etc",
+      total: totaisEntradaGrupo.outros,
+    },
+  ];
+
+  const top3Entradas = candidatosEntrada
+    .sort((a, b) => b.total - a.total)
+    .slice(0, 3);
 
   sectionLeft("Principais Entradas");
   {
-    const entradasPrincipais = [
-      ["Dízimos", pctDizimos, totalDizimos],
-      ["Ofertas", pctOfertas, totalOfertas],
-    ];
+    top3Entradas.forEach((entradaItem) => {
+      const temSubtitulo = Boolean(entradaItem.subtitulo);
+      ensureLeft(temSubtitulo ? 25 : 16);
 
-    entradasPrincipais.forEach(([nome, pct, valTotal]) => {
-      ensureLeft(15);
-      const textoLinha = `${nome}    ${fmtPct(pct)}`;
+      const pct =
+        receitasPeriodo > 0 ? (entradaItem.total / receitasPeriodo) * 100 : 0;
+      const textoLinha = `${entradaItem.nome}  -  ${fmtPct(pct)}`;
+
       page.drawText(safe(textoLinha), {
         x: xLeft,
         y: yLeft,
@@ -440,7 +524,8 @@ export async function exportarRelatorioPDF({
         color: C.ink,
         maxWidth: colLeftW - 72,
       });
-      const valStr = moneyComSinal(formatoMoeda, valTotal, "pos");
+
+      const valStr = moneyComSinal(formatoMoeda, entradaItem.total, "pos");
       const vw = fontMedium.widthOfTextAtSize(valStr, 8);
       page.drawText(valStr, {
         x: xLeft + colLeftW - vw,
@@ -449,9 +534,24 @@ export async function exportarRelatorioPDF({
         font: fontMedium,
         color: C.black,
       });
-      yLeft -= 14;
+
+      yLeft -= 11;
+
+      if (temSubtitulo) {
+        page.drawText(safe(entradaItem.subtitulo), {
+          x: xLeft,
+          y: yLeft,
+          size: 7,
+          font,
+          color: C.muted,
+          maxWidth: colLeftW - 72,
+        });
+        yLeft -= 11;
+      }
+
+      yLeft -= 4;
     });
-    yLeft -= 8;
+    yLeft -= 6;
   }
 
   // 2.1 Tabela de Dízimos Totais (6 meses anteriores terminando no mês selecionado - 100% distribuído)
@@ -531,7 +631,7 @@ export async function exportarRelatorioPDF({
   }
 
   // 2.2 Nova Seção: Caixinhas e Reservas
-  sectionLeft("Caixinhas e Reservas");
+  sectionLeft("Reservas");
   {
     const caixas = Array.isArray(caixinhasList) ? caixinhasList : [];
     if (caixas.length === 0) {
@@ -574,6 +674,24 @@ export async function exportarRelatorioPDF({
     }
   }
 
+  // 2.3 Nova Seção: Consumo e Durável
+  let totalConsumo = 0;
+  let totalDuravel = 0;
+  (historicoPeriodo || []).forEach((item) => {
+    if (item.tipoMovimento !== "saida") return;
+    if (isConsumo(item)) totalConsumo += valorSaida(item);
+    if (isDuravel(item)) totalDuravel += valorSaida(item);
+  });
+
+  listaTipo(
+    "Bens de Consumo e Duráveis",
+    [
+      ["Consumo", totalConsumo],
+      ["Duráveis", totalDuravel],
+    ],
+    "neg"
+  );
+
   // 3. Despesas fixas
   let totalDespesasFixas = 0;
   (historicoPeriodo || []).forEach((item) => {
@@ -584,8 +702,8 @@ export async function exportarRelatorioPDF({
   });
 
   listaTipo(
-    "Despesas fixas",
-    [["Total de despesas fixas calculadas", totalDespesasFixas]],
+    "Fixas",
+    [["Total de saídas fixas", totalDespesasFixas]],
     "neg"
   );
 
@@ -596,7 +714,7 @@ export async function exportarRelatorioPDF({
       : {};
 
   listaTipo(
-    "Despesas por ministérios",
+    "Por ministérios",
     Object.entries(porMinisterio).sort((a, b) => b[1] - a[1]),
     "neg"
   );
