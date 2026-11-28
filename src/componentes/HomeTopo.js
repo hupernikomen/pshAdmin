@@ -114,8 +114,6 @@ export default function HomeTopo({
   igrejaNome,
   variasIgrejas = false,
   onPressIgreja,
-  border,
-  text,
   onPressAvatar,
   paddingTop,
   acoesRapidas = [],
@@ -124,7 +122,6 @@ export default function HomeTopo({
   const { ocultarValores, toggleOcultarValores } = usePreferencias();
   const { dadosFinancas } = useFinanceiro();
   const navigation = useNavigation();
-  const bordaAvatar = border;
 
   const [mostrarUltimoRegistro, setMostrarUltimoRegistro] = useState(false);
   const [menuAberto, setMenuAberto] = useState(false);
@@ -212,7 +209,7 @@ export default function HomeTopo({
     <View style={[styles.topo, { paddingTop }]}>
       <View style={styles.topoLeft}>
         <TouchableOpacity onPress={onPressAvatar} activeOpacity={0.8}>
-          <View style={[styles.avatarRing, { borderColor: bordaAvatar }]}>
+          <View style={[styles.avatarRing, { borderColor: colors.suave }]}>
             {foto ? (
               <Image source={{ uri: foto }} style={styles.avatarInner} />
             ) : (
@@ -233,7 +230,7 @@ export default function HomeTopo({
           <TouchableOpacity onPress={onPressAvatar} activeOpacity={0.8}>
             <AppText
               variant="bold"
-              style={[styles.topoOla, { color: text }]}
+              style={[styles.topoOla, { color: dark ? colors.text : colors.card}]}
               numberOfLines={1}
             >
               Olá, {String(nome || "").trim().split(" ")[0] || "Conta"}
@@ -258,7 +255,7 @@ export default function HomeTopo({
               >
                 <AppText
                   variant="light"
-                  style={[styles.topoSub, { color: text }]}
+                  style={[styles.topoSub, { color: dark ? colors.text : colors.card }]}
                   numberOfLines={1}
                 >
                   {textoAtual}
@@ -280,7 +277,7 @@ export default function HomeTopo({
             activeOpacity={0.7}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
-            <Ionicons name="menu-outline" size={24} color={text} />
+            <Ionicons name="menu-outline" size={24} color={dark ? colors.text : colors.card} />
           </TouchableOpacity>
         </View>
       )}
@@ -310,10 +307,10 @@ export default function HomeTopo({
               onPress={handleAbrirMenu}
               activeOpacity={0.75}
             >
-              <Ionicons name="grid-outline" size={18} color={text} />
+              <Ionicons name="grid-outline" size={18} color={colors.text} />
               <AppText
                 variant="medium"
-                style={[styles.menuItemText, { color: text }]}
+                style={[styles.menuItemText, { color: colors.text }]}
               >
                 Menu
               </AppText>
@@ -332,11 +329,11 @@ export default function HomeTopo({
                 <Ionicons
                   name={ocultarValores ? "eye-outline" : "eye-off-outline"}
                   size={18}
-                  color={text}
+                  color={colors.text}
                 />
                 <AppText
                   variant="medium"
-                  style={[styles.menuItemText, { color: text }]}
+                  style={[styles.menuItemText, { color: colors.text }]}
                 >
                   {ocultarValores ? "Mostrar valores" : "Ocultar valores"}
                 </AppText>
@@ -357,14 +354,14 @@ export default function HomeTopo({
                     <Ionicons
                       name={acao.icone}
                       size={18}
-                      color={acao.destaque ? destaque : text}
+                      color={acao.destaque ? destaque : colors.text}
                     />
                   )}
                   <AppText
                     variant="medium"
                     style={[
                       styles.menuItemText,
-                      { color: acao.destaque ? destaque : text },
+                      { color: acao.destaque ? destaque : colors.text },
                     ]}
                   >
                     {acao.label}

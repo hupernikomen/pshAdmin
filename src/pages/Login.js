@@ -39,7 +39,7 @@ export default function Login() {
   const principal = colors.principal || colors.primary || "#65C556";
   const text = colors.text || "#1f2933";
   const muted = colors.muted || "#9aa0a6";
-  const line = colors.border || "#e5e7eb";
+  const line = colors.suave;
   const bg = colors.background || (dark ? "#121212" : "#f4f5f7");
   const inputBg = dark ? "#1a1a1a" : "#e9ebef";
   const card = colors.card || (dark ? "#1e1e1e" : "#fff");

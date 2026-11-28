@@ -5,12 +5,11 @@ import Ionicons from "react-native-vector-icons/Ionicons";
 import { useNavigation, useTheme } from "@react-navigation/native";
 import { usePreferencias } from "../context/PreferenciasContext";
 import { useIgreja } from "../context/IgrejaContext";
-import { FONTES } from "../constants/fontes";
 import AppText from "./AppText";
 import ValorOculto from "./ValorOculto";
 
 const ABAS = ["saldo", "caixinhas"];
-const CARD_HEIGHT = 145;
+const CARD_HEIGHT = 135;
 
 export default function Saldo({
   saldoAtual,
@@ -84,7 +83,7 @@ export default function Saldo({
                 variant={ativo ? "bold" : "regular"}
                 style={[
                   styles.tabText,
-                  { color: colors.text },
+                  { color: ativo ? colors.text :colors.card },
                   ativo && styles.tabTextActive,
                 ]}
               >
@@ -136,7 +135,7 @@ export default function Saldo({
                         variant="bold"
                         style={[styles.balanceValue, { color: colors.text }]}
                       >
-                        {fmt(saldoAtual)}
+                        {fmt(caixaGeral)}
                       </AppText>
                     )}
                   </View>
@@ -153,12 +152,12 @@ export default function Saldo({
                 </View>
 
                 <View style={styles.balanceMiddle}>
-                  <View style={{ alignItems: "flex-start" }}>
+                  <View style={{ alignItems: "flex-start", flexDirection:"row", gap:3 }}>
                     <AppText
                       variant="light"
                       style={[styles.miniLabel, { color: colors.text }]}
                     >
-                      Anterior
+                      Anterior 
                     </AppText>
                     {ocultarValores ? (
                       <ValorOculto size="medium" style={{ alignSelf: "flex-end" }} />
@@ -172,24 +171,6 @@ export default function Saldo({
                     )}
                   </View>
 
-                  <View>
-                    <AppText
-                      variant="light"
-                      style={[styles.miniLabel, { color: colors.text }]}
-                    >
-                      Caixa livre
-                    </AppText>
-                    {ocultarValores ? (
-                      <ValorOculto size="medium" />
-                    ) : (
-                      <AppText
-                        variant="medium"
-                        style={[styles.miniValue, { color: colors.text }]}
-                      >
-                        {fmtComSinal(caixaGeral)}
-                      </AppText>
-                    )}
-                  </View>
                 </View>
               </View>
             </View>
@@ -199,12 +180,7 @@ export default function Saldo({
               <View style={styles.balanceCard}>
                 <View style={styles.balanceTop}>
                   <View>
-                    <AppText
-                      variant="light"
-                      style={[styles.balanceLabel, { color: colors.text }]}
-                    >
-                      Total em Caixinhas
-                    </AppText>
+ 
                     {ocultarValores ? (
                       <ValorOculto size="large" style={{ marginVertical: 6 }} />
                     ) : (
@@ -237,10 +213,10 @@ export default function Saldo({
                       Qtd. Caixinhas
                     </AppText>
                     <AppText
-                      variant="medium"
+                      variant="light"
                       style={[styles.miniValue, { color: colors.text }]}
                     >
-                      {qtdCaixinhas || 0} ativas
+                      {`${qtdCaixinhas || 0} ${qtdCaixinhas === 1 ? "ativa" : "ativas"}`}
                     </AppText>
                   </View>
                 </View>
@@ -274,10 +250,8 @@ const styles = StyleSheet.create({
   },
   tabText: {
     fontSize: 14,
-    fontFamily: FONTES.regular,
   },
   tabTextActive: {
-    fontFamily: FONTES.bold,
     opacity: 1,
   },
   viewport: {
@@ -289,14 +263,13 @@ const styles = StyleSheet.create({
     zIndex: 1,
   },
   balanceCard: {
-    height: CARD_HEIGHT,
     padding: 18,
-    justifyContent: "space-between",
+    gap:7
   },
   balanceTop: {
     flexDirection: "row",
     justifyContent: "space-between",
-    alignItems: "flex-start",
+    alignItems: "center",
   },
   balanceMiddle: {
     flexDirection: "row",
@@ -317,21 +290,15 @@ const styles = StyleSheet.create({
   },
   balanceLabel: {
     fontSize: 12,
-    fontFamily: FONTES.light,
   },
   balanceValue: {
-    fontSize: 24,
-    fontFamily: FONTES.bold,
+    fontSize: 26,
     letterSpacing: -1,
-    marginTop: 2,
   },
   miniLabel: {
     fontSize: 12,
-    fontFamily: FONTES.light,
-    marginBottom: 3,
   },
   miniValue: {
     fontSize: 13,
-    fontFamily: FONTES.medium,
   },
 });

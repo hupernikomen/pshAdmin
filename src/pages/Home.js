@@ -29,6 +29,7 @@ import Saldo from "../componentes/Saldo";
 import SwipeCard from "../componentes/SwipeCard";
 import HomeTopo from "../componentes/HomeTopo";
 import HomeEmptyState from "../componentes/HomeEmptyState";
+import ManchaTopo from "../componentes/ManchaTopo";
 import AppText from "../componentes/AppText";
 import { useAppTheme } from "../context/ThemeContext";
 import { arred, fimDoDiaTs, dataDoItem } from "../utils/financeiro";
@@ -204,7 +205,6 @@ export default function Home() {
 
   const principal = colors.principal || colors.primary;
   const muted = colors.muted || (dark ? "#9aa0a6" : "#888");
-  const border = dark ? "#363636ff" : "#e6e6e6ff";
   const bg = colors.background;
 
   function formatarValorSemMoeda(valor, sinal = "+") {
@@ -813,7 +813,6 @@ export default function Home() {
       if (variasIgrejas && !trocandoIgreja) setPickerAberto(true);
     },
     principal,
-    border,
     text: colors.text,
     isDark,
     toggleLightDark,
@@ -830,6 +829,8 @@ export default function Home() {
 
   return (
     <View style={[styles.container, { backgroundColor: bg }]}>
+      {!semIgreja && <ManchaTopo cor={dark ? colors.background :  colors.principal} />}
+
       {semIgreja ? (
         <HomeEmptyState
           principal={principal}
@@ -873,7 +874,7 @@ export default function Home() {
                   <View
                     style={[
                       styles.secaoProximaConta,
-                      { borderColor: border },
+                      { borderColor: colors.suave },
                     ]}
                   >
                     <SwipeCard
@@ -923,7 +924,7 @@ export default function Home() {
                   <View
                     style={[
                       styles.secaoProximaConta,
-                      { borderColor: border },
+                      { borderColor: colors.suave },
                     ]}
                   >
                     <AppText
