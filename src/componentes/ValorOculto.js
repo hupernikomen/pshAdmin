@@ -6,7 +6,7 @@ export default function ValorOculto({ size = "medium", style }) {
   const { colors, dark } = useTheme();
   
   // Usa uma cor sutil com transparência (baseada na cor muted)
-  const bg = (colors.oculto);
+  const bg = (colors.suave);
 
   const sizeStyles = {
     large: styles.large,   // Para o Saldo Principal (24px)

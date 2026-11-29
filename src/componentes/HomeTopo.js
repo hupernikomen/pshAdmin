@@ -186,6 +186,7 @@ export default function HomeTopo({
   const menuBg = colors.card || (dark ? "#1e1e1e" : "#ffffff");
   const menuBorder = colors.border || (dark ? "#333333" : "#ececec");
   const destaque = colors.principal || colors.primary || "#65C556";
+  const bordaAvatar = colors.principal || colors.primary || "#65C556";
 
   function handleToggleOlho() {
     if (!temToggleValores) return;
@@ -230,7 +231,7 @@ export default function HomeTopo({
           <TouchableOpacity onPress={onPressAvatar} activeOpacity={0.8}>
             <AppText
               variant="bold"
-              style={[styles.topoOla, { color: dark ? colors.text : colors.card}]}
+              style={[styles.topoOla, { color: dark ? colors.text : colors.card }]}
               numberOfLines={1}
             >
               Olá, {String(nome || "").trim().split(" ")[0] || "Conta"}
@@ -261,7 +262,11 @@ export default function HomeTopo({
                   {textoAtual}
                 </AppText>
                 {podeTrocarIgreja && (
-                  <Ionicons name="chevron-down" size={12} color={border} />
+                  <Ionicons
+                    name="chevron-down"
+                    size={12}
+                    color={dark ? colors.text : colors.card}
+                  />
                 )}
               </Animated.View>
             </TouchableOpacity>
@@ -277,7 +282,11 @@ export default function HomeTopo({
             activeOpacity={0.7}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
-            <Ionicons name="menu-outline" size={24} color={dark ? colors.text : colors.card} />
+            <Ionicons
+              name="menu-outline"
+              size={24}
+              color={dark ? colors.text : colors.card}
+            />
           </TouchableOpacity>
         </View>
       )}

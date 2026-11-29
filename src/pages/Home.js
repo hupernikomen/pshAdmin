@@ -124,9 +124,9 @@ function extrairPrimeiroNomeValido(membro) {
 function formatarUltimoAcesso(membro) {
   const ts = normalizarDataTs(
     membro?.ultimoAcesso ||
-      membro?.lastSeenAt ||
-      membro?.ultimoLogin ||
-      membro?.atualizadoEm
+    membro?.lastSeenAt ||
+    membro?.ultimoLogin ||
+    membro?.atualizadoEm
   );
   if (!ts) return null;
 
@@ -250,7 +250,7 @@ export default function Home() {
               dados.userId === user.uid ||
               (user.email &&
                 String(dados.email || "").toLowerCase() ===
-                  String(user.email).toLowerCase()));
+                String(user.email).toLowerCase()));
 
           if (pertenceAoUsuarioAtual) {
             docUsuarioAtual = docSnap.id;
@@ -260,9 +260,9 @@ export default function Home() {
 
           const ts = normalizarDataTs(
             dados?.ultimoAcesso ||
-              dados?.lastSeenAt ||
-              dados?.ultimoLogin ||
-              dados?.atualizadoEm
+            dados?.lastSeenAt ||
+            dados?.ultimoLogin ||
+            dados?.atualizadoEm
           );
 
           if (ts > maiorTsAnterior) {
@@ -308,7 +308,7 @@ export default function Home() {
                   };
                 }
               }
-            } catch (errUser) {}
+            } catch (errUser) { }
           }
 
           const aindaSemNome = [
@@ -342,7 +342,7 @@ export default function Home() {
                   nomeUsuario: nomePorEmail,
                 };
               }
-            } catch (errEmail) {}
+            } catch (errEmail) { }
           }
         }
 
@@ -374,7 +374,7 @@ export default function Home() {
               doc(db, "membros", docUsuarioAtual),
               payloadAtualizacao
             );
-          } catch (errUpdate) {}
+          } catch (errUpdate) { }
         }
       } catch (e) {
         if (ativo) setUltimoAcessoTexto(null);
@@ -448,9 +448,8 @@ export default function Home() {
     if (typeof fnPagamento === "function") {
       showAlert({
         title: "Confirmar pagamento",
-        message: `Deseja pagar "${
-          item.descricao || item.tipo || "Conta"
-        }" no valor de R$ ${formatoMoeda.format(Number(item.falta) || 0)}?`,
+        message: `Deseja pagar "${item.descricao || item.tipo || "Conta"
+          }" no valor de R$ ${formatoMoeda.format(Number(item.falta) || 0)}?`,
         buttons: [
           { text: "Cancelar", style: "cancel" },
           {
@@ -819,6 +818,17 @@ export default function Home() {
     onPressAvatar: () => navigation.navigate("Menu"),
     onPressPaywall: () => navigation.navigate("Paywall"),
     paddingTop: Math.max(insets.top, 8) + 10,
+    acoesRapidas: temPermissaoEscrita
+      ? [
+        {
+          id: "qr-acesso",
+          label: "QR Code de Acesso",
+          icone: "qr-code-outline",
+          destaque: true,
+          onPress: () => navigation.navigate("GerarQrAcesso"),
+        },
+      ]
+      : [],
   };
 
   if (!semIgreja && !financasProntas && !refreshing) return <Load />;
@@ -829,7 +839,7 @@ export default function Home() {
 
   return (
     <View style={[styles.container, { backgroundColor: bg }]}>
-      {!semIgreja && <ManchaTopo cor={dark ? colors.background :  colors.principal} />}
+      {!semIgreja && <ManchaTopo cor={dark ? colors.background : colors.principal} />}
 
       {semIgreja ? (
         <HomeEmptyState
@@ -989,13 +999,13 @@ export default function Home() {
                 actions={
                   item.route
                     ? [
-                        {
-                          key: "go",
-                          icon: "arrow-forward",
-                          backgroundColor: principal,
-                          onPress: () => navigation.navigate(item.route),
-                        },
-                      ]
+                      {
+                        key: "go",
+                        icon: "arrow-forward",
+                        backgroundColor: principal,
+                        onPress: () => navigation.navigate(item.route),
+                      },
+                    ]
                     : []
                 }
                 onPress={
@@ -1018,7 +1028,7 @@ export default function Home() {
             >
               <Pressable
                 style={[styles.modalCard, { backgroundColor: colors.card }]}
-                onPress={() => {}}
+                onPress={() => { }}
               >
                 <AppText
                   variant="bold"

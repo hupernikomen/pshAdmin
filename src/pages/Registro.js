@@ -48,7 +48,7 @@ import {
 } from "../services/registroService";
 
 const TIPOS_ENTRADA = [
-  { id: "Dízimo", exemplo: "Recolhimentos em cultos" },
+  { id: "Dízimo", exemplo: "" },
   { id: "Oferta", exemplo: "Oferta de culto, oferta alçada, etc." },
   { id: "Campanhas", exemplo: "Campanha de construção, arrecadações, etc." },
   { id: "Vendas", exemplo: "Lanches, Materiais, etc" },

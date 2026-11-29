@@ -13,14 +13,18 @@ import {
   StyleSheet,
   TouchableOpacity,
   ActivityIndicator,
+  Modal,
+  Pressable,
 } from "react-native";
 import { useTheme } from "@react-navigation/native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Ionicons from "react-native-vector-icons/Ionicons";
 import { useAuth } from "../context/AuthContext";
 import { useAppAlert } from "../context/AlertContext";
 import Load from "../componentes/Load";
 import SeletorMesAno from "../componentes/SeletorMesAno";
 import AppText from "../componentes/AppText";
+import ManchaTopo from "../componentes/ManchaTopo";
 import { exportarRelatorioPDF } from "../utils/relatorioPdf";
 import { montarComentarioRelatorio } from "../utils/comentarioRelatorioOffline";
 import { verificarStatusAssinatura } from "../utils/assinatura";
@@ -345,6 +349,33 @@ function noMes(ts, ano, mes) {
   return d.getFullYear() === ano && d.getMonth() === mes;
 }
 
+function CabecalhoRelatorio({
+  titulo = "Relatórios",
+  paddingTop,
+  dark,
+  colors,
+}) {
+  const textoCor = dark ? colors.text : colors.card || "#ffffff";
+
+  return (
+    <View style={[styles.topoCustom, { paddingTop }]}>
+
+
+      <View style={styles.topoCentro}>
+        <AppText
+          variant="bold"
+          style={[styles.topoTitulo, { color: colors.text }]}
+          numberOfLines={1}
+        >
+          {titulo}
+        </AppText>
+      </View>
+
+
+    </View>
+  );
+}
+
 export default function Relatorio({ navigation }) {
   // 👈 Consumindo dos hooks especializados
   const { dadosFinancas, caixinhas, financasProntas, formatoMoeda } =
@@ -355,18 +386,21 @@ export default function Relatorio({ navigation }) {
   const { showAlert } = useAppAlert();
   const { user, authPronto } = useAuth();
   const { colors, dark } = useTheme();
+  const insets = useSafeAreaInsets();
 
   const agora = new Date();
   const [mesSelecionado, setMesSelecionado] = useState(agora.getMonth());
   const [anoSelecionado, setAnoSelecionado] = useState(agora.getFullYear());
+  const [menuMesAberto, setMenuMesAberto] = useState(false);
   const [gerando, setGerando] = useState(false);
 
   const principal = colors.principal || colors.primary || "#65C556";
   const text = colors.text;
   const muted = colors.muted || (dark ? "#9aa0a6" : "#888");
-  const card = colors.card;
+  const card = colors.card || (dark ? "#1e1e1e" : "#ffffff");
   const bg = colors.background;
   const border = colors.border || (dark ? "#333" : "#ececec");
+  const borderSubtle = colors.suave || (dark ? "#2b2b2b" : "#e8ecef");
 
   const statusAssinatura = verificarStatusAssinatura(igrejaAtiva);
 
@@ -586,15 +620,28 @@ export default function Relatorio({ navigation }) {
     }
   }
 
+  const topPaddingHeader = Math.max(insets.top, 10) + 8;
+
   if (!authPronto) return <Load />;
   if (!financasProntas && !(dadosFinancas || []).length) return <Load />;
 
   return (
     <View style={[styles.container, { backgroundColor: bg }]}>
+
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.content}
       >
+        <CabecalhoRelatorio
+          titulo="Relatórios"
+          mesLabel={MESES_CURTO[mesSelecionado]}
+          onVoltar={() => navigation.goBack()}
+          onAbrirMes={() => setMenuMesAberto(true)}
+          paddingTop={topPaddingHeader}
+          dark={dark}
+          colors={colors}
+        />
+
         <View style={[styles.block, { backgroundColor: card }]}>
           <SeletorMesAno
             mes={mesSelecionado}
@@ -659,6 +706,87 @@ export default function Relatorio({ navigation }) {
           </AppText>
         </View>
       </ScrollView>
+
+      <Modal
+        visible={menuMesAberto}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setMenuMesAberto(false)}
+      >
+        <Pressable
+          style={styles.menuBackdrop}
+          onPress={() => setMenuMesAberto(false)}
+        >
+          <View
+            style={[
+              styles.menuMesBox,
+              {
+                backgroundColor: card,
+                borderColor: borderSubtle,
+                top: topPaddingHeader + 46,
+              },
+            ]}
+          >
+            <AppText
+              variant="medium"
+              style={[styles.menuMesTitulo, { color: muted }]}
+            >
+              Mês do relatório
+            </AppText>
+
+            <ScrollView
+              style={styles.menuMesScroll}
+              showsVerticalScrollIndicator={false}
+            >
+              {MESES.map((nomeMes, idx) => {
+                const selecionada = mesSelecionado === idx;
+                return (
+                  <View key={nomeMes}>
+                    {idx > 0 && (
+                      <View
+                        style={[
+                          styles.menuDivider,
+                          { backgroundColor: borderSubtle },
+                        ]}
+                      />
+                    )}
+                    <TouchableOpacity
+                      style={[
+                        styles.menuMesItem,
+                        selecionada && {
+                          backgroundColor: dark ? "#142618" : "#F0FDF4",
+                        },
+                      ]}
+                      onPress={() => {
+                        setMesSelecionado(idx);
+                        setMenuMesAberto(false);
+                      }}
+                      activeOpacity={0.75}
+                    >
+                      <AppText
+                        variant={selecionada ? "bold" : "medium"}
+                        style={[
+                          styles.menuMesTexto,
+                          { color: selecionada ? principal : text },
+                        ]}
+                      >
+                        {nomeMes}
+                      </AppText>
+                      {selecionada && (
+                        <Ionicons
+                          name="checkmark"
+                          size={18}
+                          color={principal}
+                        />
+                      )}
+                    </TouchableOpacity>
+                  </View>
+                );
+              })}
+            </ScrollView>
+          </View>
+        </Pressable>
+      </Modal>
     </View>
   );
 }
@@ -668,6 +796,77 @@ const styles = StyleSheet.create({
   content: {
     paddingBottom: 100,
     paddingHorizontal: 14,
+  },
+  topoCustom: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    marginBottom: 14,
+  },
+  topoBotaoVoltar: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  topoCentro: {
+    flex: 1,
+    minWidth: 0,
+  },
+  topoTitulo: {
+    fontSize: 19,
+    letterSpacing: -0.2,
+  },
+  topoSeletorMes: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 11,
+  },
+  topoMesTexto: {
+    fontSize: 12.5,
+  },
+  menuBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0, 0, 0, 0.35)",
+  },
+  menuMesBox: {
+    position: "absolute",
+    right: 14,
+    width: 185,
+    maxHeight: 320,
+    borderRadius: 16,
+    borderWidth: 1,
+    paddingVertical: 6,
+    elevation: 8,
+  },
+  menuMesScroll: {
+    maxHeight: 270,
+  },
+  menuMesTitulo: {
+    fontSize: 11.5,
+    paddingHorizontal: 14,
+    paddingTop: 6,
+    paddingBottom: 4,
+  },
+  menuMesItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    marginHorizontal: 4,
+    borderRadius: 11,
+  },
+  menuMesTexto: {
+    fontSize: 14,
+  },
+  menuDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginHorizontal: 10,
   },
   block: {
     borderRadius: 18,

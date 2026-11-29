@@ -7,9 +7,9 @@ import {
   StyleSheet,
   Modal,
   TouchableOpacity,
-  ScrollView,
   Animated,
   PanResponder,
+  Pressable,
 } from "react-native";
 import { useNavigation, useTheme } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -21,6 +21,7 @@ import Load from "../componentes/Load";
 import SwipeCard from "../componentes/SwipeCard";
 import ValorOculto from "../componentes/ValorOculto";
 import AppText from "../componentes/AppText";
+import ManchaTopo from "../componentes/ManchaTopo";
 import { podeEditarRegistro } from "../utils/registroEdit";
 
 // 👈 Importando os hooks especializados
@@ -59,6 +60,50 @@ function formatarCategoriaBem(item) {
   if (cat === "consumo") return "Consumo";
   if (cat === "duravel") return "Durável";
   return null;
+}
+
+function CabecalhoHistorico({
+  titulo = "Histórico",
+  limite,
+  onAbrirLimite,
+  paddingTop,
+  dark,
+  colors,
+}) {
+  const textoCor = dark ? colors.text : colors.card || "#ffffff";
+  const pillBg = dark ? "rgba(255,255,255,0.08)" : "rgba(255,255,255,0.22)";
+
+  return (
+    <View style={[styles.topoCustom, { paddingTop }]}>
+
+
+      <View style={styles.topoCentro}>
+        <AppText
+          variant="bold"
+          style={[styles.topoTitulo, { color: colors.text }]}
+          numberOfLines={1}
+        >
+          {titulo}
+        </AppText>
+      </View>
+
+      <TouchableOpacity
+        onPress={onAbrirLimite}
+        style={[styles.topoSeletorLimite, { backgroundColor: colors.card }]}
+        activeOpacity={0.75}
+        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+      >
+        <Ionicons name="funnel-outline" size={13} color={colors.text} />
+        <AppText
+          variant="bold"
+          style={[styles.topoLimiteTexto, { color: colors.text }]}
+        >
+          {`${limite}`}
+        </AppText>
+        <Ionicons name="chevron-down" size={13} color={colors.text} />
+      </TouchableOpacity>
+    </View>
+  );
 }
 
 function ReciboViewerModal({ uri, principal, insets, onFechar }) {
@@ -284,8 +329,6 @@ function ReciboViewerModal({ uri, principal, insets, onFechar }) {
             <Ionicons name="add-outline" size={20} color="#fff" />
           </TouchableOpacity>
         </View>
-
-
       </View>
     </View>
   );
@@ -328,14 +371,15 @@ export default function Historico() {
   const [refreshing, setRefreshing] = useState(false);
   const [fotoSelecionada, setFotoSelecionada] = useState(null);
   const [limite, setLimite] = useState(15);
+  const [menuLimiteAberto, setMenuLimiteAberto] = useState(false);
   const [abertoId, setAbertoId] = useState(null);
 
-  const principal = colors.principal || colors.primary;
+  const principal = colors.principal || colors.primary || "#65C556";
   const text = colors.text;
   const muted = colors.muted || (dark ? "#9aa0a6" : "#888");
-  const card = colors.card;
+  const card = colors.card || (dark ? "#1e1e1e" : "#ffffff");
   const bg = colors.background;
-  const border = colors.border;
+  const borderSubtle = colors.suave || (dark ? "#2b2b2b" : "#e8ecef");
 
   const onRefresh = async () => {
     if (!uid) return;
@@ -395,17 +439,31 @@ export default function Historico() {
     [linhas, limite]
   );
 
+  const topPaddingHeader = Math.max(insets.top, 10) + 8;
+
   if (!authPronto) return <Load />;
   if (!financasProntas && !refreshing) return <Load />;
   if (load && !refreshing) return <Load />;
 
   return (
     <View style={[styles.container, { backgroundColor: bg }]}>
+
       <FlatList
         data={linhasLimitadas}
         keyExtractor={(item) => item.rowId}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.listContent}
+        ListHeaderComponent={
+          <CabecalhoHistorico
+            titulo="Histórico"
+            limite={limite}
+            onVoltar={() => navigation.goBack()}
+            onAbrirLimite={() => setMenuLimiteAberto(true)}
+            paddingTop={topPaddingHeader}
+            dark={dark}
+            colors={colors}
+          />
+        }
         ListEmptyComponent={
           <View style={styles.emptyContainer}>
             <View style={[styles.emptyIcon, { backgroundColor: card }]}>
@@ -425,46 +483,6 @@ export default function Historico() {
                 ? "Faça login para ver seus registros."
                 : "Quando houver movimentações, elas aparecem aqui."}
             </AppText>
-          </View>
-        }
-        ListHeaderComponent={
-          <View style={styles.filtroContainer}>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.filtroRow}
-            >
-              {LIMITES.map((itemFiltro) => {
-                const ativo = limite === itemFiltro.n;
-
-                return (
-                  <TouchableOpacity
-                    key={itemFiltro.n}
-                    style={[
-                      styles.filtroChip,
-                      { backgroundColor: card, borderColor: border },
-                      ativo && {
-                        backgroundColor: principal,
-                        borderColor: principal,
-                      },
-                    ]}
-                    onPress={() => setLimite(itemFiltro.n)}
-                    activeOpacity={0.8}
-                  >
-                    <AppText
-                      variant={ativo ? "bold" : "medium"}
-                      style={[
-                        styles.filtroChipText,
-                        { color: text },
-                        ativo && { color: "#fff" },
-                      ]}
-                    >
-                      {itemFiltro.label}
-                    </AppText>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
           </View>
         }
         refreshControl={
@@ -573,6 +591,82 @@ export default function Historico() {
       />
 
       <Modal
+        visible={menuLimiteAberto}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setMenuLimiteAberto(false)}
+      >
+        <Pressable
+          style={styles.menuBackdrop}
+          onPress={() => setMenuLimiteAberto(false)}
+        >
+          <View
+            style={[
+              styles.menuLimiteBox,
+              {
+                backgroundColor: card,
+                borderColor: borderSubtle,
+                top: topPaddingHeader + 46,
+              },
+            ]}
+          >
+            <AppText
+              variant="medium"
+              style={[styles.menuLimiteTitulo, { color: muted }]}
+            >
+              Quantidade exibida
+            </AppText>
+
+            {LIMITES.map((itemFiltro, idx) => {
+              const selecionada = limite === itemFiltro.n;
+              return (
+                <View key={itemFiltro.n}>
+                  {idx > 0 && (
+                    <View
+                      style={[
+                        styles.menuDivider,
+                        { backgroundColor: borderSubtle },
+                      ]}
+                    />
+                  )}
+                  <TouchableOpacity
+                    style={[
+                      styles.menuLimiteItem,
+                      selecionada && {
+                        backgroundColor: dark ? "#142618" : "#F0FDF4",
+                      },
+                    ]}
+                    onPress={() => {
+                      setLimite(itemFiltro.n);
+                      setMenuLimiteAberto(false);
+                    }}
+                    activeOpacity={0.75}
+                  >
+                    <AppText
+                      variant={selecionada ? "bold" : "medium"}
+                      style={[
+                        styles.menuLimiteTexto,
+                        { color: selecionada ? principal : text },
+                      ]}
+                    >
+                      {itemFiltro.label}
+                    </AppText>
+                    {selecionada && (
+                      <Ionicons
+                        name="checkmark"
+                        size={18}
+                        color={principal}
+                      />
+                    )}
+                  </TouchableOpacity>
+                </View>
+              );
+            })}
+          </View>
+        </Pressable>
+      </Modal>
+
+      <Modal
         visible={!!fotoSelecionada}
         transparent
         animationType="fade"
@@ -598,24 +692,75 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingHorizontal: 14,
   },
-  filtroContainer: {
-    paddingBottom: 10,
-  },
-  filtroRow: {
+  topoCustom: {
     flexDirection: "row",
-    gap: 7,
     alignItems: "center",
+    gap: 12,
+    marginBottom: 14,
   },
-  filtroChip: {
+  topoBotaoVoltar: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  topoCentro: {
+    flex: 1,
+    minWidth: 0,
+  },
+  topoTitulo: {
+    fontSize: 19,
+    letterSpacing: -0.2,
+  },
+  topoSeletorLimite: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 11,
+  },
+  topoLimiteTexto: {
+    fontSize: 12.5,
+  },
+  menuBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0, 0, 0, 0.35)",
+  },
+  menuLimiteBox: {
+    position: "absolute",
+    right: 14,
+    width: 175,
+    borderRadius: 16,
+    borderWidth: 1,
+    paddingVertical: 6,
+    elevation: 8,
+  },
+  menuLimiteTitulo: {
+    fontSize: 11.5,
     paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 20,
+    paddingTop: 6,
+    paddingBottom: 4,
   },
-  filtroChipText: {
-    fontSize: 12,
+  menuLimiteItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    marginHorizontal: 4,
+    borderRadius: 11,
+  },
+  menuLimiteTexto: {
+    fontSize: 14,
+  },
+  menuDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginHorizontal: 10,
   },
   listContent: {
-    paddingTop: 4,
+    paddingTop: 0,
     paddingBottom: 100,
     gap: 7,
   },

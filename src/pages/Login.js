@@ -1,8 +1,9 @@
 /**
  * RESPONSABILIDADE DESTE ARQUIVO (Page):
- * Tela de Autenticação (Login / Cadastro / Recuperação de Senha).
+ * Tela de Autenticação (Login / Cadastro / Recuperação de Senha / Acesso via QR Code).
  * - Coleta as credenciais do usuário (e-mail, senha e nome).
  * - Aciona os métodos de autenticação provindos do AuthContext (Google, E-mail, Cadastro, Redefinição).
+ * - Permite login temporário de 12h via leitura de QR Code para acesso a uma única página.
  * - Trata erros de autenticação do Firebase exibindo alertas amigáveis ao usuário.
  */
 import { useState } from "react";
@@ -24,8 +25,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Ionicons from "react-native-vector-icons/Ionicons";
 import { useAppAlert } from "../context/AlertContext";
 import AppText from "../componentes/AppText";
+import LeitorQrModal from "../componentes/LeitorQrModal";
+import { validarECriarSessaoQr } from "../services/qrAcessoService";
 
-export default function Login() {
+export default function Login({ onSessaoQrCriada }) {
   const { showAlert } = useAppAlert();
   const {
     loginComGoogle,
@@ -36,7 +39,7 @@ export default function Login() {
   const insets = useSafeAreaInsets();
   const { colors, dark } = useTheme();
 
-  const principal = colors.principal || colors.primary || "#65C556";
+  const principal = colors.principal ;
   const text = colors.text || "#1f2933";
   const muted = colors.muted || "#9aa0a6";
   const line = colors.suave;
@@ -50,6 +53,7 @@ export default function Login() {
   const [senha, setSenha] = useState("");
   const [mostrarSenha, setMostrarSenha] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [leitorQrAberto, setLeitorQrAberto] = useState(false);
 
   async function handleEmail() {
     try {
@@ -91,6 +95,22 @@ export default function Login() {
       showAlert({
         title: "Erro",
         message: e?.message || "Não foi possível entrar com Google",
+      });
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleQrLido(valorQr) {
+    setLeitorQrAberto(false);
+    try {
+      setLoading(true);
+      const sessao = await validarECriarSessaoQr(valorQr);
+      onSessaoQrCriada?.(sessao);
+    } catch (e) {
+      showAlert({
+        title: "QR Code inválido",
+        message: e?.message || "Não foi possível validar o QR Code.",
       });
     } finally {
       setLoading(false);
@@ -308,6 +328,24 @@ export default function Login() {
             </AppText>
           </Pressable>
 
+          <Pressable
+            onPress={() => setLeitorQrAberto(true)}
+            disabled={loading}
+            style={[
+              styles.btnQr,
+              { borderColor: line, backgroundColor: card },
+              loading && { opacity: 0.75 },
+            ]}
+          >
+            <Ionicons name="qr-code-outline" size={20} color={text} />
+            <AppText
+              variant="medium"
+              style={[styles.btnQrText, { color: text }]}
+            >
+              Entrar com QR Code
+            </AppText>
+          </Pressable>
+
           <View style={styles.footer}>
             <AppText
               variant="regular"
@@ -329,6 +367,12 @@ export default function Login() {
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <LeitorQrModal
+        visible={leitorQrAberto}
+        onClose={() => setLeitorQrAberto(false)}
+        onQrLido={handleQrLido}
+      />
     </View>
   );
 }
@@ -430,6 +474,19 @@ const styles = StyleSheet.create({
     height: 20,
   },
   btnGoogleText: {
+    fontSize: 15,
+  },
+  btnQr: {
+    marginTop: 10,
+    height: 52,
+    borderRadius: 14,
+    borderWidth: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 10,
+  },
+  btnQrText: {
     fontSize: 15,
   },
   footer: {

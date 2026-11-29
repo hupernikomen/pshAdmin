@@ -83,7 +83,7 @@ export default function Saldo({
                 variant={ativo ? "bold" : "regular"}
                 style={[
                   styles.tabText,
-                  { color: ativo ? colors.text :colors.card },
+                  { color: ativo ? colors.text :colors.muted },
                   ativo && styles.tabTextActive,
                 ]}
               >
@@ -152,7 +152,7 @@ export default function Saldo({
                 </View>
 
                 <View style={styles.balanceMiddle}>
-                  <View style={{ alignItems: "flex-start", flexDirection:"row", gap:3 }}>
+                  <View style={{ alignItems: "flex-end", flexDirection:"row", gap:3 }}>
                     <AppText
                       variant="light"
                       style={[styles.miniLabel, { color: colors.text }]}
@@ -166,7 +166,7 @@ export default function Saldo({
                         variant="medium"
                         style={[styles.miniValue, { color: colors.text }]}
                       >
-                        {fmtComSinal(saldoAnterior)}
+                        {fmt(saldoAnterior)}
                       </AppText>
                     )}
                   </View>
@@ -299,6 +299,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   miniValue: {
-    fontSize: 13,
+    fontSize: 12,
   },
 });

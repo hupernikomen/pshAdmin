@@ -14,14 +14,15 @@ import Membros from "../pages/Membros";
 import Configuracoes from "../pages/Configuracoes";
 import Dizimos from "../pages/Dizimos";
 import Projecao from "../pages/ProjecaoGastos";
-// import PaywallScreen from "../pages/PaywallScreen";
 import Menu from "../pages/Menu";
-import TrocarIgreja from "../pages/TrocarIgreja"
-import PaywallScreen from  "../pages/PaywallScreen"
-import StatusPlanoScreen from "../pages/StatusPlanoScreen"
-import EscolherPlanoScreen from "../pages/EscolherPlanoScreen"
-import DetalhePlanoScreen from "../pages/DetalhePlanoScreen"
-import PagamentoPixScreen from "../pages/PagamentoPixScreen"
+import TrocarIgreja from "../pages/TrocarIgreja";
+import PaywallScreen from "../pages/PaywallScreen";
+import StatusPlanoScreen from "../pages/StatusPlanoScreen";
+import EscolherPlanoScreen from "../pages/EscolherPlanoScreen";
+import DetalhePlanoScreen from "../pages/DetalhePlanoScreen";
+import PagamentoPixScreen from "../pages/PagamentoPixScreen";
+import GerarQrAcesso from "../pages/GerarQrAcesso";
+import PaginaQr from "../pages/PaginaQr";
 
 const Stack = createNativeStackNavigator();
 
@@ -121,6 +122,18 @@ export default function Rotas() {
           name="TrocarIgreja"
           component={TrocarIgreja}
           options={{ title: "Trocar Igreja" }}
+        />
+
+        <Stack.Screen
+          name="GerarQrAcesso"
+          component={GerarQrAcesso}
+          options={{ title: "QR Code de Acesso" }}
+        />
+
+        <Stack.Screen
+          name="PaginaQr"
+          component={PaginaQr}
+          options={{ title: "QR Code de Acesso 2" }}
         />
 
         <Stack.Screen name="Paywall" component={PaywallScreen} options={{ title: "Assinatura" }} />

@@ -35,19 +35,21 @@ export default function Tabs() {
           tabBarIcon: 'pie-chart-outline',
           headerShown: false,
         }}
-      />
+        />
       <Tab.Screen
         name="Histórico"
         component={Historico}
         options={{
           tabBarIcon: 'swap-vertical',
+          headerShown: false,
         }}
-      />
+        />
       <Tab.Screen
         name="Relatório Financeiro"
         component={Relatorio}
         options={{
           tabBarIcon: 'reader-outline',
+          headerShown: false,
         }}
       />
     </Tab.Navigator>
