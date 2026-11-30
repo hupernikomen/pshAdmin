@@ -83,7 +83,7 @@ export default function Saldo({
                 variant={ativo ? "bold" : "regular"}
                 style={[
                   styles.tabText,
-                  { color: ativo ? colors.text :colors.muted },
+                  { color: ativo  ? colors.text :colors.suave },
                   ativo && styles.tabTextActive,
                 ]}
               >

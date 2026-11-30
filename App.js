@@ -22,8 +22,6 @@ import AlertProvider from "./src/context/AlertContext";
 import ThemeProvider, { useAppTheme } from "./src/context/ThemeContext";
 import Rotas from "./src/rotas";
 import Login from "./src/pages/Login";
-import PaginaQr from "./src/pages/PaginaQr";
-import { obterSessaoQrAtiva } from "./src/services/qrAcessoService";
 import { PRINCIPAL } from "./src/theme";
 import Load from "./src/componentes/Load";
 import { verificarAtualizacaoApp } from "./src/services/atualizacaoService";
@@ -113,7 +111,8 @@ const stylesOffline = StyleSheet.create({
 });
 
 function AppNavigator() {
-  const { user, authPronto } = useContext(AuthContext);
+  const { user, authPronto, sessaoQrPronta, isSessaoQrAtiva } =
+    useContext(AuthContext);
   const {
     igrejasProntas,
     igrejasDoUsuario,
@@ -126,26 +125,9 @@ function AppNavigator() {
   const { colors } = tema;
 
   const [estabilizado, setEstabilizado] = useState(false);
-  const [sessaoQr, setSessaoQr] = useState(null);
-  const [verificandoQr, setVerificandoQr] = useState(true);
 
   useEffect(() => {
     verificarAtualizacaoApp();
-  }, []);
-
-  useEffect(() => {
-    let ativo = true;
-    (async () => {
-      try {
-        const ativa = await obterSessaoQrAtiva();
-        if (ativo) setSessaoQr(ativa);
-      } finally {
-        if (ativo) setVerificandoQr(false);
-      }
-    })();
-    return () => {
-      ativo = false;
-    };
   }, []);
 
   useEffect(() => {
@@ -161,13 +143,14 @@ function AppNavigator() {
   }, [tema.dark]);
 
   const estaCarregandoDados =
-    !sessaoQr &&
+    !isSessaoQrAtiva &&
     user &&
     (!igrejasProntas ||
       !financasProntas ||
       ((igrejasDoUsuario || []).length > 0 && !igrejaAtiva));
 
-  const estaPronto = ready && authPronto && !verificandoQr && !estaCarregandoDados;
+  const estaPronto =
+    ready && authPronto && sessaoQrPronta && !estaCarregandoDados;
 
   useEffect(() => {
     if (estaPronto) {
@@ -184,24 +167,7 @@ function AppNavigator() {
     return <Load />;
   }
 
-  if (sessaoQr) {
-    return (
-      <NavigationContainer theme={tema}>
-        <StatusBar
-          barStyle={tema.dark ? "light-content" : "dark-content"}
-          backgroundColor="transparent"
-          translucent
-        />
-        <PaginaQr
-          sessaoQr={sessaoQr}
-          onSairQr={() => setSessaoQr(null)}
-        />
-        <AppAlert />
-      </NavigationContainer>
-    );
-  }
-
-  if (!user) {
+  if (!user && !isSessaoQrAtiva) {
     return (
       <NavigationContainer theme={tema}>
         <StatusBar
@@ -213,14 +179,14 @@ function AppNavigator() {
           style={{ flex: 1, backgroundColor: colors.background }}
           edges={["top", "bottom"]}
         >
-          <Login onSessaoQrCriada={(novaSessao) => setSessaoQr(novaSessao)} />
+          <Login />
         </SafeAreaView>
         <AppAlert />
       </NavigationContainer>
     );
   }
 
-  if (semConexao && !igrejaAtiva?.id) {
+  if (user && semConexao && !igrejaAtiva?.id) {
     return (
       <NavigationContainer theme={tema}>
         <StatusBar

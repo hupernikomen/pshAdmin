@@ -3,10 +3,10 @@
  * Tela de Autenticação (Login / Cadastro / Recuperação de Senha / Acesso via QR Code).
  * - Coleta as credenciais do usuário (e-mail, senha e nome).
  * - Aciona os métodos de autenticação provindos do AuthContext (Google, E-mail, Cadastro, Redefinição).
- * - Permite login temporário de 12h via leitura de QR Code para acesso a uma única página.
+ * - Permite login temporário via leitura de QR Code para acesso a caixa/página configurada.
  * - Trata erros de autenticação do Firebase exibindo alertas amigáveis ao usuário.
  */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   View,
   TextInput,
@@ -15,6 +15,7 @@ import {
   ActivityIndicator,
   StatusBar,
   KeyboardAvoidingView,
+  Keyboard,
   Platform,
   ScrollView,
   Image,
@@ -35,39 +36,84 @@ export default function Login({ onSessaoQrCriada }) {
     loginComEmail,
     registrarComEmail,
     enviarRedefinicaoSenha,
+    entrarComSessaoQr,
   } = useAuth();
   const insets = useSafeAreaInsets();
   const { colors, dark } = useTheme();
 
-  const principal = colors.principal ;
-  const text = colors.text || "#1f2933";
-  const muted = colors.muted || "#9aa0a6";
-  const line = colors.suave;
-  const bg = colors.background || (dark ? "#121212" : "#f4f5f7");
-  const inputBg = dark ? "#1a1a1a" : "#e9ebef";
-  const card = colors.card || (dark ? "#1e1e1e" : "#fff");
+  const emailInputRef = useRef(null);
+  const senhaInputRef = useRef(null);
 
-  const [modo, setModo] = useState("entrar");
+  const principal = colors.principal || colors.primary || "#65C556";
+  const text = colors.text || (dark ? "#f3f4f6" : "#1f2933");
+  const muted = colors.muted || (dark ? "#9ca3af" : "#737373");
+  const line = colors.suave || (dark ? "#222422" : "#e9ebef");
+  const bg = colors.background || (dark ? "#121212" : "#f4f5f7");
+  const inputBg = colors.suave || (dark ? "#1e201e" : "#ebedf0");
+  const altBg = colors.card || (dark ? "#191a19" : "#ffffff");
+  const textoSobrePrincipal = dark ? colors.background : "#ffffff";
+
+  const [modo, setModo] = useState("entrar"); // "entrar" | "cadastrar"
   const [nome, setNome] = useState("");
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
   const [mostrarSenha, setMostrarSenha] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [loadingAcao, setLoadingAcao] = useState(null); // "email" | "google" | "qr" | "reset" | null
   const [leitorQrAberto, setLeitorQrAberto] = useState(false);
 
+  const ocupado = Boolean(loadingAcao);
+
+  function alternarModo() {
+    if (ocupado) return;
+    setModo((prev) => (prev === "entrar" ? "cadastrar" : "entrar"));
+    setMostrarSenha(false);
+  }
+
   async function handleEmail() {
+    if (ocupado) return;
+
+    const emailLimpo = String(email || "").trim();
+    const senhaVal = String(senha || "");
+    const nomeLimpo = String(nome || "").trim();
+
+    if (modo === "cadastrar" && !nomeLimpo) {
+      showAlert({
+        title: "Nome obrigatório",
+        message: "Informe seu nome para criar a conta.",
+      });
+      return;
+    }
+
+    if (!emailLimpo) {
+      showAlert({
+        title: "E-mail obrigatório",
+        message: "Digite seu endereço de e-mail.",
+      });
+      return;
+    }
+
+    if (!senhaVal) {
+      showAlert({
+        title: "Senha obrigatória",
+        message: "Digite sua senha para continuar.",
+      });
+      return;
+    }
+
     try {
-      setLoading(true);
+      Keyboard.dismiss();
+      setLoadingAcao("email");
       if (modo === "cadastrar") {
-        await registrarComEmail(email, senha, nome);
+        await registrarComEmail(emailLimpo, senhaVal, nomeLimpo);
       } else {
-        await loginComEmail(email, senha);
+        await loginComEmail(emailLimpo, senhaVal);
       }
     } catch (e) {
       const code = e?.code || "";
       let msg = e?.message || "Não foi possível continuar.";
 
-      if (code === "auth/email-already-in-use") msg = "Este e-mail já está em uso.";
+      if (code === "auth/email-already-in-use")
+        msg = "Este e-mail já está em uso.";
       else if (code === "auth/invalid-email") msg = "E-mail inválido.";
       else if (code === "auth/weak-password")
         msg = "Senha fraca. Use pelo menos 6 caracteres.";
@@ -82,30 +128,33 @@ export default function Login({ onSessaoQrCriada }) {
 
       showAlert({ title: "Erro", message: msg });
     } finally {
-      setLoading(false);
+      setLoadingAcao(null);
     }
   }
 
   async function handleGoogle() {
+    if (ocupado) return;
     try {
-      setLoading(true);
+      Keyboard.dismiss();
+      setLoadingAcao("google");
       await loginComGoogle();
     } catch (e) {
-      console.log("Erro login Google:", e);
       showAlert({
         title: "Erro",
-        message: e?.message || "Não foi possível entrar com Google",
+        message: e?.message || "Não foi possível entrar com Google.",
       });
     } finally {
-      setLoading(false);
+      setLoadingAcao(null);
     }
   }
 
   async function handleQrLido(valorQr) {
     setLeitorQrAberto(false);
+    if (!valorQr) return;
     try {
-      setLoading(true);
+      setLoadingAcao("qr");
       const sessao = await validarECriarSessaoQr(valorQr);
+      await entrarComSessaoQr(sessao);
       onSessaoQrCriada?.(sessao);
     } catch (e) {
       showAlert({
@@ -113,21 +162,25 @@ export default function Login({ onSessaoQrCriada }) {
         message: e?.message || "Não foi possível validar o QR Code.",
       });
     } finally {
-      setLoading(false);
+      setLoadingAcao(null);
     }
   }
 
   async function handleEsqueciSenha() {
-    if (!String(email || "").trim()) {
+    if (ocupado) return;
+    const emailLimpo = String(email || "").trim();
+    if (!emailLimpo) {
       showAlert({
         title: "Atenção",
         message: "Digite seu e-mail no campo acima.",
       });
+      emailInputRef.current?.focus();
       return;
     }
     try {
-      setLoading(true);
-      await enviarRedefinicaoSenha(email);
+      Keyboard.dismiss();
+      setLoadingAcao("reset");
+      await enviarRedefinicaoSenha(emailLimpo);
       showAlert({
         title: "E-mail enviado",
         message:
@@ -139,7 +192,7 @@ export default function Login({ onSessaoQrCriada }) {
         message: e?.message || "Não foi possível enviar o e-mail.",
       });
     } finally {
-      setLoading(false);
+      setLoadingAcao(null);
     }
   }
 
@@ -151,14 +204,14 @@ export default function Login({ onSessaoQrCriada }) {
       />
 
       <KeyboardAvoidingView
-        style={{ flex: 1 }}
+        style={styles.flex}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
         <ScrollView
           contentContainerStyle={[
             styles.content,
             {
-              paddingTop: insets.top + 36,
+              paddingTop: Math.max(insets.top, 24) + 28,
               paddingBottom: Math.max(insets.bottom, 20) + 16,
             },
           ]}
@@ -186,14 +239,6 @@ export default function Login({ onSessaoQrCriada }) {
           >
             {modo === "entrar" ? "Entrar" : "Criar conta"}
           </AppText>
-          <AppText
-            variant="regular"
-            style={[styles.sectionSub, { color: muted }]}
-          >
-            {modo === "entrar"
-              ? "Use e-mail e senha ou entre com Google"
-              : "Preencha os dados para começar"}
-          </AppText>
 
           {modo === "cadastrar" && (
             <View style={[styles.field, { backgroundColor: inputBg }]}>
@@ -210,6 +255,9 @@ export default function Login({ onSessaoQrCriada }) {
                 placeholder="Como devemos te chamar"
                 placeholderTextColor={muted}
                 autoCapitalize="words"
+                returnKeyType="next"
+                onSubmitEditing={() => emailInputRef.current?.focus()}
+                editable={!ocupado}
               />
             </View>
           )}
@@ -222,6 +270,7 @@ export default function Login({ onSessaoQrCriada }) {
               E-mail
             </AppText>
             <TextInput
+              ref={emailInputRef}
               style={[styles.fieldInput, { color: text }]}
               value={email}
               onChangeText={setEmail}
@@ -230,6 +279,11 @@ export default function Login({ onSessaoQrCriada }) {
               keyboardType="email-address"
               autoCapitalize="none"
               autoCorrect={false}
+              autoComplete="email"
+              textContentType="emailAddress"
+              returnKeyType="next"
+              onSubmitEditing={() => senhaInputRef.current?.focus()}
+              editable={!ocupado}
             />
           </View>
 
@@ -242,7 +296,8 @@ export default function Login({ onSessaoQrCriada }) {
             </AppText>
             <View style={styles.fieldRow}>
               <TextInput
-                style={[styles.fieldInput, { color: text, flex: 1 }]}
+                ref={senhaInputRef}
+                style={[styles.fieldInput, styles.flex, { color: text }]}
                 value={senha}
                 onChangeText={setSenha}
                 placeholder={
@@ -250,11 +305,20 @@ export default function Login({ onSessaoQrCriada }) {
                 }
                 placeholderTextColor={muted}
                 secureTextEntry={!mostrarSenha}
+                autoCapitalize="none"
+                autoCorrect={false}
+                textContentType={
+                  modo === "cadastrar" ? "newPassword" : "password"
+                }
+                returnKeyType="done"
+                onSubmitEditing={handleEmail}
+                editable={!ocupado}
               />
               <Pressable
                 onPress={() => setMostrarSenha((v) => !v)}
                 hitSlop={10}
                 style={styles.eyeBtn}
+                disabled={ocupado}
               >
                 <Ionicons
                   name={mostrarSenha ? "eye-off-outline" : "eye-outline"}
@@ -266,30 +330,40 @@ export default function Login({ onSessaoQrCriada }) {
           </View>
 
           {modo === "entrar" && (
-            <Pressable onPress={handleEsqueciSenha} style={styles.forgotRow}>
+            <Pressable
+              onPress={handleEsqueciSenha}
+              disabled={ocupado}
+              style={styles.forgotRow}
+              hitSlop={6}
+            >
               <AppText
                 variant="medium"
                 style={[styles.forgot, { color: principal }]}
               >
-                Esqueceu a senha?
+                {loadingAcao === "reset"
+                  ? "Enviando link..."
+                  : "Esqueceu a senha?"}
               </AppText>
             </Pressable>
           )}
 
           <Pressable
             onPress={handleEmail}
-            disabled={loading}
+            disabled={ocupado}
             style={[
               styles.btnPrimary,
               { backgroundColor: principal },
               modo === "cadastrar" && { marginTop: 8 },
-              loading && { opacity: 0.75 },
+              ocupado && loadingAcao !== "email" && styles.btnDisabled,
             ]}
           >
-            {loading ? (
-              <ActivityIndicator color="#fff" />
+            {loadingAcao === "email" ? (
+              <ActivityIndicator color={textoSobrePrincipal} />
             ) : (
-              <AppText variant="bold" style={styles.btnPrimaryText}>
+              <AppText
+                variant="bold"
+                style={[styles.btnPrimaryText, { color: textoSobrePrincipal }]}
+              >
                 {modo === "cadastrar" ? "Criar conta" : "Entrar"}
               </AppText>
             )}
@@ -306,45 +380,63 @@ export default function Login({ onSessaoQrCriada }) {
             <View style={[styles.dividerLine, { backgroundColor: line }]} />
           </View>
 
-          <Pressable
-            onPress={handleGoogle}
-            disabled={loading}
-            style={[
-              styles.btnGoogle,
-              { borderColor: line, backgroundColor: card },
-              loading && { opacity: 0.75 },
-            ]}
-          >
-            <Image
-              source={require("../../assets/google-logo.png")}
-              style={styles.googleLogo}
-              resizeMode="contain"
-            />
-            <AppText
-              variant="medium"
-              style={[styles.btnGoogleText, { color: text }]}
-            >
-              Continuar com Google
-            </AppText>
-          </Pressable>
+          <View style={styles.secondaryStack}>
+            <View style={styles.altItem}>
+              <Pressable
+                onPress={handleGoogle}
+                disabled={ocupado}
+                style={[
+                  styles.btnAlt,
+                  { backgroundColor: altBg },
+                  ocupado && loadingAcao !== "google" && styles.btnDisabled,
+                ]}
+              >
+                {loadingAcao === "google" ? (
+                  <ActivityIndicator color={text} />
+                ) : (
+                  <>
+                    <Image
+                      source={require("../../assets/google-logo.png")}
+                      style={styles.googleLogo}
+                      resizeMode="contain"
+                    />
+                    <AppText
+                      variant="medium"
+                      style={[styles.btnAltTitulo, { color: text }]}
+                    >
+                      Continuar com Google
+                    </AppText>
+                  </>
+                )}
+              </Pressable>
+            </View>
 
-          <Pressable
-            onPress={() => setLeitorQrAberto(true)}
-            disabled={loading}
-            style={[
-              styles.btnQr,
-              { borderColor: line, backgroundColor: card },
-              loading && { opacity: 0.75 },
-            ]}
-          >
-            <Ionicons name="qr-code-outline" size={20} color={text} />
-            <AppText
-              variant="medium"
-              style={[styles.btnQrText, { color: text }]}
-            >
-              Entrar com QR Code
-            </AppText>
-          </Pressable>
+            <View style={styles.altItem}>
+              <Pressable
+                onPress={() => setLeitorQrAberto(true)}
+                disabled={ocupado}
+                style={[
+                  styles.btnAlt,
+                  { backgroundColor: altBg },
+                  ocupado && loadingAcao !== "qr" && styles.btnDisabled,
+                ]}
+              >
+                {loadingAcao === "qr" ? (
+                  <ActivityIndicator color={text} />
+                ) : (
+                  <>
+                    <Ionicons name="qr-code-outline" size={20} color={text} />
+                    <AppText
+                      variant="medium"
+                      style={[styles.btnAltTitulo, { color: text }]}
+                    >
+                      Entrar com QR Code
+                    </AppText>
+                  </>
+                )}
+              </Pressable>
+            </View>
+          </View>
 
           <View style={styles.footer}>
             <AppText
@@ -353,10 +445,7 @@ export default function Login({ onSessaoQrCriada }) {
             >
               {modo === "entrar" ? "Não tem conta?" : "Já tem conta?"}
             </AppText>
-            <Pressable
-              onPress={() => setModo(modo === "entrar" ? "cadastrar" : "entrar")}
-              hitSlop={8}
-            >
+            <Pressable onPress={alternarModo} disabled={ocupado} hitSlop={8}>
               <AppText
                 variant="medium"
                 style={[styles.footerLink, { color: principal }]}
@@ -381,40 +470,38 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
+  flex: {
+    flex: 1,
+  },
   content: {
     flexGrow: 1,
     paddingHorizontal: 21,
     justifyContent: "center",
   },
   brandBlock: {
-    marginBottom: 32,
+    marginBottom: 28,
   },
   brandName: {
     fontSize: 26,
     letterSpacing: -0.4,
   },
   brandHint: {
-    marginTop: 6,
+    marginTop: 5,
     fontSize: 14,
   },
   sectionTitle: {
     fontSize: 18,
-    marginBottom: 4,
-  },
-  sectionSub: {
-    fontSize: 14,
-    lineHeight: 18,
-    marginBottom: 18,
+    marginBottom: 14,
   },
   field: {
     borderRadius: 14,
     paddingHorizontal: 14,
-    paddingVertical: 12,
+    paddingVertical: 11,
     marginBottom: 10,
   },
   fieldLabel: {
     fontSize: 11,
-    marginBottom: 4,
+    marginBottom: 3,
   },
   fieldRow: {
     flexDirection: "row",
@@ -444,13 +531,15 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   btnPrimaryText: {
-    color: "#fff",
     fontSize: 16,
+  },
+  btnDisabled: {
+    opacity: 0.55,
   },
   dividerRow: {
     flexDirection: "row",
     alignItems: "center",
-    marginVertical: 18,
+    marginVertical: 20,
     gap: 12,
   },
   dividerLine: {
@@ -460,37 +549,35 @@ const styles = StyleSheet.create({
   orText: {
     fontSize: 12,
   },
-  btnGoogle: {
+  secondaryStack: {
+    gap: 12,
+  },
+  altItem: {
+    gap: 4,
+  },
+  btnAlt: {
     height: 52,
+    paddingHorizontal: 14,
     borderRadius: 14,
-    borderWidth: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 10,
   },
   googleLogo: {
-    width: 20,
-    height: 20,
+    width: 19,
+    height: 19,
   },
-  btnGoogleText: {
+  btnAltTitulo: {
     fontSize: 15,
+    textAlign: "center",
   },
-  btnQr: {
-    marginTop: 10,
-    height: 52,
-    borderRadius: 14,
-    borderWidth: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 10,
-  },
-  btnQrText: {
-    fontSize: 15,
+  btnAltDesc: {
+    fontSize: 11.5,
+    textAlign: "center",
   },
   footer: {
-    marginTop: 28,
+    marginTop: 24,
     flexDirection: "row",
     justifyContent: "center",
     alignItems: "center",

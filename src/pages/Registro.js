@@ -12,7 +12,6 @@ import {
   ScrollView,
   StyleSheet,
   TouchableOpacity,
-  TextInput,
   Image,
   Platform,
   KeyboardAvoidingView,
@@ -31,6 +30,7 @@ import { useAppAlert } from "../context/AlertContext";
 import { MINISTERIOS } from "../constants/ministerios";
 import { verificarStatusAssinatura } from "../utils/assinatura";
 import AppText from "../componentes/AppText";
+import AppTextInput from "../componentes/AppTextInput";
 
 // 👈 Importando os hooks especializados
 import { useFinanceiro } from "../context/FinanceiroContext";
@@ -105,7 +105,7 @@ export default function Registro() {
   const card = colors.card;
   const bg = colors.background;
   const surface = dark ? "#2a2a2a" : "#f4f5f7";
-  const placeholder = dark ? "#656565ff": "#b7babcff"//;
+  const placeholder = dark ? "#656565ff" : "#b7babcff";
   const separator = dark ? "#3a3a3a" : "#ececec";
   const danger = colors.negativo || "#C62828";
 
@@ -664,60 +664,58 @@ export default function Registro() {
               </View>
             )}
 
-                          {tipoMovimento === "saida" && (
-                <View style={[styles.field, { backgroundColor: card }]}>
-    
-                  <View
-                    style={[
-                      styles.segment,
-                      {
-                        backgroundColor: surface,
-                        marginBottom: 8,
-                        marginTop: 4,
-                      },
-                    ]}
-                  >
-                    {CATEGORIAS_BEM.map((cat) => {
-                      const ativo = categoriaBem === cat.id;
-                      return (
-                        <TouchableOpacity
-                          key={cat.id}
+            {tipoMovimento === "saida" && (
+              <View style={[styles.field, { backgroundColor: card }]}>
+                <View
+                  style={[
+                    styles.segment,
+                    {
+                      backgroundColor: surface,
+                      marginBottom: 8,
+                      marginTop: 4,
+                    },
+                  ]}
+                >
+                  {CATEGORIAS_BEM.map((cat) => {
+                    const ativo = categoriaBem === cat.id;
+                    return (
+                      <TouchableOpacity
+                        key={cat.id}
+                        style={[
+                          styles.segmentBtn,
+                          ativo && { backgroundColor: principal },
+                        ]}
+                        onPress={() => setCategoriaBem(cat.id)}
+                        activeOpacity={0.8}
+                      >
+                        <AppText
+                          variant="medium"
                           style={[
-                            styles.segmentBtn,
-                            ativo && { backgroundColor: principal },
+                            styles.segmentText,
+                            { color: muted },
+                            ativo && { color: "#fff" },
                           ]}
-                          onPress={() => setCategoriaBem(cat.id)}
-                          activeOpacity={0.8}
                         >
-                          <AppText
-                            variant="medium"
-                            style={[
-                              styles.segmentText,
-                              { color: muted },
-                              ativo && { color: "#fff" },
-                            ]}
-                          >
-                            {cat.label}
-                          </AppText>
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </View>
-
-                  <AppText
-                    variant="regular"
-                    style={[styles.categoriaExplicacaoTexto, { color: muted }]}
-                  >
-                    <AppText variant="bold" style={{ color: text }}>
-                      {categoriaAtualInfo.label}:
-                    </AppText>{" "}
-                    {categoriaAtualInfo.descricao}
-                  </AppText>
+                          {cat.label}
+                        </AppText>
+                      </TouchableOpacity>
+                    );
+                  })}
                 </View>
-              )}
+
+                <AppText
+                  variant="regular"
+                  style={[styles.categoriaExplicacaoTexto, { color: muted }]}
+                >
+                  <AppText variant="bold" style={{ color: text }}>
+                    {categoriaAtualInfo.label}:
+                  </AppText>{" "}
+                  {categoriaAtualInfo.descricao}
+                </AppText>
+              </View>
+            )}
 
             <View style={styles.section}>
-
               <TouchableOpacity
                 style={[
                   styles.field,
@@ -742,8 +740,6 @@ export default function Registro() {
                   <Ionicons name="chevron-down" size={18} color={muted} />
                 </View>
               </TouchableOpacity>
-
-
 
               {tipo !== "Parcelada" && (
                 <TouchableOpacity
@@ -816,57 +812,33 @@ export default function Registro() {
                 </TouchableOpacity>
               )}
 
-              <View style={[styles.field, { backgroundColor: card }]}>
-                <AppText
-                  variant="regular"
-                  style={[styles.fieldLabel, { color: muted }]}
-                >
-                  Descrição
-                </AppText>
-                <TextInput
-                  style={[styles.fieldInput, { color: text }]}
-                  value={descricao}
-                  onChangeText={setDescricao}
-                  placeholder="Descreva o registro"
-                  placeholderTextColor={placeholder}
-                />
-              </View>
+              <AppTextInput
+                label="Descrição"
+                value={descricao}
+                onChangeText={setDescricao}
+                placeholder="Descreva o registro"
+                placeholderTextColor={placeholder}
+              />
 
-              <View style={[styles.field, { backgroundColor: card }]}>
-                <AppText
-                  variant="regular"
-                  style={[styles.fieldLabel, { color: muted }]}
-                >
-                  Valor total
-                </AppText>
-                <TextInput
-                  style={[styles.fieldInput, { color: text }]}
-                  value={valorTotal}
-                  onChangeText={setValorTotal}
-                  keyboardType="decimal-pad"
-                  placeholder="0,00"
-                  placeholderTextColor={placeholder}
-                />
-              </View>
+              <AppTextInput
+                label="Valor total"
+                value={valorTotal}
+                onChangeText={setValorTotal}
+                keyboardType="decimal-pad"
+                placeholder="0,00"
+                placeholderTextColor={placeholder}
+              />
 
               {tipo === "Parcelada" && (
                 <>
-                  <View style={[styles.field, { backgroundColor: card }]}>
-                    <AppText
-                      variant="regular"
-                      style={[styles.fieldLabel, { color: muted }]}
-                    >
-                      Quantidade de parcelas
-                    </AppText>
-                    <TextInput
-                      style={[styles.fieldInput, { color: text }]}
-                      value={qtdParcelas}
-                      onChangeText={setQtdParcelas}
-                      keyboardType="number-pad"
-                      placeholder="2"
-                      placeholderTextColor={placeholder}
-                    />
-                  </View>
+                  <AppTextInput
+                    label="Quantidade de parcelas"
+                    value={qtdParcelas}
+                    onChangeText={setQtdParcelas}
+                    keyboardType="number-pad"
+                    placeholder="2"
+                    placeholderTextColor={placeholder}
+                  />
 
                   <TouchableOpacity
                     style={[styles.field, { backgroundColor: card }]}
@@ -982,27 +954,14 @@ export default function Registro() {
                 </View>
               )}
 
-              <View
-                style={[
-                  styles.field,
-                  { minHeight: 88, backgroundColor: card },
-                ]}
-              >
-                <AppText
-                  variant="regular"
-                  style={[styles.fieldLabel, { color: muted }]}
-                >
-                  Observação
-                </AppText>
-                <TextInput
-                  style={[styles.fieldInput, { color: text, minHeight: 48 }]}
-                  value={observacao}
-                  onChangeText={setObservacao}
-                  multiline
-                  placeholder="Opcional"
-                  placeholderTextColor={placeholder}
-                />
-              </View>
+              <AppTextInput
+                label="Observação"
+                value={observacao}
+                onChangeText={setObservacao}
+                multiline
+                placeholder="Opcional"
+                placeholderTextColor={placeholder}
+              />
             </View>
 
             <TouchableOpacity
@@ -1239,7 +1198,6 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   fieldValue: { fontSize: 15, flex: 1 },
-  fieldInput: { fontSize: 15, padding: 0 },
   reciboContainer: { marginTop: 4 },
   uploadBtn: {
     height: 48,

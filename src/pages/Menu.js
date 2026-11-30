@@ -2,7 +2,7 @@
  * RESPONSABILIDADE DESTE ARQUIVO (Screen):
  * Tela de Menu Lateral / Gaveta de Opções do App.
  * - Exibe informações da conta do usuário logado (foto, nome, papel na igreja).
- * - Mostra atalhos para gestão de membros, projeção de gastos, troca de igrejas e configurações.
+ * - Mostra atalhos para gestão de membros, produtos do caixa QR, projeção de gastos, troca de igrejas e configurações.
  * - Exibe o status dinâmico dos Recursos Liberados / Planos (Trial, Ativo, Vitalício ou Expirado) e o botão de logout.
  */
 import React, { useEffect } from "react";
@@ -39,11 +39,15 @@ export default function MenuScreen() {
   const { showAlert } = useAppAlert();
 
   // 👈 Consumindo do IgrejaContext
-  const { igrejaAtiva, igrejasDoUsuario } = useIgreja();
+  const { igrejaAtiva, igrejasDoUsuario, podeEditarFinanceiro, getIgrejaId } =
+    useIgreja();
 
   const foto = user?.photoURL || null;
   const nome = user?.displayName || "Conta";
   const isAdmin = igrejaAtiva?.papel === "admin";
+  const podeEditar = podeEditarFinanceiro
+    ? podeEditarFinanceiro()
+    : isAdmin || igrejaAtiva?.papel === "tesoureiro";
   const variasIgrejas = (igrejasDoUsuario || []).length > 1;
   const papelFormatado = igrejaAtiva?.papel
     ? LABELS_PAPEL[igrejaAtiva.papel] || igrejaAtiva.papel
@@ -72,6 +76,15 @@ export default function MenuScreen() {
         message: "Não foi possível sair.",
       });
     }
+  }
+
+  function abrirPaginaQr() {
+    const igrejaIdAtual = getIgrejaId?.() || igrejaAtiva?.id || "";
+    const igrejaNomeAtual = igrejaAtiva?.nome || "Igreja";
+    navigation.navigate("PaginaQr", {
+      igrejaId: igrejaIdAtual,
+      igrejaNome: igrejaNomeAtual,
+    });
   }
 
   const statusPlano = PLAN_CONFIG.verificarStatus(igrejaAtiva);
@@ -197,6 +210,48 @@ export default function MenuScreen() {
             </TouchableOpacity>
           )}
 
+          {podeEditar && (
+            <>
+              <TouchableOpacity
+                style={styles.menuItem}
+                onPress={abrirPaginaQr}
+                activeOpacity={0.6}
+              >
+                <View style={[styles.iconBox, { backgroundColor: surface }]}>
+                  <Ionicons name="qr-code-outline" size={20} color={muted} />
+                </View>
+                <View style={styles.menuItemTextos}>
+                  <AppText variant="medium" style={[styles.menuItemTitulo, { color: text }]}>
+                    Abrir Caixa QR
+                  </AppText>
+                  <AppText variant="regular" style={[styles.menuItemSub, { color: muted }]}>
+                    Operar vendas e registrar pagamentos
+                  </AppText>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={muted} />
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.menuItem}
+                onPress={() => navigation.navigate("ConfigurarCaixaQrPage")}
+                activeOpacity={0.6}
+              >
+                <View style={[styles.iconBox, { backgroundColor: surface }]}>
+                  <Ionicons name="cube-outline" size={20} color={muted} />
+                </View>
+                <View style={styles.menuItemTextos}>
+                  <AppText variant="medium" style={[styles.menuItemTitulo, { color: text }]}>
+                    Configurar Vendas
+                  </AppText>
+                  <AppText variant="regular" style={[styles.menuItemSub, { color: muted }]}>
+                    Cadastre e gerencie itens de venda
+                  </AppText>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={muted} />
+              </TouchableOpacity>
+            </>
+          )}
+
           <TouchableOpacity
             style={styles.menuItem}
             onPress={() => navigation.navigate("Projecao")}
@@ -255,8 +310,6 @@ export default function MenuScreen() {
             </View>
             <Ionicons name="chevron-forward" size={18} color={muted} />
           </TouchableOpacity>
-
-
 
           <TouchableOpacity
             style={styles.menuItem}

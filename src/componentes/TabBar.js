@@ -63,8 +63,8 @@ export default function TabbarPersonalizada({
     <Animated.View style={styles.container}>
       <View style={[styles.content, {
         backgroundColor: card,
-        borderWidth: 3,
-        borderColor: colors.suave,
+        borderWidth: 5,
+        borderColor: colors.background,
       }]}>
         <Animated.View
           pointerEvents="none"

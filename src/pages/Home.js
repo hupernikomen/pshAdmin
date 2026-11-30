@@ -1,5 +1,5 @@
 // src/pages/Home.js
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   View,
   StyleSheet,
@@ -8,6 +8,7 @@ import {
   TouchableOpacity,
   Modal,
   Pressable,
+  Animated,
 } from "react-native";
 import { useNavigation, useTheme } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -48,8 +49,13 @@ import {
   mesesHorizonteProjecao,
 } from "../services/homeService";
 import { montarItensAPagar, podeBaixarParcela } from "../services/aPagarService";
+import {
+  aprovarOuRejeitarCaixaQr,
+  listarCaixasPendentesAprovacaoQr,
+} from "../services/qrComercioService";
 
 const PRAZO_PROXIMA_CONTA_DIAS = 7;
+const AnimatedFlatList = Animated.createAnimatedComponent(FlatList);
 
 function inicioDoDiaTs(d) {
   const x = new Date(d);
@@ -124,9 +130,9 @@ function extrairPrimeiroNomeValido(membro) {
 function formatarUltimoAcesso(membro) {
   const ts = normalizarDataTs(
     membro?.ultimoAcesso ||
-    membro?.lastSeenAt ||
-    membro?.ultimoLogin ||
-    membro?.atualizadoEm
+      membro?.lastSeenAt ||
+      membro?.ultimoLogin ||
+      membro?.atualizadoEm
   );
   if (!ts) return null;
 
@@ -188,12 +194,16 @@ export default function Home() {
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
 
+  const scrollY = useRef(new Animated.Value(0)).current;
+
   const [refreshing, setRefreshing] = useState(false);
   const [cardAbertoId, setCardAbertoId] = useState(null);
   const [pickerAberto, setPickerAberto] = useState(false);
   const [trocandoIgreja, setTrocandoIgreja] = useState(false);
   const [ultimoAcessoTexto, setUltimoAcessoTexto] = useState(null);
   const [processandoReserva, setProcessandoReserva] = useState(false);
+  const [caixasPendentes, setCaixasPendentes] = useState([]);
+  const [processandoCaixaId, setProcessandoCaixaId] = useState(null);
 
   const foto = user?.photoURL || null;
   const nome = user?.displayName || "Conta";
@@ -207,6 +217,12 @@ export default function Home() {
   const muted = colors.muted || (dark ? "#9aa0a6" : "#888");
   const bg = colors.background;
 
+  const manchaTranslateY = scrollY.interpolate({
+    inputRange: [0, 320],
+    outputRange: [0, -190],
+    extrapolate: "extend",
+  });
+
   function formatarValorSemMoeda(valor, sinal = "+") {
     const num = Number(valor) || 0;
     const texto = formatoMoeda
@@ -214,6 +230,27 @@ export default function Home() {
       : num.toFixed(2).replace(".", ",");
     return sinal ? `${sinal} ${texto}` : texto;
   }
+
+  const carregarCaixasPendentes = useCallback(async () => {
+    if (!igrejaAtiva?.id || !temPermissaoEscrita) {
+      setCaixasPendentes([]);
+      return [];
+    }
+    try {
+      const listaCaixas = await listarCaixasPendentesAprovacaoQr(
+        igrejaAtiva.id
+      );
+      setCaixasPendentes(listaCaixas);
+      return listaCaixas;
+    } catch {
+      setCaixasPendentes([]);
+      return [];
+    }
+  }, [igrejaAtiva?.id, temPermissaoEscrita]);
+
+  useEffect(() => {
+    carregarCaixasPendentes();
+  }, [carregarCaixasPendentes]);
 
   useEffect(() => {
     navigation.setOptions({ headerShown: false });
@@ -250,7 +287,7 @@ export default function Home() {
               dados.userId === user.uid ||
               (user.email &&
                 String(dados.email || "").toLowerCase() ===
-                String(user.email).toLowerCase()));
+                  String(user.email).toLowerCase()));
 
           if (pertenceAoUsuarioAtual) {
             docUsuarioAtual = docSnap.id;
@@ -260,9 +297,9 @@ export default function Home() {
 
           const ts = normalizarDataTs(
             dados?.ultimoAcesso ||
-            dados?.lastSeenAt ||
-            dados?.ultimoLogin ||
-            dados?.atualizadoEm
+              dados?.lastSeenAt ||
+              dados?.ultimoLogin ||
+              dados?.atualizadoEm
           );
 
           if (ts > maiorTsAnterior) {
@@ -308,7 +345,7 @@ export default function Home() {
                   };
                 }
               }
-            } catch (errUser) { }
+            } catch {}
           }
 
           const aindaSemNome = [
@@ -342,7 +379,7 @@ export default function Home() {
                   nomeUsuario: nomePorEmail,
                 };
               }
-            } catch (errEmail) { }
+            } catch {}
           }
         }
 
@@ -374,9 +411,9 @@ export default function Home() {
               doc(db, "membros", docUsuarioAtual),
               payloadAtualizacao
             );
-          } catch (errUpdate) { }
+          } catch {}
         }
-      } catch (e) {
+      } catch {
         if (ativo) setUltimoAcessoTexto(null);
       }
     }
@@ -390,7 +427,7 @@ export default function Home() {
   async function handleLogout() {
     try {
       await logout();
-    } catch (e) {
+    } catch {
       showAlert({
         title: "Erro",
         message: "Não foi possível sair.",
@@ -408,7 +445,7 @@ export default function Home() {
       setTrocandoIgreja(true);
       setPickerAberto(false);
       await selecionarIgreja?.(igrejaId);
-    } catch (e) {
+    } catch {
       showAlert({
         title: "Erro",
         message: "Não foi possível trocar de igreja.",
@@ -416,6 +453,105 @@ export default function Home() {
     } finally {
       setTrocandoIgreja(false);
     }
+  }
+
+  async function handleConfirmarCaixaQr(caixaAlvo) {
+    if (!caixaAlvo?.id || processandoCaixaId) return;
+    if (!temPermissaoEscrita) {
+      showAlert({
+        title: "Sem permissão",
+        message: "Seu perfil atual não permite aprovar caixas.",
+      });
+      return;
+    }
+
+    try {
+      setProcessandoCaixaId(caixaAlvo.id);
+      const res = await aprovarOuRejeitarCaixaQr({
+        caixa: caixaAlvo,
+        acao: "confirmar",
+        userId: user?.uid || null,
+      });
+      setCaixasPendentes((prev) => prev.filter((c) => c.id !== caixaAlvo.id));
+      setCardAbertoId(null);
+      await Promise.all([HistoricoMovimentos?.(), CarregarCaixinhas?.()]);
+      showAlert({
+        title: "Caixa confirmado",
+        message: `Recebidos R$ ${formatoMoeda.format(
+          res.totalConfirmado
+        )} lançados no histórico${
+          res.qtdDepois > 0
+            ? ` e ${res.qtdDepois} ${
+                res.qtdDepois === 1 ? "item" : "itens"
+              } enviados para A receber (30 dias).`
+            : "."
+        }`,
+      });
+    } catch (e) {
+      showAlert({
+        title: "Erro",
+        message: e?.message || "Não foi possível confirmar o caixa.",
+      });
+    } finally {
+      setProcessandoCaixaId(null);
+    }
+  }
+
+  async function executarRejeicaoCaixaQr(caixaAlvo) {
+    if (!caixaAlvo?.id || processandoCaixaId) return;
+
+    try {
+      setProcessandoCaixaId(caixaAlvo.id);
+      await aprovarOuRejeitarCaixaQr({
+        caixa: caixaAlvo,
+        acao: "rejeitar",
+        userId: user?.uid || null,
+      });
+      setCaixasPendentes((prev) => prev.filter((c) => c.id !== caixaAlvo.id));
+      setCardAbertoId(null);
+      showAlert({
+        title: "Caixa rejeitado",
+        message: "O resultado do caixa foi rejeitado e não entrou no financeiro.",
+      });
+    } catch (e) {
+      showAlert({
+        title: "Erro",
+        message: e?.message || "Não foi possível rejeitar o caixa.",
+      });
+    } finally {
+      setProcessandoCaixaId(null);
+    }
+  }
+
+  function handleRejeitarCaixaQr(caixaAlvo) {
+    if (!caixaAlvo?.id || processandoCaixaId) return;
+    if (!temPermissaoEscrita) {
+      showAlert({
+        title: "Sem permissão",
+        message: "Seu perfil atual não permite rejeitar caixas.",
+      });
+      return;
+    }
+
+    const nomeCaixaAlvo =
+      String(caixaAlvo?.nomeCaixa || caixaAlvo?.titulo || "").trim() ||
+      `Caixa ${caixaAlvo.id}`;
+
+    showAlert({
+      title: "Confirmar rejeição",
+      message: `Deseja rejeitar o resultado de "${nomeCaixaAlvo}" (${formatarValorSemMoeda(
+        caixaAlvo.totalGeral,
+        "+"
+      )})? Ele não entrará no financeiro.`,
+      buttons: [
+        { text: "Cancelar", style: "cancel" },
+        {
+          text: "Rejeitar",
+          style: "destructive",
+          onPress: () => executarRejeicaoCaixaQr(caixaAlvo),
+        },
+      ],
+    });
   }
 
   function handlePagarProximaConta(item) {
@@ -448,8 +584,9 @@ export default function Home() {
     if (typeof fnPagamento === "function") {
       showAlert({
         title: "Confirmar pagamento",
-        message: `Deseja pagar "${item.descricao || item.tipo || "Conta"
-          }" no valor de R$ ${formatoMoeda.format(Number(item.falta) || 0)}?`,
+        message: `Deseja pagar "${
+          item.descricao || item.tipo || "Conta"
+        }" no valor de R$ ${formatoMoeda.format(Number(item.falta) || 0)}?`,
         buttons: [
           { text: "Cancelar", style: "cancel" },
           {
@@ -462,7 +599,7 @@ export default function Home() {
                   HistoricoMovimentos?.(),
                   CarregarCaixinhas?.(),
                 ]);
-              } catch (e) {
+              } catch {
                 showAlert({
                   title: "Erro",
                   message: "Não foi possível concluir o pagamento.",
@@ -484,7 +621,11 @@ export default function Home() {
       return;
     }
     setRefreshing(true);
-    await Promise.all([HistoricoMovimentos(), CarregarCaixinhas?.()]);
+    await Promise.all([
+      HistoricoMovimentos(),
+      CarregarCaixinhas?.(),
+      carregarCaixasPendentes(),
+    ]);
     setRefreshing(false);
   };
 
@@ -653,8 +794,7 @@ export default function Home() {
     const parcelaTexto = candidato.isParcela
       ? ` · Parc. ${candidato.parcelaNumero}/${candidato.parcelaTotal}`
       : "";
-    const nomeConta =
-      candidato.descricao || candidato.tipo || "Conta a vencer";
+    const nomeConta = candidato.descricao || candidato.tipo || "Conta a vencer";
 
     return {
       id: "proxima-conta-20d",
@@ -784,7 +924,7 @@ export default function Home() {
       {
         id: "3",
         label: "Dízimos",
-        sub: `Méd. de R$ ${formatoMoeda.format(mediaDizimosFechados)} / mês`,
+        sub: `R$ ${formatoMoeda.format(mediaDizimosFechados)}/mês`,
         value: formatarValorSemMoeda(totalDizimosMes, "+"),
         icon: "hand-left-outline",
         tint: dark ? "#111C2E" : "#EFF6FF",
@@ -818,28 +958,44 @@ export default function Home() {
     onPressAvatar: () => navigation.navigate("Menu"),
     onPressPaywall: () => navigation.navigate("Paywall"),
     paddingTop: Math.max(insets.top, 8) + 10,
-    acoesRapidas: temPermissaoEscrita
-      ? [
-        {
-          id: "qr-acesso",
-          label: "QR Code de Acesso",
-          icone: "qr-code-outline",
-          destaque: true,
-          onPress: () => navigation.navigate("GerarQrAcesso"),
-        },
-      ]
-      : [],
   };
 
   if (!semIgreja && !financasProntas && !refreshing) return <Load />;
   if (load && !refreshing && !semIgreja) return <Load />;
 
+  const caixaAtualFila = caixasPendentes[0] || null;
+  const caixaCardId = caixaAtualFila ? `caixa-qr-${caixaAtualFila.id}` : null;
+  const caixaAberta = Boolean(caixaCardId && cardAbertoId === caixaCardId);
   const emergenciaAberta = cardAbertoId === lembreteEmergencia?.id;
   const proximaAberta = cardAbertoId === contaAVencer?.id;
 
+  const nomeCaixaAtual = caixaAtualFila
+    ? String(caixaAtualFila.nomeCaixa || caixaAtualFila.titulo || "").trim() ||
+      `Caixa ${caixaAtualFila.id}`
+    : "";
+
+  const subCaixaAtual = caixaAtualFila
+    ? `Espécie + PIX R$ ${formatoMoeda.format(
+        (Number(caixaAtualFila.totalEspecie) || 0) +
+          (Number(caixaAtualFila.totalPix) || 0)
+      )} · Depois R$ ${formatoMoeda.format(
+        Number(caixaAtualFila.totalDepois) || 0
+      )}`
+    : "";
+
   return (
     <View style={[styles.container, { backgroundColor: bg }]}>
-      {!semIgreja && <ManchaTopo cor={dark ? colors.background : colors.principal} />}
+      {!semIgreja && (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            StyleSheet.absoluteFillObject,
+            { transform: [{ translateY: manchaTranslateY }] },
+          ]}
+        >
+          <ManchaTopo cor={dark ? colors.background : colors.principal} />
+        </Animated.View>
+      )}
 
       {semIgreja ? (
         <HomeEmptyState
@@ -852,11 +1008,16 @@ export default function Home() {
         />
       ) : (
         <>
-          <FlatList
+          <AnimatedFlatList
             data={resumoItens}
             keyExtractor={(item) => item.id}
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.content}
+            scrollEventThrottle={16}
+            onScroll={Animated.event(
+              [{ nativeEvent: { contentOffset: { y: scrollY } } }],
+              { useNativeDriver: true }
+            )}
             refreshControl={
               <RefreshControl
                 refreshing={refreshing}
@@ -892,7 +1053,9 @@ export default function Home() {
                       iconColor="#10B981"
                       tint={dark ? "#12261d" : "#ECFDF5"}
                       title={lembreteEmergencia.nome}
-                      subtitle={`Dia ${lembreteEmergencia.diaAgendado} · Livre R$ ${formatoMoeda.format(caixaGeral)}`}
+                      subtitle={`Dia ${
+                        lembreteEmergencia.diaAgendado
+                      } · Livre R$ ${formatoMoeda.format(caixaGeral)}`}
                       value={formatarValorSemMoeda(
                         lembreteEmergencia.valorMensal,
                         "+"
@@ -977,6 +1140,71 @@ export default function Home() {
                     />
                   </View>
                 )}
+
+                {temPermissaoEscrita && caixaAtualFila && (
+                  <View
+                    style={[
+                      styles.secaoProximaConta,
+                      { borderColor: colors.suave },
+                    ]}
+                  >
+                    <View style={styles.secaoHeaderRow}>
+                      <AppText
+                        variant="medium"
+                        style={[styles.secaoTitulo, { color: colors.text }]}
+                      >
+                        Resultado de caixa pendente
+                      </AppText>
+                      {caixasPendentes.length > 1 && (
+                        <AppText
+                          variant="regular"
+                          style={[styles.secaoContador, { color: muted }]}
+                        >
+                          {caixasPendentes.length} na fila
+                        </AppText>
+                      )}
+                    </View>
+
+                    <SwipeCard
+                      icon="wallet-outline"
+                      iconColor={principal}
+                      tint={dark ? "#13222e" : "#EFF6FF"}
+                      title={nomeCaixaAtual}
+                      subtitle={subCaixaAtual}
+                      value={formatarValorSemMoeda(
+                        caixaAtualFila.totalGeral,
+                        "+"
+                      )}
+                      open={caixaAberta}
+                      onOpenChange={(isOpen) => {
+                        if (isOpen) {
+                          setCardAbertoId(caixaCardId);
+                        } else if (caixaAberta) {
+                          setCardAbertoId(null);
+                        }
+                      }}
+                      actions={[
+                        {
+                          key: "confirmar",
+                          label: "Confirmar",
+                          icon: "checkmark",
+                          backgroundColor: "#16A34A",
+                          onPress: () => handleConfirmarCaixaQr(caixaAtualFila),
+                        },
+                        {
+                          key: "rejeitar",
+                          label: "Rejeitar",
+                          icon: "close",
+                          backgroundColor: "#DC2626",
+                          onPress: () => handleRejeitarCaixaQr(caixaAtualFila),
+                        },
+                      ]}
+                      onPress={() =>
+                        setCardAbertoId(caixaAberta ? null : caixaCardId)
+                      }
+                    />
+                  </View>
+                )}
               </View>
             }
             renderItem={({ item }) => (
@@ -999,13 +1227,13 @@ export default function Home() {
                 actions={
                   item.route
                     ? [
-                      {
-                        key: "go",
-                        icon: "arrow-forward",
-                        backgroundColor: principal,
-                        onPress: () => navigation.navigate(item.route),
-                      },
-                    ]
+                        {
+                          key: "go",
+                          icon: "arrow-forward",
+                          backgroundColor: principal,
+                          onPress: () => navigation.navigate(item.route),
+                        },
+                      ]
                     : []
                 }
                 onPress={
@@ -1028,7 +1256,7 @@ export default function Home() {
             >
               <Pressable
                 style={[styles.modalCard, { backgroundColor: colors.card }]}
-                onPress={() => { }}
+                onPress={() => {}}
               >
                 <AppText
                   variant="bold"
@@ -1093,9 +1321,17 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     gap: 7,
   },
+  secaoHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 4,
+  },
   secaoTitulo: {
     fontSize: 13,
-    paddingHorizontal: 4,
+  },
+  secaoContador: {
+    fontSize: 11.5,
   },
   modalOverlay: {
     flex: 1,
