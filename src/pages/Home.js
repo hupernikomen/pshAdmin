@@ -52,7 +52,7 @@ import { montarItensAPagar, podeBaixarParcela } from "../services/aPagarService"
 import {
   aprovarOuRejeitarCaixaQr,
   listarCaixasPendentesAprovacaoQr,
-} from "../services/qrComercioService";
+} from "../services/caixaService";
 
 const PRAZO_PROXIMA_CONTA_DIAS = 7;
 const AnimatedFlatList = Animated.createAnimatedComponent(FlatList);
@@ -168,13 +168,16 @@ export default function Home() {
     totalReservado,
     totalAReceber,
     totalAPagar,
+    totalDespesasFixas,
     saldoProjetado,
     caixinhas,
+    despesasFixas,
     dadosFinancas,
     load,
     financasProntas,
     HistoricoMovimentos,
     CarregarCaixinhas,
+    CarregarDespesasFixas,
     DepositarNaCaixinha,
     RegistrarDecisaoReservaMes,
     formatoMoeda,
@@ -511,11 +514,12 @@ export default function Home() {
       setCardAbertoId(null);
       showAlert({
         title: "Caixa rejeitado",
-        message: "O resultado do caixa foi rejeitado e não entrou no financeiro.",
+        message:
+          "O caixa foi rejeitado, excluído do banco e não entrou no financeiro.",
       });
     } catch (e) {
       showAlert({
-        title: "Erro",
+        title: "Erro ao excluir caixa",
         message: e?.message || "Não foi possível rejeitar o caixa.",
       });
     } finally {
@@ -534,15 +538,14 @@ export default function Home() {
     }
 
     const nomeCaixaAlvo =
-      String(caixaAlvo?.nomeCaixa || caixaAlvo?.titulo || "").trim() ||
-      `Caixa ${caixaAlvo.id}`;
+      String(caixaAlvo?.nomeCaixa || caixaAlvo?.titulo || "").trim() || "Caixa";
 
     showAlert({
       title: "Confirmar rejeição",
-      message: `Deseja rejeitar o resultado de "${nomeCaixaAlvo}" (${formatarValorSemMoeda(
+      message: `Deseja rejeitar e excluir "${nomeCaixaAlvo}" (${formatarValorSemMoeda(
         caixaAlvo.totalGeral,
         "+"
-      )})? Ele não entrará no financeiro.`,
+      )})? Essa decisão não tem volta`,
       buttons: [
         { text: "Cancelar", style: "cancel" },
         {
@@ -554,8 +557,8 @@ export default function Home() {
     });
   }
 
-  function handlePagarProximaConta(item) {
-    if (!item) return;
+  function handlePagarProximaConta(alertaObj) {
+    if (!alertaObj) return;
 
     if (!temPermissaoEscrita) {
       showAlert({
@@ -565,6 +568,25 @@ export default function Home() {
       return;
     }
 
+    setCardAbertoId(null);
+
+    if (alertaObj.origem === "fixa") {
+      const fixa = alertaObj.rawItem;
+      navigation.navigate("Registro", {
+        preencherGasto: {
+          tipoMovimento: "saida",
+          tipo: "Fixa",
+          categoriaBem: fixa?.categoriaBem || "consumo",
+          descricao: fixa?.nome || alertaObj.label,
+          ministerio: fixa?.ministerio || "",
+          observacao: fixa?.observacao || "",
+          data: new Date().getTime(),
+        },
+      });
+      return;
+    }
+
+    const item = alertaObj.rawItem;
     if (!podeBaixarParcela(item)) {
       showAlert({
         title: "Ordem das parcelas",
@@ -572,8 +594,6 @@ export default function Home() {
       });
       return;
     }
-
-    setCardAbertoId(null);
 
     const fnPagamento =
       financeiro.BaixarPagamento ||
@@ -624,13 +644,14 @@ export default function Home() {
     await Promise.all([
       HistoricoMovimentos(),
       CarregarCaixinhas?.(),
+      CarregarDespesasFixas?.(),
       carregarCaixasPendentes(),
     ]);
     setRefreshing(false);
   };
 
   const lista = dadosFinancas || [];
-  const agora = useMemo(() => new Date(), [igrejaAtiva?.id, lista.length]);
+  const agora = useMemo(() => new Date(), [igrejaAtiva?.id]);
   const mesAtual = agora.getMonth();
   const anoAtual = agora.getFullYear();
   const limiteHoje = fimDoDiaTs(agora);
@@ -766,9 +787,8 @@ export default function Home() {
   }
 
   const contaAVencer = useMemo(() => {
-    const pendentes = montarItensAPagar(lista);
     const inicioHoje = inicioDoDiaTs(agora);
-    const limite20Dias = fimDoDiaTs(
+    const limitePrazo = fimDoDiaTs(
       new Date(
         agora.getFullYear(),
         agora.getMonth(),
@@ -776,37 +796,60 @@ export default function Home() {
       )
     );
 
-    const elegiveis = pendentes
-      .map((item) => {
+    const pendentes = montarItensAPagar(lista).map((item) => {
+      const vencTs = normalizarDataTs(
+        item.vencimento || item.dataVencimento || item.data
+      );
+      const parcelaTexto = item.isParcela
+        ? ` · Parc. ${item.parcelaNumero}/${item.parcelaTotal}`
+        : "";
+      return {
+        origem: "futura",
+        rawItem: item,
+        vencTs,
+        label: item.descricao || item.tipo || "Conta a vencer",
+        extraSub: parcelaTexto,
+        valor: Number(item.falta) || 0,
+      };
+    });
+
+    const fixasAtivas = (despesasFixas || [])
+      .filter((fx) => fx && fx.ativo !== false)
+      .map((fx) => {
         const vencTs = normalizarDataTs(
-          item.vencimento || item.dataVencimento || item.data
+          fx.proximoVencimentoMs || fx.proximoVencimentoDate
         );
-        return { item, vencTs };
-      })
-      .filter(({ vencTs }) => vencTs >= inicioHoje && vencTs <= limite20Dias)
+        return {
+          origem: "fixa",
+          rawItem: fx,
+          vencTs,
+          label: fx.nome || "Despesa fixa",
+          extraSub: " · Fixa",
+          valor: Number(fx.valorFixo) || 0,
+        };
+      });
+
+    const elegiveis = [...pendentes, ...fixasAtivas]
+      .filter(({ vencTs }) => vencTs >= inicioHoje && vencTs <= limitePrazo)
       .sort((a, b) => a.vencTs - b.vencTs);
 
     const escolhido = elegiveis[0];
     if (!escolhido) return null;
 
-    const { item: candidato, vencTs } = escolhido;
-    const prazoTexto = formatarPrazoVencimento(vencTs, agora);
-    const parcelaTexto = candidato.isParcela
-      ? ` · Parc. ${candidato.parcelaNumero}/${candidato.parcelaTotal}`
-      : "";
-    const nomeConta = candidato.descricao || candidato.tipo || "Conta a vencer";
+    const prazoTexto = formatarPrazoVencimento(escolhido.vencTs, agora);
 
     return {
-      id: "proxima-conta-20d",
-      rawItem: candidato,
-      label: nomeConta,
-      sub: `${prazoTexto}${parcelaTexto}`,
-      value: formatarValorSemMoeda(Number(candidato.falta) || 0, "-"),
+      id: "proxima-conta-7d",
+      origem: escolhido.origem,
+      rawItem: escolhido.rawItem,
+      label: escolhido.label,
+      sub: `${prazoTexto}${escolhido.extraSub}`,
+      value: formatarValorSemMoeda(escolhido.valor, "-"),
       icon: "alarm-outline",
       tint: dark ? "#2E2210" : "#FFFBEB",
       iconColor: "#D97706",
     };
-  }, [lista, agora, formatoMoeda, dark]);
+  }, [lista, despesasFixas, agora, formatoMoeda, dark]);
 
   const totalDizimosMes = lista
     .filter((i) => {
@@ -899,6 +942,8 @@ export default function Home() {
     mediaDizimosFechados = total / mesAtual;
   }
 
+  const totalFixasAtivas = arred(Number(totalDespesasFixas) || 0);
+
   const resumoItens = useMemo(
     () => [
       {
@@ -913,6 +958,16 @@ export default function Home() {
       },
       {
         id: "2",
+        label: "Despesas Fixas",
+        sub: "Recorrências mensais",
+        value: formatarValorSemMoeda(totalFixasAtivas, "-"),
+        icon: "calendar-outline",
+        tint: dark ? "#281D10" : "#FFFBEB",
+        iconColor: "#F59E0B",
+        route: "DespesasFixas",
+      },
+      {
+        id: "3",
         label: "Despesas Futuras",
         sub: "Parcelamentos e combinados",
         value: formatarValorSemMoeda(despesasFuturas, "-"),
@@ -922,7 +977,7 @@ export default function Home() {
         route: "APagar",
       },
       {
-        id: "3",
+        id: "4",
         label: "Dízimos",
         sub: `R$ ${formatoMoeda.format(mediaDizimosFechados)}/mês`,
         value: formatarValorSemMoeda(totalDizimosMes, "+"),
@@ -935,6 +990,7 @@ export default function Home() {
     [
       aReceberTotal,
       despesasFuturas,
+      totalFixasAtivas,
       totalDizimosMes,
       mediaDizimosFechados,
       formatoMoeda,
@@ -971,7 +1027,7 @@ export default function Home() {
 
   const nomeCaixaAtual = caixaAtualFila
     ? String(caixaAtualFila.nomeCaixa || caixaAtualFila.titulo || "").trim() ||
-      `Caixa ${caixaAtualFila.id}`
+      "Caixa"
     : "";
 
   const subCaixaAtual = caixaAtualFila
@@ -1125,11 +1181,11 @@ export default function Home() {
                       actions={[
                         {
                           key: "pagar",
-                          label: "Pagar",
+                          label:
+                            contaAVencer.origem === "fixa" ? "Registrar" : "Pagar",
                           icon: "checkmark",
                           backgroundColor: "#16A34A",
-                          onPress: () =>
-                            handlePagarProximaConta(contaAVencer.rawItem),
+                          onPress: () => handlePagarProximaConta(contaAVencer),
                         },
                       ]}
                       onPress={() =>

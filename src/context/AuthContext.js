@@ -82,7 +82,7 @@ export function AuthProvider({ children }) {
 
     const normalizada = {
       modoRestritoQr: true,
-      rotaPermitida: dadosQr.rota || "PaginaQr",
+      rotaPermitida: dadosQr.rota || "Caixa",
       igrejaId: dadosQr.igrejaId,
       igrejaNome: dadosQr.igrejaNome || "Igreja",
       qrId: dadosQr.qrId || dadosQr.id || "",

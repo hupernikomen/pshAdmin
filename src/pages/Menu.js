@@ -2,8 +2,8 @@
  * RESPONSABILIDADE DESTE ARQUIVO (Screen):
  * Tela de Menu Lateral / Gaveta de Opções do App.
  * - Exibe informações da conta do usuário logado (foto, nome, papel na igreja).
- * - Mostra atalhos para gestão de membros, produtos do caixa QR, projeção de gastos, troca de igrejas e configurações.
- * - Exibe o status dinâmico dos Recursos Liberados / Planos (Trial, Ativo, Vitalício ou Expirado) e o botão de logout.
+ * - Organiza atalhos por hierarquia: financeiro/vendas, gestão da igreja/acessos e conta.
+ * - Gerencia o encerramento da sessão do usuário.
  */
 import React, { useEffect } from "react";
 import {
@@ -18,11 +18,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Ionicons from "react-native-vector-icons/Ionicons";
 import { useAuth } from "../context/AuthContext";
 import { useAppAlert } from "../context/AlertContext";
-import { PLAN_CONFIG } from "../constants/appConfig";
-import { verificarStatusAssinatura } from "../utils/assinatura";
 import AppText from "../componentes/AppText";
-
-// 👈 Importando o hook especializado da Igreja
 import { useIgreja } from "../context/IgrejaContext";
 
 const LABELS_PAPEL = {
@@ -38,7 +34,6 @@ export default function MenuScreen() {
   const { user, logout } = useAuth();
   const { showAlert } = useAppAlert();
 
-  // 👈 Consumindo do IgrejaContext
   const { igrejaAtiva, igrejasDoUsuario, podeEditarFinanceiro, getIgrejaId } =
     useIgreja();
 
@@ -59,7 +54,6 @@ export default function MenuScreen() {
   const bg = colors.background;
   const border = colors.border || (dark ? "#333" : "#ececec");
   const surface = dark ? "#242629" : "#f4f5f7";
-  const lockConfig = PLAN_CONFIG.PREMIUM_LOCK || {};
 
   useEffect(() => {
     navigation.setOptions({
@@ -78,55 +72,12 @@ export default function MenuScreen() {
     }
   }
 
-  function abrirPaginaQr() {
+  function abrirCaixa() {
     const igrejaIdAtual = getIgrejaId?.() || igrejaAtiva?.id || "";
     const igrejaNomeAtual = igrejaAtiva?.nome || "Igreja";
-    navigation.navigate("PaginaQr", {
+    navigation.navigate("Caixa", {
       igrejaId: igrejaIdAtual,
       igrejaNome: igrejaNomeAtual,
-    });
-  }
-
-  const statusPlano = PLAN_CONFIG.verificarStatus(igrejaAtiva);
-  const statusAssinatura = verificarStatusAssinatura(igrejaAtiva);
-  const temTempoAtivo = Boolean(statusAssinatura.isPremium);
-
-  const diasRestantes =
-    typeof statusPlano?.diasRestantes === "number"
-      ? Math.max(0, statusPlano.diasRestantes)
-      : null;
-
-  const textoTempo =
-    statusAssinatura?.tempoRestanteTexto ||
-    (diasRestantes !== null
-      ? `${diasRestantes} ${diasRestantes === 1 ? "dia" : "dias"}`
-      : null);
-
-  let menuPremiumTitulo = "Planos e recursos";
-  let menuPremiumSub = "Relatórios em PDF e recibos · Demais funções grátis";
-
-  if (statusPlano.tipo === "VITALICIO") {
-    menuPremiumTitulo = "Acesso vitalício";
-    menuPremiumSub = "Acesso liberado por tempo indeterminado";
-  } else if (statusPlano.tipo === "TRIAL" && temTempoAtivo) {
-    menuPremiumTitulo = "Período de teste";
-    menuPremiumSub = textoTempo
-      ? `Resta ${textoTempo} · PDF e recibos liberados`
-      : "PDF e recibos liberados no teste";
-  } else if (temTempoAtivo) {
-    menuPremiumTitulo = "Plano ativo";
-    menuPremiumSub = textoTempo
-      ? `Resta ${textoTempo} · PDF e recibos liberados`
-      : "Assinatura ativa · PDF e recibos liberados";
-  } else {
-    menuPremiumTitulo = "Planos e recursos";
-    menuPremiumSub = "PDF e recibos bloqueados · Restante gratuito";
-  }
-
-  function abrirPaywall() {
-    navigation.navigate("Paywall", {
-      emailUsuario: user?.email,
-      nomeIgreja: igrejaAtiva?.nome,
     });
   }
 
@@ -189,68 +140,9 @@ export default function MenuScreen() {
         </View>
 
         <View style={styles.listaContainer}>
-          {isAdmin && (
-            <TouchableOpacity
-              style={styles.menuItem}
-              onPress={() => navigation.navigate("Membros")}
-              activeOpacity={0.6}
-            >
-              <View style={[styles.iconBox, { backgroundColor: surface }]}>
-                <Ionicons name="people-outline" size={20} color={muted} />
-              </View>
-              <View style={styles.menuItemTextos}>
-                <AppText variant="medium" style={[styles.menuItemTitulo, { color: text }]}>
-                  Acessos
-                </AppText>
-                <AppText variant="regular" style={[styles.menuItemSub, { color: muted }]}>
-                  Gerencie acessos e permissões
-                </AppText>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={muted} />
-            </TouchableOpacity>
-          )}
-
-          {podeEditar && (
-            <>
-              <TouchableOpacity
-                style={styles.menuItem}
-                onPress={abrirPaginaQr}
-                activeOpacity={0.6}
-              >
-                <View style={[styles.iconBox, { backgroundColor: surface }]}>
-                  <Ionicons name="qr-code-outline" size={20} color={muted} />
-                </View>
-                <View style={styles.menuItemTextos}>
-                  <AppText variant="medium" style={[styles.menuItemTitulo, { color: text }]}>
-                    Abrir Caixa QR
-                  </AppText>
-                  <AppText variant="regular" style={[styles.menuItemSub, { color: muted }]}>
-                    Operar vendas e registrar pagamentos
-                  </AppText>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color={muted} />
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.menuItem}
-                onPress={() => navigation.navigate("ConfigurarCaixaQrPage")}
-                activeOpacity={0.6}
-              >
-                <View style={[styles.iconBox, { backgroundColor: surface }]}>
-                  <Ionicons name="cube-outline" size={20} color={muted} />
-                </View>
-                <View style={styles.menuItemTextos}>
-                  <AppText variant="medium" style={[styles.menuItemTitulo, { color: text }]}>
-                    Configurar Vendas
-                  </AppText>
-                  <AppText variant="regular" style={[styles.menuItemSub, { color: muted }]}>
-                    Cadastre e gerencie itens de venda
-                  </AppText>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color={muted} />
-              </TouchableOpacity>
-            </>
-          )}
+          <AppText variant="bold" style={[styles.sectionTitle, { color: muted }]}>
+            FINANCEIRO E VENDAS
+          </AppText>
 
           <TouchableOpacity
             style={styles.menuItem}
@@ -271,6 +163,54 @@ export default function MenuScreen() {
             <Ionicons name="chevron-forward" size={18} color={muted} />
           </TouchableOpacity>
 
+          {podeEditar && (
+            <>
+              <TouchableOpacity
+                style={styles.menuItem}
+                onPress={abrirCaixa}
+                activeOpacity={0.6}
+              >
+                <View style={[styles.iconBox, { backgroundColor: surface }]}>
+                  <Ionicons name="qr-code-outline" size={20} color={muted} />
+                </View>
+                <View style={styles.menuItemTextos}>
+                  <AppText variant="medium" style={[styles.menuItemTitulo, { color: text }]}>
+                    Abrir Caixa QR
+                  </AppText>
+                  <AppText variant="regular" style={[styles.menuItemSub, { color: muted }]}>
+                    Operar vendas e registrar pagamentos
+                  </AppText>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={muted} />
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.menuItem}
+                onPress={() => navigation.navigate("ConfiguraCaixa")}
+                activeOpacity={0.6}
+              >
+                <View style={[styles.iconBox, { backgroundColor: surface }]}>
+                  <Ionicons name="cube-outline" size={20} color={muted} />
+                </View>
+                <View style={styles.menuItemTextos}>
+                  <AppText variant="medium" style={[styles.menuItemTitulo, { color: text }]}>
+                    Configurar Vendas
+                  </AppText>
+                  <AppText variant="regular" style={[styles.menuItemSub, { color: muted }]}>
+                    Cadastre e gerencie itens de venda
+                  </AppText>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={muted} />
+              </TouchableOpacity>
+            </>
+          )}
+
+          <View style={[styles.sectionDivider, { backgroundColor: border }]} />
+
+          <AppText variant="bold" style={[styles.sectionTitle, { color: muted }]}>
+            IGREJA E ACESSOS
+          </AppText>
+
           {variasIgrejas && (
             <TouchableOpacity
               style={styles.menuItem}
@@ -286,6 +226,27 @@ export default function MenuScreen() {
                 </AppText>
                 <AppText variant="regular" style={[styles.menuItemSub, { color: muted }]}>
                   Alternar entre congregações
+                </AppText>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={muted} />
+            </TouchableOpacity>
+          )}
+
+          {isAdmin && (
+            <TouchableOpacity
+              style={styles.menuItem}
+              onPress={() => navigation.navigate("Membros")}
+              activeOpacity={0.6}
+            >
+              <View style={[styles.iconBox, { backgroundColor: surface }]}>
+                <Ionicons name="people-outline" size={20} color={muted} />
+              </View>
+              <View style={styles.menuItemTextos}>
+                <AppText variant="medium" style={[styles.menuItemTitulo, { color: text }]}>
+                  Acessos
+                </AppText>
+                <AppText variant="regular" style={[styles.menuItemSub, { color: muted }]}>
+                  Gerencie acessos e permissões
                 </AppText>
               </View>
               <Ionicons name="chevron-forward" size={18} color={muted} />
@@ -310,6 +271,12 @@ export default function MenuScreen() {
             </View>
             <Ionicons name="chevron-forward" size={18} color={muted} />
           </TouchableOpacity>
+
+          <View style={[styles.sectionDivider, { backgroundColor: border }]} />
+
+          <AppText variant="bold" style={[styles.sectionTitle, { color: muted }]}>
+            CONTA
+          </AppText>
 
           <TouchableOpacity
             style={styles.menuItem}
@@ -393,19 +360,23 @@ const styles = StyleSheet.create({
   },
   listaContainer: {
     paddingHorizontal: 16,
-    gap: 7,
+    gap: 6,
+  },
+  sectionDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginVertical: 6,
   },
   sectionTitle: {
     fontSize: 11,
     letterSpacing: 1,
-    marginBottom: 6,
-    marginTop: 10,
+    marginBottom: 2,
+    marginTop: 6,
     marginLeft: 4,
   },
   menuItem: {
     flexDirection: "row",
     alignItems: "center",
-    paddingVertical: 12,
+    paddingVertical: 11,
     gap: 14,
   },
   iconBox: {

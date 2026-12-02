@@ -194,6 +194,18 @@ export default function Registro() {
     return total;
   }
 
+  function calcularSaldoAposRegistro({ movimento, valorEfetivo }) {
+    const saldoAtual = Number(saldoDisponivel) || 0;
+    const delta = Number(valorEfetivo) || 0;
+    if (movimento === "entrada") {
+      return arred(saldoAtual + delta);
+    }
+    if (origemPagamento === "caixinha" && caixinhaId) {
+      return arred(saldoAtual);
+    }
+    return arred(saldoAtual - delta);
+  }
+
   async function escolherDaGaleria() {
     const statusAssinatura = verificarStatusAssinatura(igrejaAtiva);
     if (!statusAssinatura.isPremium) {
@@ -369,6 +381,11 @@ export default function Registro() {
           ? await salvarImagemNoStorage(reciboUri, igrejaId)
           : null;
 
+        const saldoApos = calcularSaldoAposRegistro({
+          movimento: "saida",
+          valorEfetivo: montado.valorPagoTotal,
+        });
+
         await addDoc(collection(db, "registros"), {
           igrejaId,
           idUsuario: uid,
@@ -384,6 +401,7 @@ export default function Registro() {
           parcelas: montado.parcelas,
           valoresPagos: montado.valoresPagos,
           valorPagoTotal: montado.valorPagoTotal,
+          saldoAposRegistro: saldoApos,
           status: montado.status,
           origemPagamento,
           caixinhaId: origemPagamento === "caixinha" ? caixinhaId : null,
@@ -429,6 +447,11 @@ export default function Registro() {
         ? await salvarImagemNoStorage(reciboUri, igrejaId)
         : null;
 
+      const saldoApos = calcularSaldoAposRegistro({
+        movimento: tipoMovimento,
+        valorEfetivo: parcial,
+      });
+
       const base = {
         igrejaId,
         idUsuario: uid,
@@ -438,6 +461,7 @@ export default function Registro() {
         descricao: descricao.trim(),
         valorTotal: valor,
         observacao: observacao.trim(),
+        saldoAposRegistro: saldoApos,
         status: parcial >= valor ? "quitada" : "aberta",
         veioDaProjecao,
         projecaoId,
@@ -1154,7 +1178,6 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     marginTop: 2,
   },
-  section: { marginVertical: 18 },
   sectionTitle: {
     fontSize: 13,
     marginBottom: 10,

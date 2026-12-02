@@ -34,7 +34,7 @@ import {
   excluirProdutoQr,
   gerarIdCaixaQr,
   listarProdutosQr,
-} from "../services/qrComercioService";
+} from "../services/caixaService";
 
 let QRCodeComponent = null;
 try {
@@ -45,13 +45,7 @@ try {
   QRCodeComponent = null;
 }
 
-const OPCOES_DURACAO_QR = [
-  { label: "12h", horas: 12 },
-  { label: "24h", horas: 24 },
-  { label: "48h", horas: 48 },
-];
-
-const DURACAO_PADRAO_HORAS = 12;
+const DURACAO_PADRAO_HORAS = 24;
 const CHAVE_CONFIG_CAIXA_QR = "@tig_config_caixa_qr";
 
 function useRouteSeguro() {
@@ -104,7 +98,7 @@ function formatarDuracaoLegivel(horas) {
   return `${h.toFixed(1).replace(".", ",")} horas`;
 }
 
-export default function ConfigurarCaixaQrPage(props = {}) {
+export default function ConfiguraCaixa(props = {}) {
   const { colors, dark } = useTheme();
   const route = useRouteSeguro();
   const navigation = useNavigationSeguro();
@@ -120,13 +114,11 @@ export default function ConfigurarCaixaQrPage(props = {}) {
   const [sessaoQr, setSessaoQr] = useState(() => sessaoInicial);
   const [caixaAtivo, setCaixaAtivo] = useState(null);
   const [nomeCaixa, setNomeCaixa] = useState("");
-  const [chavePix, setChavePix] = useState(CONFIG_PIX_TESTE.chavePix);
-  const [nomeRecebedor, setNomeRecebedor] = useState(
-    CONFIG_PIX_TESTE.nomeRecebedor
+  const [chavePixConfigurada, setChavePixConfigurada] = useState(
+    CONFIG_PIX_TESTE.chavePix
   );
-
-  const [duracaoHorasSelecionada, setDuracaoHorasSelecionada] = useState(
-    DURACAO_PADRAO_HORAS
+  const [recebedorConfigurado, setRecebedorConfigurado] = useState(
+    CONFIG_PIX_TESTE.nomeRecebedor
   );
 
   const [produtos, setProdutos] = useState([]);
@@ -147,10 +139,7 @@ export default function ConfigurarCaixaQrPage(props = {}) {
   const campoClaro = dark ? "#2e2e2e" : "#f7f8fa";
   const placeholder = dark ? "#656565ff" : "#b7babcff";
 
-  const duracaoEfetivaHoras = useMemo(
-    () => duracaoHorasSelecionada,
-    [duracaoHorasSelecionada]
-  );
+  const duracaoEfetivaHoras = useMemo(() => DURACAO_PADRAO_HORAS, []);
 
   useEffect(() => {
     const candidata =
@@ -293,49 +282,30 @@ export default function ConfigurarCaixaQrPage(props = {}) {
 
       setProdutos(listaProdutos);
 
+      const chaveEfetiva = String(
+        configPadrao?.chavePix ||
+          caixaAberto?.chavePix ||
+          CONFIG_PIX_TESTE.chavePix
+      ).trim();
+      const recebedorEfetivo = String(
+        configPadrao?.nomeRecebedor ||
+          caixaAberto?.nomeRecebedor ||
+          CONFIG_PIX_TESTE.nomeRecebedor ||
+          igrejaNome
+      ).trim();
+
+      setChavePixConfigurada(chaveEfetiva);
+      setRecebedorConfigurado(recebedorEfetivo);
+
       if (caixaAberto) {
         setCaixaAtivo(caixaAberto);
         const nomeAtual = String(
           caixaAberto.nomeCaixa || configPadrao?.nomeCaixa || ""
         ).trim();
         setNomeCaixa((prev) => prev || nomeAtual || "Caixa Principal");
-        setChavePix(
-          (prev) =>
-            caixaAberto.chavePix ||
-            configPadrao?.chavePix ||
-            prev ||
-            CONFIG_PIX_TESTE.chavePix
-        );
-        setNomeRecebedor(
-          (prev) =>
-            caixaAberto.nomeRecebedor ||
-            configPadrao?.nomeRecebedor ||
-            prev ||
-            igrejaNome ||
-            CONFIG_PIX_TESTE.nomeRecebedor
-        );
-        const horasSalvas = Number(caixaAberto.qrDuracaoHoras);
-        if (Number.isFinite(horasSalvas) && horasSalvas > 0) {
-          const batePreset = OPCOES_DURACAO_QR.some(
-            (op) => op.horas === horasSalvas
-          );
-          setDuracaoHorasSelecionada(
-            batePreset ? horasSalvas : DURACAO_PADRAO_HORAS
-          );
-        }
       } else {
         setNomeCaixa(
           (prev) => prev || configPadrao?.nomeCaixa || "Caixa Principal"
-        );
-        setChavePix(
-          (prev) => configPadrao?.chavePix || prev || CONFIG_PIX_TESTE.chavePix
-        );
-        setNomeRecebedor(
-          (prev) =>
-            configPadrao?.nomeRecebedor ||
-            prev ||
-            igrejaNome ||
-            CONFIG_PIX_TESTE.nomeRecebedor
         );
       }
     } catch (e) {
@@ -346,7 +316,7 @@ export default function ConfigurarCaixaQrPage(props = {}) {
     } finally {
       setCarregando(false);
     }
-  }, [igrejaId, igrejaNome, caixaAtivo?.id, showAlert]);
+  }, [igrejaId, caixaAtivo?.id, igrejaNome, showAlert]);
 
   useEffect(() => {
     carregarDadosTela();
@@ -439,8 +409,15 @@ export default function ConfigurarCaixaQrPage(props = {}) {
     if (salvandoConfig) return;
 
     const nomeLimpo = String(nomeCaixa || "").trim();
-    const chaveLimpa = String(chavePix || "").trim();
-    const recebedorLimpo = String(nomeRecebedor || igrejaNome || "").trim();
+    const chaveLimpa = String(
+      chavePixConfigurada || CONFIG_PIX_TESTE.chavePix
+    ).trim();
+    const recebedorLimpo = String(
+      recebedorConfigurado ||
+        CONFIG_PIX_TESTE.nomeRecebedor ||
+        igrejaNome ||
+        ""
+    ).trim();
 
     if (!igrejaId) {
       showAlert({
@@ -458,19 +435,8 @@ export default function ConfigurarCaixaQrPage(props = {}) {
     }
     if (!chaveLimpa) {
       showAlert({
-        title: "Chave Pix obrigatória",
-        message: "Informe a chave Pix que será usada nas vendas do caixa.",
-      });
-      return;
-    }
-    if (
-      !duracaoEfetivaHoras ||
-      duracaoEfetivaHoras <= 0 ||
-      duracaoEfetivaHoras > 168
-    ) {
-      showAlert({
-        title: "Tempo de liberação inválido",
-        message: "Informe uma duração entre 0,5 e 168 horas (7 dias).",
+        title: "Chave Pix não configurada",
+        message: "Configure a chave Pix em Configurações antes de gerar o QR Code.",
       });
       return;
     }
@@ -623,7 +589,7 @@ export default function ConfigurarCaixaQrPage(props = {}) {
 
     try {
       await Share.share({
-        message: `Acesso ao caixa "${qrGerado.nomeCaixa}" (${igrejaNome})\nAbra o app em "Entrar com QR Code" e escaneie o código.\nValidade: ${validadeFormatada}\nChave Pix: ${chavePix.trim()}`,
+        message: `Acesso ao caixa "${qrGerado.nomeCaixa}" (${igrejaNome})\nAbra o app em "Entrar com QR Code" e escaneie o código.\nValidade: ${validadeFormatada}\nChave Pix: ${chavePixConfigurada.trim()}`,
       });
     } catch {
       // Compartilhamento cancelado
@@ -674,59 +640,6 @@ export default function ConfigurarCaixaQrPage(props = {}) {
             placeholderTextColor={placeholder}
             containerStyle={[styles.campoClaro, { backgroundColor: campoClaro }]}
           />
-
-          <AppTextInput
-            label="Chave Pix"
-            value={chavePix}
-            onChangeText={setChavePix}
-            placeholder="E-mail, CPF/CNPJ, telefone ou chave aleatória"
-            placeholderTextColor={placeholder}
-            autoCapitalize="none"
-            containerStyle={[styles.campoClaro, { backgroundColor: campoClaro }]}
-          />
-
-          <AppTextInput
-            label="Recebedor Pix"
-            value={nomeRecebedor}
-            onChangeText={setNomeRecebedor}
-            placeholder="Nome do recebedor"
-            placeholderTextColor={placeholder}
-            containerStyle={[styles.campoClaro, { backgroundColor: campoClaro }]}
-          />
-
-          <AppText
-            variant="regular"
-            style={[styles.fieldLabel, { color: muted }]}
-          >
-            Tempo de liberação do QR Code
-          </AppText>
-          <View style={styles.segment}>
-            {OPCOES_DURACAO_QR.map((op) => {
-              const selecionada = duracaoHorasSelecionada === op.horas;
-              return (
-                <TouchableOpacity
-                  key={op.horas}
-                  activeOpacity={0.8}
-                  onPress={() => setDuracaoHorasSelecionada(op.horas)}
-                  style={[
-                    styles.segmentBtn,
-                    selecionada && { backgroundColor: principal },
-                  ]}
-                >
-                  <AppText
-                    variant="medium"
-                    style={[
-                      styles.segmentText,
-                      { color: muted },
-                      selecionada && { color: "#fff" },
-                    ]}
-                  >
-                    {op.label}
-                  </AppText>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
         </View>
 
         <View style={[styles.formCard, { backgroundColor: cardBg }]}>
@@ -945,23 +858,9 @@ const styles = StyleSheet.create({
   },
   formTitulo: { fontSize: 16 },
   formSub: { fontSize: 12.5, marginTop: 2, marginBottom: 14 },
-  fieldLabel: { fontSize: 11, marginBottom: 4 },
   campoClaro: {
     marginBottom: 10,
   },
-  segment: {
-    flexDirection: "row",
-    borderRadius: 16,
-    padding: 4,
-    marginTop: 4,
-  },
-  segmentBtn: {
-    flex: 1,
-    paddingVertical: 11,
-    borderRadius: 12,
-    alignItems: "center",
-  },
-  segmentText: { fontSize: 13 },
   btnSecundario: {
     height: 48,
     borderRadius: 16,

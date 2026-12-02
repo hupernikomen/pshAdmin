@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState, isValidElement } from "react";
 import {
   View,
   StyleSheet,
@@ -6,12 +6,23 @@ import {
   PanResponder,
   TouchableOpacity,
   Pressable,
+  LayoutAnimation,
+  Platform,
+  UIManager,
 } from "react-native";
 import Ionicons from "react-native-vector-icons/Ionicons";
 import { usePreferencias } from "../context/PreferenciasContext";
 import { useTheme } from "@react-navigation/native";
 import AppText from "./AppText";
 import ValorOculto from "./ValorOculto";
+import ValorFormatado from "./ValorFormatado";
+
+if (
+  Platform.OS === "android" &&
+  UIManager.setLayoutAnimationEnabledExperimental
+) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
 
 const ACTION_WIDTH = 64;
 const OPEN_THRESHOLD = 40;
@@ -23,6 +34,8 @@ export default function SwipeCard({
   title = "",
   subtitle = "",
   value = "",
+  valueVariant,
+  colorirValorPorSinal = false,
   actions = [],
   open = false,
   onOpenChange,
@@ -32,6 +45,8 @@ export default function SwipeCard({
 }) {
   const { colors, dark } = useTheme();
   const { ocultarValores } = usePreferencias();
+
+  const [expanded, setExpanded] = useState(false);
 
   const muted = colors.muted || "#888";
   const text = colors.text || "#1f2933";
@@ -49,7 +64,7 @@ export default function SwipeCard({
       friction: 9,
       tension: 80,
     }).start();
-  }, [open, maxOpen]);
+  }, [open, maxOpen, translateX]);
 
   function fechar() {
     onOpenChange?.(false);
@@ -78,6 +93,12 @@ export default function SwipeCard({
   function toggle() {
     if (open) fechar();
     else abrir();
+  }
+
+  function toggleExpandirObservacoes() {
+    if (!subtitle && typeof title !== "string") return;
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setExpanded((prev) => !prev);
   }
 
   const panResponder = useRef(
@@ -109,6 +130,43 @@ export default function SwipeCard({
 
   const backgroundContainer = dark ? "#292929" : "#eaeef2";
 
+  function renderValor() {
+    if (isValidElement(value)) return value;
+
+    if (ocultarValores) {
+      return <ValorOculto size="medium" style={{ alignSelf: "center" }} />;
+    }
+
+    const valorComoNumero =
+      typeof value === "number"
+        ? value
+        : valueVariant
+        ? Number(String(value).replace(",", "."))
+        : NaN;
+
+    if (Number.isFinite(valorComoNumero)) {
+      return (
+        <ValorFormatado
+          valor={valorComoNumero}
+          variant={valueVariant || "sinal"}
+          colorirPorSinal={colorirValorPorSinal}
+          appTextProps={{ variant: "medium", numberOfLines: 1 }}
+          style={[styles.value, { color: text }]}
+        />
+      );
+    }
+
+    return (
+      <AppText
+        variant="medium"
+        style={[styles.value, { color: text }]}
+        numberOfLines={1}
+      >
+        {value}
+      </AppText>
+    );
+  }
+
   return (
     <View style={styles.wrap}>
       {qtd > 0 && (
@@ -138,7 +196,11 @@ export default function SwipeCard({
                   color="#fff"
                 />
                 {!!a.label && (
-                  <AppText variant="medium" style={styles.actionLabel} numberOfLines={1}>
+                  <AppText
+                    variant="medium"
+                    style={styles.actionLabel}
+                    numberOfLines={1}
+                  >
                     {a.label}
                   </AppText>
                 )}
@@ -155,30 +217,33 @@ export default function SwipeCard({
         ]}
         {...panResponder.panHandlers}
       >
-        <Pressable onPress={toggle} style={styles.cardInner}>
+        <Pressable
+          onPress={toggle}
+          onLongPress={toggleExpandirObservacoes}
+          delayLongPress={260}
+          style={styles.cardInner}
+        >
           <View style={[styles.iconCircle, { backgroundColor: tint }]}>
             <Ionicons name={icon} size={18} color={iconColor} />
           </View>
 
           <View style={styles.center}>
             <View style={styles.titleRow}>
-              <AppText variant="medium" style={[styles.title, { color: text }]} numberOfLines={1}>
+              <AppText
+                variant="medium"
+                style={[styles.title, { color: text }]}
+                numberOfLines={expanded ? undefined : 1}
+              >
                 {title}
               </AppText>
-              {ocultarValores ? (
-                <ValorOculto size="medium" style={{ alignSelf: "center" }} />
-              ) : (
-                <AppText variant="medium" style={[styles.value, { color: text }]} numberOfLines={1}>
-                  {value}
-                </AppText>
-              )}
+              {renderValor()}
             </View>
 
             <View style={styles.subRow}>
               <AppText
                 variant="light"
                 style={[styles.subtitle, { color: muted }]}
-                numberOfLines={2}
+                numberOfLines={expanded ? undefined : 2}
                 ellipsizeMode="tail"
               >
                 {subtitle}
@@ -247,8 +312,8 @@ const styles = StyleSheet.create({
     color: "#fff",
   },
   card: {
-    paddingVertical:3,
     borderRadius: 21,
+    paddingHorizontal: 6,
     overflow: "hidden",
   },
   cardInner: {

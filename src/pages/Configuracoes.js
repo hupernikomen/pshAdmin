@@ -1,7 +1,7 @@
 /**
  * RESPONSABILIDADE DESTE ARQUIVO (Page):
  * Tela de Configurações do App e da Igreja Ativa.
- * - Permite gerenciar o nome da igreja e definir o saldo inicial financeiro.
+ * - Permite gerenciar o nome da igreja, definir o saldo inicial financeiro e configurar a chave Pix padrão do caixa.
  * - Controla as configurações de privacidade e ocultação de nomes de dizimistas no documento da igreja.
  * - Gerencia o fluxo de agendamento, cancelamento de exclusão definitiva e criação de nova igreja.
  */
@@ -20,10 +20,13 @@ import {
   Platform,
 } from "react-native";
 import { useTheme, useFocusEffect } from "@react-navigation/native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   collection,
   addDoc,
   doc,
+  getDoc,
+  setDoc,
   updateDoc,
   getDocs,
   query,
@@ -35,10 +38,13 @@ import { useAppAlert } from "../context/AlertContext";
 import { PLAN_CONFIG } from "../constants/appConfig";
 import { useFinanceiro } from "../context/FinanceiroContext";
 import { useIgreja } from "../context/IgrejaContext";
+import { arred, parseNumero } from "../utils/financeiro";
+import { CONFIG_PIX_TESTE } from "../services/caixaService";
 import AppText from "../componentes/AppText";
 
 const DIAS_EXCLUSAO = PLAN_CONFIG.DIAS_EXCLUSAO_IGREJA || 3;
 const MS_DIAS_EXCLUSAO = DIAS_EXCLUSAO * 24 * 60 * 60 * 1000;
+const CHAVE_CONFIG_CAIXA_QR = "@tig_config_caixa_qr";
 
 const PRIVACIDADE_PADRAO = {
   ocultarNomesDoadores: true,
@@ -62,28 +68,6 @@ function resolverPrivacidade(privacidadeSalva) {
         ? p.ocultarNomesLeitores
         : PRIVACIDADE_PADRAO.ocultarNomesLeitores,
   };
-}
-
-function parseNumero(txt) {
-  if (txt === null || txt === undefined) return 0;
-  let s = String(txt).trim();
-  if (!s) return 0;
-  if (s.includes(",") && s.includes(".")) {
-    s = s.replace(/\./g, "").replace(",", ".");
-  } else if (s.includes(",")) {
-    s = s.replace(",", ".");
-  } else if (s.includes(".")) {
-    const parts = s.split(".");
-    if (!(parts.length === 2 && parts[1].length <= 2)) {
-      s = s.replace(/\./g, "");
-    }
-  }
-  const n = Number(s);
-  return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
-}
-
-function arred(v) {
-  return Math.round((Number(v) || 0) * 100) / 100;
 }
 
 function formatarData(ts) {
@@ -117,6 +101,8 @@ export default function Configuracoes() {
   const [nome, setNome] = useState("");
   const [saldoInicialId, setSaldoInicialId] = useState(null);
   const [valorSaldo, setValorSaldo] = useState("");
+  const [chavePix, setChavePix] = useState(CONFIG_PIX_TESTE.chavePix);
+  const [configPixBase, setConfigPixBase] = useState(null);
   const [carregando, setCarregando] = useState(true);
   const [criando, setCriando] = useState(false);
   const [processandoExclusao, setProcessandoExclusao] = useState(false);
@@ -132,8 +118,11 @@ export default function Configuracoes() {
   const nomeSalvoRef = useRef("");
   const saldoSalvoRef = useRef(null);
   const saldoIdRef = useRef(null);
+  const chavePixSalvaRef = useRef(CONFIG_PIX_TESTE.chavePix);
+  const configPixBaseRef = useRef(null);
   const nomeAtualRef = useRef("");
   const valorAtualRef = useRef("");
+  const chavePixAtualRef = useRef(CONFIG_PIX_TESTE.chavePix);
   const salvandoRef = useRef(false);
   const privacidadeRef = useRef(privacidadeIgreja);
 
@@ -164,26 +153,25 @@ export default function Configuracoes() {
   }, [valorSaldo]);
 
   useEffect(() => {
+    chavePixAtualRef.current = chavePix;
+  }, [chavePix]);
+
+  useEffect(() => {
     saldoIdRef.current = saldoInicialId;
   }, [saldoInicialId]);
+
+  useEffect(() => {
+    configPixBaseRef.current = configPixBase;
+  }, [configPixBase]);
 
   useEffect(() => {
     privacidadeRef.current = privacidadeIgreja;
   }, [privacidadeIgreja]);
 
   useEffect(() => {
-    if (!igrejaAtiva?.privacidade) return;
-    const resolvida = resolverPrivacidade(igrejaAtiva.privacidade);
-    setPrivacidadeIgreja((atual) => {
-      if (
-        atual.ocultarNomesDoadores === resolvida.ocultarNomesDoadores &&
-        atual.ocultarNomesApp === resolvida.ocultarNomesApp &&
-        atual.ocultarNomesLeitores === resolvida.ocultarNomesLeitores
-      ) {
-        return atual;
-      }
-      return resolvida;
-    });
+    const resolvida = resolverPrivacidade(igrejaAtiva?.privacidade);
+    privacidadeRef.current = resolvida;
+    setPrivacidadeIgreja(resolvida);
   }, [
     igrejaId,
     igrejaAtiva?.privacidade?.ocultarNomesDoadores,
@@ -209,8 +197,35 @@ export default function Configuracoes() {
         saldoSalvoRef.current = null;
         saldoIdRef.current = null;
         valorAtualRef.current = "";
+        setChavePix(CONFIG_PIX_TESTE.chavePix);
+        chavePixSalvaRef.current = CONFIG_PIX_TESTE.chavePix;
+        chavePixAtualRef.current = CONFIG_PIX_TESTE.chavePix;
+        setConfigPixBase(null);
+        configPixBaseRef.current = null;
         return;
       }
+
+      let configPadrao = null;
+      try {
+        const brutoLocal = await AsyncStorage.getItem(
+          `${CHAVE_CONFIG_CAIXA_QR}_${igrejaId}`
+        );
+        if (brutoLocal) {
+          configPadrao = JSON.parse(brutoLocal);
+        }
+      } catch {}
+
+      try {
+        const snapConfig = await getDoc(
+          doc(db, "configuracoesCaixaQr", igrejaId)
+        );
+        if (snapConfig.exists()) {
+          configPadrao = {
+            ...(configPadrao || {}),
+            ...(snapConfig.data() || {}),
+          };
+        }
+      } catch {}
 
       const q = query(
         collection(db, "registros"),
@@ -236,6 +251,15 @@ export default function Configuracoes() {
         saldoIdRef.current = d.id;
         valorAtualRef.current = txt;
       }
+
+      const chaveSalva = String(
+        configPadrao?.chavePix || CONFIG_PIX_TESTE.chavePix
+      ).trim();
+      setConfigPixBase(configPadrao);
+      configPixBaseRef.current = configPadrao;
+      setChavePix(chaveSalva);
+      chavePixSalvaRef.current = chaveSalva;
+      chavePixAtualRef.current = chaveSalva;
     } catch (e) {
       console.log("Erro carregar Configurações:", e);
     } finally {
@@ -400,6 +424,73 @@ export default function Configuracoes() {
     }
   }
 
+  async function persistirChavePix(textoChave) {
+    if (semIgreja || !podeFinanceiro || !igrejaId || exclusaoAgendada) return;
+
+    const chaveLimpa = String(textoChave || "").trim();
+    if (!chaveLimpa) {
+      setChavePix(chavePixSalvaRef.current);
+      return;
+    }
+    if (chaveLimpa === chavePixSalvaRef.current) return;
+    if (salvandoRef.current) return;
+
+    try {
+      salvandoRef.current = true;
+      const baseAtual = configPixBaseRef.current || {};
+      const recebedorLimpo = String(
+        baseAtual.nomeRecebedor ||
+          CONFIG_PIX_TESTE.nomeRecebedor ||
+          igrejaAtiva?.nome ||
+          ""
+      ).trim();
+
+      const payloadPadrao = {
+        ...baseAtual,
+        igrejaId,
+        nomeCaixa:
+          String(baseAtual.nomeCaixa || nomeAtualRef.current || "").trim() ||
+          "Caixa Principal",
+        chavePix: chaveLimpa,
+        nomeRecebedor: recebedorLimpo || CONFIG_PIX_TESTE.nomeRecebedor,
+        caixaIdPadrao: baseAtual.caixaIdPadrao || "",
+        atualizadoEm: Date.now(),
+      };
+
+      try {
+        await AsyncStorage.setItem(
+          `${CHAVE_CONFIG_CAIXA_QR}_${igrejaId}`,
+          JSON.stringify(payloadPadrao)
+        );
+      } catch {}
+
+      await setDoc(doc(db, "configuracoesCaixaQr", igrejaId), payloadPadrao, {
+        merge: true,
+      });
+
+      if (baseAtual.caixaIdPadrao) {
+        try {
+          await updateDoc(doc(db, "caixasQr", baseAtual.caixaIdPadrao), {
+            chavePix: chaveLimpa,
+            nomeRecebedor: payloadPadrao.nomeRecebedor,
+            atualizadoEm: Date.now(),
+          });
+        } catch {}
+      }
+
+      chavePixSalvaRef.current = chaveLimpa;
+      configPixBaseRef.current = payloadPadrao;
+      setConfigPixBase(payloadPadrao);
+    } catch (e) {
+      showAlert({
+        title: "Erro",
+        message: e?.message || "Não foi possível salvar a chave Pix.",
+      });
+    } finally {
+      salvandoRef.current = false;
+    }
+  }
+
   async function handleTogglePrivacidade(campo, novoValor) {
     if (semIgreja || !podeFinanceiro || !igrejaId || exclusaoAgendada) {
       return;
@@ -538,10 +629,13 @@ export default function Configuracoes() {
       return () => {
         if (!semIgreja) {
           if (isAdmin) persistirNome(nomeAtualRef.current);
-          if (podeFinanceiro) persistirSaldo(valorAtualRef.current);
+          if (podeFinanceiro) {
+            persistirSaldo(valorAtualRef.current);
+            persistirChavePix(chavePixAtualRef.current);
+          }
         }
       };
-    }, [semIgreja, isAdmin, podeFinanceiro, uid, igrejaId])
+    }, [semIgreja, isAdmin, podeFinanceiro, uid, igrejaId, exclusaoAgendada])
   );
 
   if (carregando) {
@@ -715,6 +809,36 @@ export default function Configuracoes() {
               />
             </View>
           </View>
+
+          <View
+            style={[styles.separator, { backgroundColor: colors.border }]}
+          />
+
+          <View style={styles.row}>
+            <AppText
+              variant="light"
+              style={[styles.rowLabel, { color: colors.text }]}
+            >
+              Chave Pix
+            </AppText>
+            <TextInput
+              style={[
+                styles.rowInput,
+                { color: colors.text },
+                (!podeFinanceiro || exclusaoAgendada) && styles.inputDisabled,
+              ]}
+              value={chavePix}
+              onChangeText={setChavePix}
+              placeholder="E-mail, CPF/CNPJ, telefone ou aleatória"
+              placeholderTextColor={placeholder}
+              autoCapitalize="none"
+              editable={podeFinanceiro && !exclusaoAgendada}
+              textAlign="right"
+              onBlur={() => persistirChavePix(chavePix)}
+              returnKeyType="done"
+              onSubmitEditing={() => persistirChavePix(chavePix)}
+            />
+          </View>
         </View>
 
         {podeFinanceiro && (
@@ -743,7 +867,7 @@ export default function Configuracoes() {
                   disabled={exclusaoAgendada}
                   trackColor={{
                     false: dark ? "#555" : "#ccc",
-                    true: dark ? "#555555" : "#ccc",
+                    true: dark ? "#555" : "#ccc",
                   }}
                   thumbColor={
                     privacidadeIgreja.ocultarNomesDoadores
@@ -774,7 +898,7 @@ export default function Configuracoes() {
                   disabled={exclusaoAgendada}
                   trackColor={{
                     false: dark ? "#555" : "#ccc",
-                    true: dark ? "#555555" : "#ccc",
+                    true: dark ? "#555" : "#ccc",
                   }}
                   thumbColor={
                     privacidadeIgreja.ocultarNomesApp ? principal : "#f4f3f4"
@@ -802,8 +926,8 @@ export default function Configuracoes() {
                   }
                   disabled={exclusaoAgendada}
                   trackColor={{
-                    false: dark ? "#555555" : "#ccc",
-                    true: dark ? "#555555" : "#ccc",
+                    false: dark ? "#555" : "#ccc",
+                    true: dark ? "#555" : "#ccc",
                   }}
                   thumbColor={
                     privacidadeIgreja.ocultarNomesLeitores

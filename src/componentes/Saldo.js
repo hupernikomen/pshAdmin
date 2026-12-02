@@ -3,13 +3,11 @@ import { useEffect, useRef, useState } from "react";
 import { View, TouchableOpacity, StyleSheet, Animated } from "react-native";
 import Ionicons from "react-native-vector-icons/Ionicons";
 import { useNavigation, useTheme } from "@react-navigation/native";
-import { usePreferencias } from "../context/PreferenciasContext";
 import { useIgreja } from "../context/IgrejaContext";
 import AppText from "./AppText";
-import ValorOculto from "./ValorOculto";
+import ValorFormatado from "./ValorFormatado";
 
 const ABAS = ["saldo", "caixinhas"];
-const CARD_HEIGHT = 135;
 
 export default function Saldo({
   saldoAtual,
@@ -19,7 +17,6 @@ export default function Saldo({
   qtdCaixinhas,
 }) {
   const { colors } = useTheme();
-  const { formatoMoeda, ocultarValores } = usePreferencias();
   const { podeEditarFinanceiro } = useIgreja();
   const navigation = useNavigation();
 
@@ -28,24 +25,9 @@ export default function Saldo({
 
   const slide = useRef(new Animated.Value(0)).current;
 
-  const formatarNumero = (v) =>
-    formatoMoeda
-      ? formatoMoeda.format(Math.abs(Number(v) || 0))
-      : Math.abs(Number(v) || 0).toFixed(2).replace(".", ",");
-
-  const fmt = (v) => {
-    const num = Number(v) || 0;
-    const prefixo = num < 0 ? "-R$ " : "R$ ";
-    return `${prefixo}${formatarNumero(num)}`;
-  };
-
-  const fmtComSinal = (v) => {
-    const num = Number(v) || 0;
-    const sinal = num < 0 ? "-" : "+";
-    return `${sinal}${formatarNumero(num)}`;
-  };
-
-  const temPermissaoEscrita = podeEditarFinanceiro ? podeEditarFinanceiro() : true;
+  const temPermissaoEscrita = podeEditarFinanceiro
+    ? podeEditarFinanceiro()
+    : true;
   const saldoEmAlta = (Number(saldoAtual) || 0) > (Number(saldoAnterior) || 0);
   const corTendencia = saldoEmAlta
     ? colors.entrada || "#16A34A"
@@ -83,7 +65,7 @@ export default function Saldo({
                 variant={ativo ? "bold" : "regular"}
                 style={[
                   styles.tabText,
-                  { color: ativo  ? colors.text :colors.suave },
+                  { color: ativo ? colors.text : colors.suave },
                   ativo && styles.tabTextActive,
                 ]}
               >
@@ -128,22 +110,22 @@ export default function Saldo({
                       />
                     </View>
 
-                    {ocultarValores ? (
-                      <ValorOculto size="large" style={{ marginVertical: 6 }} />
-                    ) : (
-                      <AppText
-                        variant="bold"
-                        style={[styles.balanceValue, { color: colors.text }]}
-                      >
-                        {fmt(caixaGeral)}
-                      </AppText>
-                    )}
+                    <ValorFormatado
+                      valor={caixaGeral}
+                      variant="moeda"
+                      ocultoSize="large"
+                      ocultoStyle={{ marginVertical: 6 }}
+                      style={[styles.balanceValue, { color: colors.text }]}
+                    />
                   </View>
 
                   {temPermissaoEscrita && (
                     <TouchableOpacity
                       onPress={() => navigation.navigate("Registro")}
-                      style={[styles.addBtn, { backgroundColor: colors.principal }]}
+                      style={[
+                        styles.addBtn,
+                        { backgroundColor: colors.principal },
+                      ]}
                       activeOpacity={0.8}
                     >
                       <Ionicons name="add" size={22} color="#fff" />
@@ -152,25 +134,28 @@ export default function Saldo({
                 </View>
 
                 <View style={styles.balanceMiddle}>
-                  <View style={{ alignItems: "flex-end", flexDirection:"row", gap:3 }}>
+                  <View
+                    style={{
+                      alignItems: "flex-end",
+                      flexDirection: "row",
+                      gap: 3,
+                    }}
+                  >
                     <AppText
                       variant="light"
                       style={[styles.miniLabel, { color: colors.text }]}
                     >
-                      Anterior 
+                      Anterior
                     </AppText>
-                    {ocultarValores ? (
-                      <ValorOculto size="medium" style={{ alignSelf: "flex-end" }} />
-                    ) : (
-                      <AppText
-                        variant="medium"
-                        style={[styles.miniValue, { color: colors.text }]}
-                      >
-                        {fmt(saldoAnterior)}
-                      </AppText>
-                    )}
+                    <ValorFormatado
+                      valor={saldoAnterior}
+                      variant="moeda"
+                      ocultoSize="medium"
+                      ocultoStyle={{ alignSelf: "flex-end" }}
+                      appTextProps={{ variant: "medium" }}
+                      style={[styles.miniValue, { color: colors.text }]}
+                    />
                   </View>
-
                 </View>
               </View>
             </View>
@@ -180,23 +165,22 @@ export default function Saldo({
               <View style={styles.balanceCard}>
                 <View style={styles.balanceTop}>
                   <View>
- 
-                    {ocultarValores ? (
-                      <ValorOculto size="large" style={{ marginVertical: 6 }} />
-                    ) : (
-                      <AppText
-                        variant="bold"
-                        style={[styles.balanceValue, { color: colors.text }]}
-                      >
-                        {fmt(emCaixinhas)}
-                      </AppText>
-                    )}
+                    <ValorFormatado
+                      valor={emCaixinhas}
+                      variant="moeda"
+                      ocultoSize="large"
+                      ocultoStyle={{ marginVertical: 6 }}
+                      style={[styles.balanceValue, { color: colors.text }]}
+                    />
                   </View>
 
                   {temPermissaoEscrita && (
                     <TouchableOpacity
                       onPress={() => navigation.navigate("Caixinhas")}
-                      style={[styles.addBtn, { backgroundColor: colors.principal }]}
+                      style={[
+                        styles.addBtn,
+                        { backgroundColor: colors.principal },
+                      ]}
                       activeOpacity={0.8}
                     >
                       <Ionicons name="chevron-forward" size={22} color="#fff" />
@@ -216,7 +200,9 @@ export default function Saldo({
                       variant="light"
                       style={[styles.miniValue, { color: colors.text }]}
                     >
-                      {`${qtdCaixinhas || 0} ${qtdCaixinhas === 1 ? "ativa" : "ativas"}`}
+                      {`${qtdCaixinhas || 0} ${
+                        qtdCaixinhas === 1 ? "ativa" : "ativas"
+                      }`}
                     </AppText>
                   </View>
                 </View>
@@ -264,7 +250,7 @@ const styles = StyleSheet.create({
   },
   balanceCard: {
     padding: 18,
-    gap:7
+    gap: 7,
   },
   balanceTop: {
     flexDirection: "row",

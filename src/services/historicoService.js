@@ -48,9 +48,14 @@ function ehSaidaParcelada(item, parcelas) {
   return false;
 }
 
+function normalizarSaldoAposRegistro(valor) {
+  if (valor == null || valor === "") return null;
+  const num = typeof valor === "number" ? valor : Number(valor);
+  return Number.isFinite(num) ? num : null;
+}
+
 export function montarLinhasHistorico(
   dadosFinancas,
-  podeEditarEscrita,
   ocultarNomesApp,
   ocultarNomesLeitores,
   isLeitor
@@ -77,6 +82,9 @@ export function montarLinhasHistorico(
       ? item.valoresRecebidos
       : [];
     const parcelas = Array.isArray(item.parcelas) ? item.parcelas : [];
+    const saldoRegistroNum = normalizarSaldoAposRegistro(
+      item.saldoAposRegistro
+    );
 
     const totalParcelasRaw =
       Number(item.quantidadeParcelas) ||
@@ -86,7 +94,9 @@ export function montarLinhasHistorico(
 
     const isDizimo = item.tipo === "Dízimo";
     const ocultarDizimista =
-      isDizimo && (ocultarNomesApp || (isLeitor && ocultarNomesLeitores));
+      isDizimo &&
+      (Boolean(ocultarNomesApp) ||
+        (Boolean(isLeitor) && Boolean(ocultarNomesLeitores)));
 
     let descricaoFinal = item.descricao || item.tipo || "Sem descrição";
     if (ocultarDizimista) {
@@ -113,6 +123,8 @@ export function montarLinhasHistorico(
           data: tsPag,
           valorTotal: Number(p.valor) || 0,
           valorPagoTotal: Number(p.valor) || 0,
+          saldoAposRegistro:
+            normalizarSaldoAposRegistro(p.saldoAposRegistro) ?? saldoRegistroNum,
           status: "quitada",
           observacao: item.observacao || null,
           origemPagamento: p.origemPagamento || item.origemPagamento || null,
@@ -151,6 +163,9 @@ export function montarLinhasHistorico(
             data: tsPag,
             valorTotal: Number(p.valor) || 0,
             valorPagoTotal: Number(p.valor) || 0,
+            saldoAposRegistro:
+              normalizarSaldoAposRegistro(p.saldoAposRegistro) ??
+              saldoRegistroNum,
             status: "quitada",
             observacao: item.observacao || null,
             origemPagamento: p.origemPagamento || item.origemPagamento || null,
@@ -192,6 +207,8 @@ export function montarLinhasHistorico(
           observacao: item.observacao || null,
           valorTotal: Number(p.valor) || 0,
           valorRecebidoTotal: Number(p.valor) || 0,
+          saldoAposRegistro:
+            normalizarSaldoAposRegistro(p.saldoAposRegistro) ?? saldoRegistroNum,
           status: "quitada",
           registroPaiId: item.id,
           reg: createdAtPai,
@@ -214,6 +231,7 @@ export function montarLinhasHistorico(
       rowId: item.id,
       sortKey: sortBase,
       createdAt: createdAtPai,
+      saldoAposRegistro: saldoRegistroNum,
       observacao: item.observacao || null,
       reg: createdAtPai,
       parcelaNumero: null,

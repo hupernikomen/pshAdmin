@@ -1,4 +1,4 @@
-// src/services/qrComercioService.js
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   addDoc,
   arrayUnion,
@@ -24,6 +24,9 @@ export const CONFIG_PIX_TESTE = {
   descricaoPadrao: "VENDAS IGREJA",
 };
 
+const CHAVE_CAIXA_ATIVA = "@tig_caixa_ativa";
+const CHAVE_CAIXA_CACHE = "@tig_caixa_aberto_cache";
+const CHAVE_CONFIG_CAIXA_QR = "@tig_config_caixa_qr";
 const PRAZO_DEPOIS_DIAS = 30;
 
 function limparTextoPix(texto, maxLen, fallback = "IGREJA") {
@@ -62,6 +65,142 @@ function crc16Ccitt(payload) {
 
 function arredondarDois(valor) {
   return Math.round((Number(valor) || 0) * 100) / 100;
+}
+
+export function formatarMoedaBr(valor) {
+  const num = Number(valor) || 0;
+  return num.toLocaleString("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+  });
+}
+
+export function parsePrecoInput(texto) {
+  const limpo = String(texto || "")
+    .replace(/[^\d,.-]/g, "")
+    .replace(",", ".");
+  const n = parseFloat(limpo);
+  return Number.isFinite(n) ? n : 0;
+}
+
+export function normalizarSlugCaixa(texto) {
+  return String(texto || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-zA-Z0-9_-]/g, "_")
+    .replace(/_+/g, "_")
+    .replace(/^_|_$/g, "")
+    .toUpperCase();
+}
+
+export function montarChavesEscopoCaixa({
+  igrejaId,
+  caixaId = "",
+  nomeCaixa = "",
+  qrId = "",
+}) {
+  if (!igrejaId) {
+    return { escopo: "", chaveAtiva: "", chaveCache: "" };
+  }
+  let escopo = "PADRAO";
+  if (String(caixaId || "").trim()) {
+    escopo = `ID_${normalizarSlugCaixa(caixaId)}`;
+  } else if (String(nomeCaixa || "").trim()) {
+    escopo = `NOME_${normalizarSlugCaixa(nomeCaixa)}`;
+  } else if (String(qrId || "").trim()) {
+    escopo = `QR_${normalizarSlugCaixa(qrId)}`;
+  }
+  return {
+    escopo,
+    chaveAtiva: `${CHAVE_CAIXA_ATIVA}_${igrejaId}_${escopo}`,
+    chaveCache: `${CHAVE_CAIXA_CACHE}_${igrejaId}_${escopo}`,
+  };
+}
+
+export async function carregarConfigCaixaQr(igrejaId, qrId = "") {
+  if (!igrejaId) return { configPadrao: null, metaAcesso: null };
+
+  let configPadrao = null;
+  try {
+    const brutoLocal = await AsyncStorage.getItem(
+      `${CHAVE_CONFIG_CAIXA_QR}_${igrejaId}`
+    );
+    if (brutoLocal) configPadrao = JSON.parse(brutoLocal);
+  } catch {}
+
+  try {
+    const snap = await getDoc(doc(db, "configuracoesCaixaQr", igrejaId));
+    if (snap.exists()) {
+      configPadrao = { ...(configPadrao || {}), ...(snap.data() || {}) };
+      await AsyncStorage.setItem(
+        `${CHAVE_CONFIG_CAIXA_QR}_${igrejaId}`,
+        JSON.stringify(configPadrao)
+      );
+    }
+  } catch {}
+
+  let metaAcesso = null;
+  if (qrId) {
+    try {
+      const snapQr = await getDoc(doc(db, "acessosQr", qrId));
+      if (snapQr.exists()) metaAcesso = snapQr.data() || null;
+    } catch {}
+  }
+
+  return { configPadrao, metaAcesso };
+}
+
+export async function salvarCacheCaixaQr({ chaveCache, chaveAtiva, caixa }) {
+  if (!chaveCache || !caixa?.id) return;
+  try {
+    await AsyncStorage.setItem(chaveCache, JSON.stringify(caixa));
+    if (chaveAtiva) {
+      await AsyncStorage.setItem(chaveAtiva, caixa.id);
+    }
+  } catch {}
+}
+
+export async function lerCacheCaixaQr({
+  igrejaId,
+  idExplicitado = "",
+  nomeCaixaConfigurado = "",
+  chaveAtiva = "",
+  chaveCache = "",
+}) {
+  if (!igrejaId) return { idSalvo: idExplicitado, cacheCompativel: null };
+
+  let idSalvo = idExplicitado;
+  let cacheCompativel = null;
+
+  try {
+    if (!idSalvo && chaveAtiva) {
+      idSalvo = (await AsyncStorage.getItem(chaveAtiva)) || "";
+    }
+    if (chaveCache) {
+      const bruto = await AsyncStorage.getItem(chaveCache);
+      if (bruto) {
+        const cached = JSON.parse(bruto);
+        const mesmoId = !idExplicitado || cached?.id === idExplicitado;
+        const mesmoNome =
+          !nomeCaixaConfigurado ||
+          !cached?.nomeCaixa ||
+          normalizarSlugCaixa(cached.nomeCaixa) ===
+            normalizarSlugCaixa(nomeCaixaConfigurado);
+
+        if (
+          cached?.igrejaId === igrejaId &&
+          cached?.status === "aberto" &&
+          mesmoId &&
+          mesmoNome
+        ) {
+          cacheCompativel = cached;
+          if (!idSalvo && cached?.id) idSalvo = cached.id;
+        }
+      }
+    }
+  } catch {}
+
+  return { idSalvo, cacheCompativel };
 }
 
 async function resolverNomeCaixaLiberacaoQr(caixa) {
@@ -358,6 +497,90 @@ export async function registrarVendaNoCaixaQr({
   };
 }
 
+export async function fecharVendaCaixaQr({
+  igrejaId,
+  igrejaNome,
+  qrId,
+  caixaAberto,
+  idExplicitado = "",
+  caixaIdAtual = "",
+  itensCesta = [],
+  total = 0,
+  formaPagamento = "especie",
+  nomeComprador = "",
+  nomeCaixaExibicao = "Caixa",
+}) {
+  const compradorTrim = String(nomeComprador || "").trim();
+  const itensNormalizados = itensCesta.map((entry) => ({
+    ...entry,
+    produto: entry.produto?.avulso
+      ? { ...entry.produto, id: "avulso", nome: "Valor avulso" }
+      : entry.produto,
+  }));
+
+  const caixaGarantido =
+    caixaAberto && caixaAberto.status === "aberto"
+      ? caixaAberto
+      : await obterOuCriarCaixaAberto({
+          igrejaId,
+          igrejaNome,
+          qrId,
+          caixaIdPreferencial:
+            idExplicitado || caixaIdAtual || gerarIdCaixaQr(igrejaId),
+        });
+
+  const resultado = await registrarVendaNoCaixaQr({
+    igrejaId,
+    igrejaNome,
+    qrId,
+    caixaId: caixaGarantido?.id || "",
+    itensCesta: itensNormalizados,
+    total,
+    formaPagamento,
+    nomeComprador: formaPagamento === "depois" ? compradorTrim : "",
+  });
+
+  const baseAnterior = caixaAberto || caixaGarantido || {};
+  const totalAnterior = Number(baseAnterior.totalGeral || 0);
+  const caixaRetornado = resultado?.caixa;
+  const totalRetornado = Number(caixaRetornado?.totalGeral || 0);
+
+  const caixaAtualizado =
+    caixaRetornado && totalRetornado > totalAnterior
+      ? { ...caixaRetornado, status: "aberto" }
+      : {
+          ...baseAnterior,
+          ...(caixaRetornado || {}),
+          id: caixaRetornado?.id || caixaGarantido?.id || baseAnterior.id,
+          status: "aberto",
+          totalEspecie: arredondarDois(
+            Number(baseAnterior.totalEspecie || 0) +
+              (formaPagamento === "especie" ? total : 0)
+          ),
+          totalPix: arredondarDois(
+            Number(baseAnterior.totalPix || 0) +
+              (formaPagamento === "pix" ? total : 0)
+          ),
+          totalDepois: arredondarDois(
+            Number(baseAnterior.totalDepois || 0) +
+              (formaPagamento === "depois" ? total : 0)
+          ),
+          totalGeral: arredondarDois(totalAnterior + total),
+        };
+
+  const formaLabel =
+    formaPagamento === "pix"
+      ? "PIX"
+      : formaPagamento === "depois"
+      ? `Pagar Depois · ${compradorTrim}`
+      : "Espécie";
+
+  return {
+    caixaAtualizado,
+    mensagemConfirmacao: `Registro de ${formatarMoedaBr(total)} (${formaLabel}) adicionado ao ${nomeCaixaExibicao}.`,
+  };
+}
+
 export async function listarCaixasPendentesAprovacaoQr(igrejaId) {
   if (!igrejaId) return [];
 
@@ -397,12 +620,7 @@ export async function aprovarOuRejeitarCaixaQr({
   const caixaRef = doc(db, "caixasQr", caixa.id);
 
   if (acao === "rejeitar") {
-    await updateDoc(caixaRef, {
-      status: "rejeitado",
-      rejeitadoEm: agora,
-      rejeitadoPor: userId,
-      atualizadoEm: agora,
-    });
+    await deleteDoc(caixaRef);
     return { status: "rejeitado", totalConfirmado: 0, qtdDepois: 0 };
   }
 

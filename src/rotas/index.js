@@ -23,9 +23,9 @@ import StatusPlanoScreen from "../pages/StatusPlanoScreen";
 import EscolherPlanoScreen from "../pages/EscolherPlanoScreen";
 import DetalhePlanoScreen from "../pages/DetalhePlanoScreen";
 import PagamentoPixScreen from "../pages/PagamentoPixScreen";
-// import GerarQrAcesso from "../pages/GerarQrAcesso";
-import PaginaQr from "../pages/PaginaQr";
-import ConfigurarCaixaQrPage from "../pages/ConfigurarCaixaQrPage";
+import Caixa from "../pages/Caixa";
+import ConfiguraCaixa from "../pages/ConfiguraCaixa";
+import DespesasFixas from "../pages/DespesasFixas"
 
 const Stack = createNativeStackNavigator();
 
@@ -152,8 +152,8 @@ export default function Rotas() {
             />
 
             <Stack.Screen
-              name="ConfigurarCaixaQrPage"
-              component={ConfigurarCaixaQrPage}
+              name="ConfiguraCaixa"
+              component={ConfiguraCaixa}
               options={{ title: "Configurar Vendas" }}
             />
 
@@ -182,12 +182,17 @@ export default function Rotas() {
               component={PagamentoPixScreen}
               options={{ title: "Pagamento Pix" }}
             />
+            <Stack.Screen
+              name="DespesasFixas"
+              component={DespesasFixas}
+              options={{ title: "Despesas Fixas" }}
+            />
           </>
         )}
 
         <Stack.Screen
-          name="PaginaQr"
-          component={PaginaQr}
+          name="Caixa"
+          component={Caixa}
           options={{
             title: isSessaoQrAtiva
               ? sessaoQr?.nomeCaixa || "Caixa Vendas"

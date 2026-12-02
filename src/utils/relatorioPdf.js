@@ -3,6 +3,7 @@ import { Platform } from "react-native";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import RNFS from "react-native-fs";
 import Share from "react-native-share";
+import { isDizimo } from "../services/dizimosService";
 
 // Paleta inteiramente em Preto e Branco / Tons de Cinza
 const C = {
@@ -32,11 +33,6 @@ function normalizarTexto(v) {
     .replace(/[\u0300-\u036f]/g, "")
     .trim()
     .toLowerCase();
-}
-
-function isDizimo(item) {
-  const t = normalizarTexto(item.tipo);
-  return t.includes("dizimo");
 }
 
 function isOferta(item) {
@@ -90,8 +86,7 @@ function diaDoRegistro(ts) {
   return String(d.getDate()).padStart(2, "0");
 }
 
-function labelMovimento(item, ocultarNomes = true) {
-  if (ocultarNomes && isDizimo(item)) return "Dízimo";
+function labelMovimento(item) {
   const desc = String(item.descricao || "").trim();
   if (desc) return desc;
   return String(item.tipo || "Movimento");
@@ -1006,7 +1001,11 @@ export async function exportarRelatorioPDF({
   yRight = contentTop;
   drawRightHeader();
 
-  const hist = (historicoPeriodo || []).filter((item) => valorMovimento(item) > 0);
+  const hist = (historicoPeriodo || []).filter((item) => {
+    if (valorMovimento(item) <= 0) return false;
+    if (ocultarNomesDoadores && isDizimo(item)) return false;
+    return true;
+  });
 
   if (!hist.length) {
     page.drawText(safe("Nenhum lançamento."), {
@@ -1020,7 +1019,7 @@ export async function exportarRelatorioPDF({
     for (let i = 0; i < hist.length; i++) {
       const item = hist[i];
       const dia = diaDoRegistro(item.data);
-      const lab = labelMovimento(item, ocultarNomesDoadores);
+      const lab = labelMovimento(item);
       const valor = valorMovimento(item);
       const isEnt = item.tipoMovimento === "entrada";
       const valorTxt = moneyComSinal(formatoMoeda, valor, isEnt ? "pos" : "neg");

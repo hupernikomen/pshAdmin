@@ -6,40 +6,7 @@
  * - Valida ordem de pagamento de parcelas e verifica prestações já quitadas.
  */
 import { arred } from "../utils/financeiro";
-
-export function montarDevolucoesCaixinha(item) {
-  const map = new Map();
-  const add = (cxId, valor) => {
-    if (!cxId || !(valor > 0)) return;
-    map.set(cxId, arred((map.get(cxId) || 0) + valor));
-  };
-
-  const pagos = Array.isArray(item.valoresPagos) ? item.valoresPagos : [];
-  pagos.forEach((p) => {
-    if (p?.origemPagamento === "caixinha" && p.caixinhaId) {
-      add(p.caixinhaId, Number(p.valor) || 0);
-    }
-  });
-
-  const parcelas = Array.isArray(item.parcelas) ? item.parcelas : [];
-  parcelas.forEach((p) => {
-    if (
-      p?.status === "paga" &&
-      p?.origemPagamento === "caixinha" &&
-      p.caixinhaId
-    ) {
-      const ja = pagos.some(
-        (vp) =>
-          vp.parcelaNumero === p.numero &&
-          vp.origemPagamento === "caixinha" &&
-          vp.caixinhaId === p.caixinhaId
-      );
-      if (!ja) add(p.caixinhaId, Number(p.valor) || 0);
-    }
-  });
-
-  return map;
-}
+export { montarDevolucoesCaixinha } from "./editarRegistroService";
 
 export function proximaParcelaAberta(item) {
   const parcelas = Array.isArray(item?.parcelas) ? item.parcelas : [];
@@ -61,7 +28,9 @@ export function temPrestacaoPaga(item) {
   if (pagoTotal > 0) return true;
 
   const parcelas = Array.isArray(item.parcelas) ? item.parcelas : [];
-  return parcelas.some((p) => p.status === "paga" || p.status === "quitada" || !!p.pagoEm);
+  return parcelas.some(
+    (p) => p.status === "paga" || p.status === "quitada" || !!p.pagoEm
+  );
 }
 
 export function montarItensAPagar(dadosFinancas) {

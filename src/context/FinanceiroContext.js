@@ -1,9 +1,10 @@
 /**
  * RESPONSABILIDADE DESTE CONTEXTO:
- * Gerencia todas as operações financeiras, saldos, reservas e lixeira da igreja ativa:
+ * Gerencia todas as operações financeiras, saldos, reservas, despesas fixas e lixeira da igreja ativa:
  * - Busca e mantém o histórico de registros financeiros (entradas e saídas)
  * - Calcula saldo realizado, saldo disponível (caixa livre), a receber, a pagar e projeções
  * - Gerencia Caixinhas e Reservas (carregar, criar, depositar, retirar, excluir, configurar e autocriar reserva)
+ * - Gerencia Despesas Fixas da igreja ativa
  * - Controla registros enviados para a Lixeira
  * - Fornece formatadores monetários e auxiliares de data financeira
  */
@@ -33,6 +34,10 @@ import {
   calcularSaldoRealizado,
   totaisPendentes,
 } from "../utils/financeiro";
+import {
+  listarDespesasFixas,
+  enriquecerDespesaFixa,
+} from "../services/despesasFixasService";
 
 export const FinanceiroContext = createContext({});
 
@@ -63,6 +68,7 @@ export function FinanceiroProvider({ children }) {
 
   const [caixinhas, setCaixinhas] = useState([]);
   const [totalReservado, setTotalReservado] = useState(0);
+  const [despesasFixas, setDespesasFixas] = useState([]);
   const [financasProntas, setFinancasProntas] = useState(false);
 
   const criandoReservaRef = useRef(false);
@@ -79,6 +85,7 @@ export function FinanceiroProvider({ children }) {
     if (!igrejaAtiva?.id) {
       setDadosFinanceiros([]);
       setCaixinhas([]);
+      setDespesasFixas([]);
       setSaldo(0);
       setTotalReservado(0);
       setFinancasProntas(true);
@@ -89,7 +96,11 @@ export function FinanceiroProvider({ children }) {
     (async () => {
       setFinancasProntas(false);
       try {
-        await Promise.all([HistoricoMovimentos(), CarregarCaixinhas()]);
+        await Promise.all([
+          HistoricoMovimentos(),
+          CarregarCaixinhas(),
+          CarregarDespesasFixas(),
+        ]);
       } finally {
         if (!cancelled) setFinancasProntas(true);
       }
@@ -99,6 +110,27 @@ export function FinanceiroProvider({ children }) {
       cancelled = true;
     };
   }, [igrejaAtiva?.id]);
+
+  async function CarregarDespesasFixas() {
+    const igrejaId = getIgrejaId();
+    if (!igrejaId) {
+      setDespesasFixas([]);
+      return [];
+    }
+
+    try {
+      const lista = await listarDespesasFixas(igrejaId);
+      const enriquecidas = (lista || []).map((item) =>
+        enriquecerDespesaFixa(item)
+      );
+      setDespesasFixas(enriquecidas);
+      return enriquecidas;
+    } catch (e) {
+      console.log("Erro CarregarDespesasFixas:", e);
+      setDespesasFixas([]);
+      return [];
+    }
+  }
 
   async function HistoricoMovimentos() {
     const igrejaId = getIgrejaId();
@@ -395,6 +427,12 @@ export function FinanceiroProvider({ children }) {
     (Number(saldo) || 0) + totalAReceber - totalAPagar
   );
 
+  const totalDespesasFixas = arredondarMoney(
+    (despesasFixas || [])
+      .filter((fx) => fx && fx.ativo !== false)
+      .reduce((acc, fx) => acc + (Number(fx.valorFixo) || 0), 0)
+  );
+
   return (
     <FinanceiroContext.Provider
       value={{
@@ -405,8 +443,10 @@ export function FinanceiroProvider({ children }) {
         totalReservado,
         totalAReceber,
         totalAPagar,
+        totalDespesasFixas,
         saldoProjetado,
         caixinhas,
+        despesasFixas,
         futurosTotal,
         dadosParcelas,
         lixo,
@@ -428,6 +468,7 @@ export function FinanceiroProvider({ children }) {
         obterNomeMes,
         formatoMoeda,
         CarregarCaixinhas,
+        CarregarDespesasFixas,
         CriarCaixinha,
         DepositarNaCaixinha,
         RetirarDaCaixinha,

@@ -4,6 +4,27 @@ export function arred(v) {
   return Math.round((Number(v) || 0) * 100) / 100;
 }
 
+export function parseNumero(txt) {
+  if (txt === null || txt === undefined) return 0;
+  if (typeof txt === "number") {
+    return Number.isFinite(txt) ? arred(txt) : 0;
+  }
+  let s = String(txt).trim();
+  if (!s) return 0;
+  if (s.includes(",") && s.includes(".")) {
+    s = s.replace(/\./g, "").replace(",", ".");
+  } else if (s.includes(",")) {
+    s = s.replace(",", ".");
+  } else if (s.includes(".")) {
+    const parts = s.split(".");
+    if (!(parts.length === 2 && parts[1].length <= 2)) {
+      s = s.replace(/\./g, "");
+    }
+  }
+  const n = Number(s);
+  return Number.isFinite(n) ? arred(n) : 0;
+}
+
 export function fimDoDiaTs(d = new Date()) {
   const x = new Date(d);
   x.setHours(23, 59, 59, 999);

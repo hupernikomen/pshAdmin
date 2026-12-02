@@ -7,25 +7,9 @@
  * - Média histórica de saídas do dia selecionado até o fim daquele mês.
  * - Diagnóstico de viabilidade (Saudável, Apertado ou Inviável) com detalhamento explícito.
  */
-import { arred, dataDoItem } from "../utils/financeiro";
+import { arred, dataDoItem, parseNumero } from "../utils/financeiro";
 
-export function parseNumero(txt) {
-  if (txt === null || txt === undefined) return 0;
-  let s = String(txt).trim();
-  if (!s) return 0;
-  if (s.includes(",") && s.includes(".")) {
-    s = s.replace(/\./g, "").replace(",", ".");
-  } else if (s.includes(",")) {
-    s = s.replace(",", ".");
-  } else if (s.includes(".")) {
-    const parts = s.split(".");
-    if (!(parts.length === 2 && parts[1].length <= 2)) {
-      s = s.replace(/\./g, "");
-    }
-  }
-  const n = Number(s);
-  return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
-}
+export { parseNumero };
 
 export function maisUmMes(d) {
   const x = new Date(d);

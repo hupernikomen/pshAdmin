@@ -17,22 +17,6 @@ function fmt(formatoMoeda, v) {
   }
 }
 
-function pct(parte, total) {
-  if (!(total > 0)) return null;
-  return Math.round((parte / total) * 1000) / 10;
-}
-
-function topTipos(obj, limite = 5) {
-  return Object.entries(obj || {})
-    .filter(([, v]) => Number(v) > 0)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, limite);
-}
-
-function listarTipos(formatoMoeda, pares) {
-  return pares.map(([tipo, v]) => `${tipo} (${fmt(formatoMoeda, v)})`).join(", ");
-}
-
 /**
  * @returns {string} parágrafos separados por \n\n
  */
@@ -59,9 +43,7 @@ export function montarComentarioRelatorio({
   const f = (v) => fmt(formatoMoeda, v);
   const paragrafos = [];
 
-
-
-  // ——— 2. Visão geral / resultado ———
+  // ——— 1. Visão geral / resultado ———
   if (qtd === 0 && rec === 0 && des === 0) {
     paragrafos.push(
       `No intervalo em questão não houve lançamentos realizados de entrada ou de saída. O saldo anterior de ${f(ant)} permanece como referência da posição de caixa, de modo que o saldo atual também se situa em ${f(atual)}.`
@@ -100,12 +82,12 @@ export function montarComentarioRelatorio({
     paragrafos.push(p);
   }
 
-  // ——— 3. Receitas e dízimos ———
+  // ——— 2. Receitas e dízimos ———
   if (rec > 0) {
     let p = `Do lado das entradas, as receitas realizadas somaram ${f(rec)}. `;
 
     if (diz > 0) {
-      const pDiz = pct(diz, rec);
+      const pDiz = rec > 0 ? Math.round((diz / rec) * 1000) / 10 : null;
       p += `Desse total, os dízimos corresponderam a ${f(diz)}`;
       if (pDiz != null) {
         p += `, equivalentes a ${pDiz}% das receitas do período`;
@@ -119,17 +101,15 @@ export function montarComentarioRelatorio({
       p += `Não houve dízimos realizados registrados neste intervalo. `;
     }
 
-
     paragrafos.push(p);
   }
 
-  // ——— 4. Despesas ———
+  // ——— 3. Despesas ———
   if (des > 0) {
     let p = `Do lado das saídas, as despesas realizadas alcançaram ${f(des)}. `;
 
-
     if (rec > 0) {
-      const pDes = pct(des, rec);
+      const pDes = rec > 0 ? Math.round((des / rec) * 1000) / 10 : null;
       if (pDes != null) {
         p += `Em relação às receitas do mesmo intervalo, as despesas corresponderam a ${pDes}% do montante arrecadado.`;
       }
@@ -138,7 +118,7 @@ export function montarComentarioRelatorio({
     paragrafos.push(p.trim());
   }
 
-  // ——— 5. Leitura conjunta (quando há os dois lados) ———
+  // ——— 4. Leitura conjunta (quando há os dois lados) ———
   if (rec > 0 && des > 0) {
     if (rec > des) {
       paragrafos.push(
@@ -151,7 +131,7 @@ export function montarComentarioRelatorio({
     }
   }
 
-  // ——— 6. Projeção e compromissos em aberto ———
+  // ——— 5. Projeção e compromissos em aberto ———
   if (aRec > 0 || aPag > 0) {
     let p = `Além dos valores já realizados, o levantamento considera compromissos e direitos ainda em aberto. `;
 
@@ -178,7 +158,7 @@ export function montarComentarioRelatorio({
     );
   }
 
-  // ——— 7. Encerramento descritivo ———
+  // ——— 6. Encerramento descritivo ———
   paragrafos.push(
     `Os quadros, gráficos e a relação de movimentações que seguem detalham a mesma base numérica descrita acima, permitindo conferir a composição das receitas e despesas e a evolução recente das coletas e dos demais fluxos da tesouraria.`
   );

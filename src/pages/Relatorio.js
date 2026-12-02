@@ -24,9 +24,8 @@ import { useAppAlert } from "../context/AlertContext";
 import Load from "../componentes/Load";
 import SeletorMesAno from "../componentes/SeletorMesAno";
 import AppText from "../componentes/AppText";
-import ManchaTopo from "../componentes/ManchaTopo";
 import { exportarRelatorioPDF } from "../utils/relatorioPdf";
-import { montarComentarioRelatorio } from "../utils/comentarioRelatorioOffline";
+import { isDizimo } from "../services/dizimosService";
 import { verificarStatusAssinatura } from "../utils/assinatura";
 import {
   arred,
@@ -36,7 +35,6 @@ import {
   valorAPagarAte,
 } from "../utils/financeiro";
 
-// 👈 Importando os hooks especializados
 import { useFinanceiro } from "../context/FinanceiroContext";
 import { useIgreja } from "../context/IgrejaContext";
 import { usePreferencias } from "../context/PreferenciasContext";
@@ -70,11 +68,6 @@ const MESES_CURTO = [
   "Nov",
   "Dez",
 ];
-
-function isDizimo(item) {
-  const t = String(item.tipo || "").toLowerCase();
-  return t.includes("dizimo") || t.includes("dízimo");
-}
 
 function tsItem(item) {
   return dataDoItem(item);
@@ -307,60 +300,13 @@ function montarHistoricoPeriodo(lista, iniTs, fimTs) {
   return rows.sort((a, b) => (a.data || 0) - (b.data || 0));
 }
 
-function pontoOuNulo(isFuturo, valor) {
-  const n = arred(valor);
-  if (isFuturo && n <= 0) return null;
-  return n;
-}
-
-function montarJanelaMesesGrafico() {
-  const TOTAL = 12;
-  const FUTUROS = 3;
-  const PASSADOS = TOTAL - 1 - FUTUROS;
-  const agora = new Date();
-  let y = agora.getFullYear();
-  let m = agora.getMonth() - PASSADOS;
-  while (m < 0) {
-    m += 12;
-    y -= 1;
-  }
-  const pontos = [];
-  for (let i = 0; i < TOTAL; i++) {
-    pontos.push({
-      ano: y,
-      mes: m,
-      label: MESES_CURTO[m],
-      isAtual: i === PASSADOS,
-      isFuturo: i > PASSADOS,
-      isPassado: i < PASSADOS,
-    });
-    m += 1;
-    if (m > 11) {
-      m = 0;
-      y += 1;
-    }
-  }
-  return pontos;
-}
-
-function noMes(ts, ano, mes) {
-  if (!ts) return false;
-  const d = new Date(ts);
-  return d.getFullYear() === ano && d.getMonth() === mes;
-}
-
 function CabecalhoRelatorio({
   titulo = "Relatórios",
   paddingTop,
-  dark,
   colors,
 }) {
-  const textoCor = dark ? colors.text : colors.card || "#ffffff";
-
   return (
     <View style={[styles.topoCustom, { paddingTop }]}>
-
-
       <View style={styles.topoCentro}>
         <AppText
           variant="bold"
@@ -370,14 +316,11 @@ function CabecalhoRelatorio({
           {titulo}
         </AppText>
       </View>
-
-
     </View>
   );
 }
 
 export default function Relatorio({ navigation }) {
-  // 👈 Consumindo dos hooks especializados
   const { dadosFinancas, caixinhas, financasProntas, formatoMoeda } =
     useFinanceiro();
   const { igrejaAtiva } = useIgreja();
@@ -403,6 +346,13 @@ export default function Relatorio({ navigation }) {
   const borderSubtle = colors.suave || (dark ? "#2b2b2b" : "#e8ecef");
 
   const statusAssinatura = verificarStatusAssinatura(igrejaAtiva);
+
+  const ocultarDizimistasNoRelatorio = useMemo(() => {
+    const flagIgreja = igrejaAtiva?.privacidade?.ocultarNomesDoadores;
+    if (typeof flagIgreja === "boolean") return flagIgreja;
+    if (typeof ocultarNomesDoadores === "boolean") return ocultarNomesDoadores;
+    return true;
+  }, [igrejaAtiva?.privacidade?.ocultarNomesDoadores, ocultarNomesDoadores]);
 
   const intervalo = useMemo(() => {
     return {
@@ -439,142 +389,6 @@ export default function Relatorio({ navigation }) {
     };
   }, [dadosFinancas, igrejaAtiva, intervalo]);
 
-  const projecao = useMemo(() => {
-    const lista = dadosFinancas || [];
-    const fim = intervalo.fim;
-    let aReceber = 0;
-    let aPagar = 0;
-    lista.forEach((i) => {
-      aReceber += valorAReceberAte(i, fim);
-      aPagar += valorAPagarAte(i, fim);
-    });
-    aReceber = arred(aReceber);
-    aPagar = arred(aPagar);
-    return {
-      aReceber,
-      aPagar,
-      saldoProjetado: arred(resumo.saldoAtual + aReceber - aPagar),
-    };
-  }, [dadosFinancas, resumo.saldoAtual, intervalo.fim]);
-
-  const seriesGraficos = useMemo(() => {
-    const lista = dadosFinancas || [];
-    const janela = montarJanelaMesesGrafico();
-    const limite = hojeFimTs();
-
-    return janela.map((slot) => {
-      let receita = 0;
-      let despesa = 0;
-      let dizimo = 0;
-
-      lista.forEach((item) => {
-        if (item.tipo === "Saldo inicial") return;
-
-        if (item.tipoMovimento === "entrada") {
-          const recebidos = Array.isArray(item.valoresRecebidos)
-            ? item.valoresRecebidos
-            : [];
-
-          if (slot.isFuturo) {
-            const ts = tsItem(item);
-            if (!ts || !noMes(ts, slot.ano, slot.mes)) return;
-            if (ts <= limite) return;
-            const v =
-              Number(item.valorTotal) || Number(item.valorRecebidoTotal) || 0;
-            receita += v;
-            if (isDizimo(item)) dizimo += v;
-            return;
-          }
-
-          if (recebidos.length > 0) {
-            recebidos.forEach((r) => {
-              const ts = Number(r.data || 0);
-              if (!ts || ts > limite) return;
-              if (!noMes(ts, slot.ano, slot.mes)) return;
-              const v = Number(r.valor) || 0;
-              receita += v;
-              if (isDizimo(item)) dizimo += v;
-            });
-            return;
-          }
-
-          const ts = tsItem(item);
-          if (!ts || ts > limite) return;
-          if (!noMes(ts, slot.ano, slot.mes)) return;
-          const v = Number(item.valorRecebidoTotal) || 0;
-          receita += v;
-          if (isDizimo(item)) dizimo += v;
-          return;
-        }
-
-        if (item.tipoMovimento !== "saida") return;
-
-        const parcelas = Array.isArray(item.parcelas) ? item.parcelas : [];
-        const pagos = Array.isArray(item.valoresPagos) ? item.valoresPagos : [];
-
-        if (slot.isFuturo) {
-          if (parcelas.length > 0) {
-            parcelas.forEach((p) => {
-              if (p.status !== "aberta" && p.status) return;
-              const pts = Number(p.vencimento || p.data || 0) || 0;
-              if (!pts || !noMes(pts, slot.ano, slot.mes)) return;
-              despesa += Number(p.valor) || 0;
-            });
-            return;
-          }
-          const ts = tsItem(item);
-          if (!ts || ts <= limite) return;
-          if (!noMes(ts, slot.ano, slot.mes)) return;
-          despesa += Number(item.valorTotal) || Number(item.valorPagoTotal) || 0;
-          return;
-        }
-
-        if (pagos.length > 0) {
-          pagos.forEach((p) => {
-            const ts = Number(p.data || 0);
-            if (!ts || ts > limite) return;
-            if (!noMes(ts, slot.ano, slot.mes)) return;
-            despesa += Number(p.valor) || 0;
-          });
-          return;
-        }
-
-        if (parcelas.length > 0) {
-          parcelas.forEach((p) => {
-            if (p.status === "aberta" || !p.status) return;
-            const ts = Number(p.dataPagamento || p.pagoEm || p.data || 0);
-            if (!ts || ts > limite) return;
-            if (!noMes(ts, slot.ano, slot.mes)) return;
-            despesa += Number(p.valor) || 0;
-          });
-          return;
-        }
-
-        const ts = tsItem(item);
-        if (!ts || ts > limite) return;
-        if (!noMes(ts, slot.ano, slot.mes)) return;
-        despesa += Number(item.valorPagoTotal) || 0;
-      });
-
-      return {
-        ...slot,
-        receita: pontoOuNulo(slot.isFuturo, receita),
-        despesa: pontoOuNulo(slot.isFuturo, despesa),
-        dizimo: pontoOuNulo(slot.isFuturo, dizimo),
-      };
-    });
-  }, [dadosFinancas]);
-
-  const labelJanelaGrafico = useMemo(() => {
-    if (!seriesGraficos.length) return "";
-    const a = seriesGraficos[0];
-    const b = seriesGraficos[seriesGraficos.length - 1];
-    const centro = seriesGraficos.find((s) => s.isAtual);
-    return `${a.label} – ${b.label}${
-      centro ? `  ·  centro: ${centro.label}` : ""
-    }`;
-  }, [seriesGraficos]);
-
   const labelPeriodo = useMemo(() => {
     return `${MESES[mesSelecionado]} de ${anoSelecionado}`;
   }, [mesSelecionado, anoSelecionado]);
@@ -587,27 +401,16 @@ export default function Relatorio({ navigation }) {
 
     setGerando(true);
     try {
-      const comentario = montarComentarioRelatorio({
-        labelPeriodo,
-        resumo,
-        projecao,
-        formatoMoeda,
-      });
-
       await exportarRelatorioPDF({
         nomeIgreja: igrejaAtiva?.nome || "Tesouraria",
         labelPeriodo,
-        labelJanelaGrafico,
         resumo,
-        projecao,
-        seriesGraficos,
         historicoPeriodo,
         dadosFinancas,
         caixinhasList: caixinhas,
         formatoMoeda,
-        comentario,
         nomeTesoureiro: user?.displayName || user?.email || "Tesoureiro",
-        ocultarNomesDoadores: ocultarNomesDoadores !== false,
+        ocultarNomesDoadores: ocultarDizimistasNoRelatorio,
       });
     } catch (e) {
       console.log("ERRO PDF:", e);
@@ -627,18 +430,13 @@ export default function Relatorio({ navigation }) {
 
   return (
     <View style={[styles.container, { backgroundColor: bg }]}>
-
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.content}
       >
         <CabecalhoRelatorio
           titulo="Relatórios"
-          mesLabel={MESES_CURTO[mesSelecionado]}
-          onVoltar={() => navigation.goBack()}
-          onAbrirMes={() => setMenuMesAberto(true)}
           paddingTop={topPaddingHeader}
-          dark={dark}
           colors={colors}
         />
 
@@ -687,12 +485,6 @@ export default function Relatorio({ navigation }) {
               </>
             )}
           </TouchableOpacity>
-
-          {statusAssinatura.isPremium && (
-            <AppText variant="regular" style={styles.textoTimer}>
-              {statusAssinatura.tempoRestanteTexto}
-            </AppText>
-          )}
         </View>
 
         <View style={styles.containerChamativo}>
@@ -803,13 +595,6 @@ const styles = StyleSheet.create({
     gap: 12,
     marginBottom: 14,
   },
-  topoBotaoVoltar: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   topoCentro: {
     flex: 1,
     minWidth: 0,
@@ -817,17 +602,6 @@ const styles = StyleSheet.create({
   topoTitulo: {
     fontSize: 19,
     letterSpacing: -0.2,
-  },
-  topoSeletorMes: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 11,
-  },
-  topoMesTexto: {
-    fontSize: 12.5,
   },
   menuBackdrop: {
     flex: 1,
@@ -900,12 +674,6 @@ const styles = StyleSheet.create({
   pdfBtnText: {
     color: "#fff",
     fontSize: 16,
-  },
-  textoTimer: {
-    fontSize: 11,
-    color: "#64748b",
-    textAlign: "center",
-    marginTop: 10,
   },
   containerChamativo: {
     flexDirection: "row",

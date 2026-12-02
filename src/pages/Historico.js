@@ -21,10 +21,8 @@ import Load from "../componentes/Load";
 import SwipeCard from "../componentes/SwipeCard";
 import ValorOculto from "../componentes/ValorOculto";
 import AppText from "../componentes/AppText";
-import ManchaTopo from "../componentes/ManchaTopo";
 import { podeEditarRegistro } from "../utils/registroEdit";
 
-// 👈 Importando os hooks especializados
 import { useFinanceiro } from "../context/FinanceiroContext";
 import { useIgreja } from "../context/IgrejaContext";
 import { usePreferencias } from "../context/PreferenciasContext";
@@ -62,21 +60,57 @@ function formatarCategoriaBem(item) {
   return null;
 }
 
+function formatarSubtituloHistorico(item, formatoMoeda) {
+  const dataStr = item.data
+    ? new Date(item.data).toLocaleDateString("pt-BR")
+    : "-";
+
+  const textoParcela =
+    item.parcelaNumero != null &&
+    item.parcelaTotal != null &&
+    item.parcelaTotal > 1
+      ? `Parcela ${item.parcelaNumero}/${item.parcelaTotal}`
+      : null;
+
+  const origem = textoOrigem(item);
+  const categoriaLabel = formatarCategoriaBem(item);
+
+  const temSaldoRegistrado =
+    !item.ocultarDizimista &&
+    typeof item.saldoAposRegistro === "number" &&
+    Number.isFinite(item.saldoAposRegistro);
+
+  const textoSaldoMomento = temSaldoRegistrado
+    ? `Saldo: R$ ${formatoMoeda.format(item.saldoAposRegistro)}`
+    : null;
+
+  const mostrarObs = !item.ocultarDizimista && !!item.observacao;
+  const obsLimpa = mostrarObs
+    ? String(item.observacao).trim().replace(/\n/g, " ")
+    : null;
+
+  return [
+    dataStr,
+    item.tipo,
+    categoriaLabel,
+    textoParcela,
+    origem ? `Pago: ${origem}` : null,
+    textoSaldoMomento,
+    obsLimpa,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 function CabecalhoHistorico({
   titulo = "Histórico",
   limite,
   onAbrirLimite,
   paddingTop,
-  dark,
   colors,
 }) {
-  const textoCor = dark ? colors.text : colors.card || "#ffffff";
-  const pillBg = dark ? "rgba(255,255,255,0.08)" : "rgba(255,255,255,0.22)";
-
   return (
     <View style={[styles.topoCustom, { paddingTop }]}>
-
-
       <View style={styles.topoCentro}>
         <AppText
           variant="bold"
@@ -106,7 +140,7 @@ function CabecalhoHistorico({
   );
 }
 
-function ReciboViewerModal({ uri, principal, insets, onFechar }) {
+function ReciboViewerModal({ uri, insets, onFechar }) {
   const [zoom, setZoom] = useState(1);
   const [areaTamanho, setAreaTamanho] = useState({ width: 320, height: 420 });
 
@@ -335,7 +369,6 @@ function ReciboViewerModal({ uri, principal, insets, onFechar }) {
 }
 
 export default function Historico() {
-  // 👈 Consumindo do FinanceiroContext
   const {
     dadosFinancas,
     load,
@@ -344,10 +377,8 @@ export default function Historico() {
     formatoMoeda,
   } = useFinanceiro();
 
-  // 👈 Consumindo do IgrejaContext
   const { igrejaAtiva, podeEditarFinanceiro } = useIgreja();
 
-  // 👈 Fallback de PreferenciasContext caso igrejaAtiva.privacidade ainda não tenha o campo
   const {
     ocultarNomesApp: prefOcultarNomesApp,
     ocultarNomesLeitores: prefOcultarNomesLeitores,
@@ -420,18 +451,11 @@ export default function Historico() {
     () =>
       montarLinhasHistorico(
         dadosFinancas,
-        podeEditarPapel,
         ocultarNomesApp,
         ocultarNomesLeitores,
         isLeitor
       ),
-    [
-      dadosFinancas,
-      podeEditarPapel,
-      ocultarNomesApp,
-      ocultarNomesLeitores,
-      isLeitor,
-    ]
+    [dadosFinancas, ocultarNomesApp, ocultarNomesLeitores, isLeitor]
   );
 
   const linhasLimitadas = useMemo(
@@ -447,7 +471,6 @@ export default function Historico() {
 
   return (
     <View style={[styles.container, { backgroundColor: bg }]}>
-
       <FlatList
         data={linhasLimitadas}
         keyExtractor={(item) => item.rowId}
@@ -457,10 +480,8 @@ export default function Historico() {
           <CabecalhoHistorico
             titulo="Histórico"
             limite={limite}
-            onVoltar={() => navigation.goBack()}
             onAbrirLimite={() => setMenuLimiteAberto(true)}
             paddingTop={topPaddingHeader}
-            dark={dark}
             colors={colors}
           />
         }
@@ -495,43 +516,14 @@ export default function Historico() {
         }
         renderItem={({ item }) => {
           const isEntrada = item.tipoMovimento === "entrada";
-
-          const textoParcela =
-            item.parcelaNumero != null &&
-              item.parcelaTotal != null &&
-              item.parcelaTotal > 1
-              ? `Parcela ${item.parcelaNumero}/${item.parcelaTotal}`
-              : null;
-
           const valor =
             item.valorRecebidoTotal ||
             item.valorPagoTotal ||
             item.valorTotal ||
             0;
-
           const temRecibo = !!item.reciboUrl;
-          const origem = textoOrigem(item);
-          const categoriaLabel = formatarCategoriaBem(item);
           const editavel = podeEditarPapel && podeEditarRegistro(item);
-
-          const dataStr = item.data
-            ? new Date(item.data).toLocaleDateString("pt-BR")
-            : "-";
-
-          const mostrarObs = !item.ocultarDizimista && !!item.observacao;
-
-          const obsLimpa = mostrarObs
-            ? String(item.observacao).trim().replace(/\n/g, " ")
-            : null;
-
-          const partesSub = [
-            dataStr,
-            item.tipo,
-            categoriaLabel,
-            textoParcela,
-            origem ? `Pago: ${origem}` : null,
-            obsLimpa ? `${obsLimpa}` : null,
-          ].filter(Boolean);
+          const subtitulo = formatarSubtituloHistorico(item, formatoMoeda);
 
           const actions = [];
 
@@ -556,10 +548,10 @@ export default function Historico() {
             });
           }
 
-          const tintEntrada = dark ? "#1B3D2F" : "#E8F5E9";
-          const tintSaida = dark ? "#3D1B1B" : "#FFEBEE";
-          const iconEntrada = dark ? "#81C784" : "#2E7D32";
-          const iconSaida = dark ? "#E57373" : "#C62828";
+          const tintEntrada = dark ? "#11221c" : "#F0FDF4";
+          const tintSaida = dark ? "#2A1515" : "#FEF2F2";
+          const iconEntrada = "#10B981";
+          const iconSaida = "#EF4444";
 
           const TituloItem = item.ocultarDizimista ? (
             <ValorOculto
@@ -578,7 +570,7 @@ export default function Historico() {
               iconColor={isEntrada ? iconEntrada : iconSaida}
               tint={isEntrada ? tintEntrada : tintSaida}
               title={TituloItem}
-              subtitle={partesSub.join(" · ")}
+              subtitle={subtitulo}
               value={`${isEntrada ? "+" : "-"} ${formatoMoeda.format(valor)}`}
               actions={actions}
               open={abertoId === item.rowId}
@@ -676,7 +668,6 @@ export default function Historico() {
           {!!fotoSelecionada && (
             <ReciboViewerModal
               uri={fotoSelecionada}
-              principal={principal}
               insets={insets}
               onFechar={() => setFotoSelecionada(null)}
             />
@@ -697,13 +688,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 12,
     marginBottom: 14,
-  },
-  topoBotaoVoltar: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
   },
   topoCentro: {
     flex: 1,

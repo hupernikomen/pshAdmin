@@ -8,7 +8,7 @@ export async function salvarSessaoQrConvidado(sessao) {
   if (!sessao?.igrejaId) return null;
   const payload = {
     modoRestritoQr: true,
-    rotaPermitida: "PaginaQr",
+    rotaPermitida: "Caixa",
     igrejaId: sessao.igrejaId,
     igrejaNome: sessao.igrejaNome || "Igreja",
     qrId: sessao.qrId || "",
