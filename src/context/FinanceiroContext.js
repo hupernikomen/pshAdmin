@@ -1,7 +1,7 @@
 /**
  * RESPONSABILIDADE DESTE CONTEXTO:
  * Gerencia todas as operações financeiras, saldos, reservas, despesas fixas e lixeira da igreja ativa:
- * - Busca e mantém o histórico de registros financeiros (entradas e saídas)
+ * - Busca e mantém o histórico de registros financeiros (entradas, saídas e movimentos informativos de caixinha)
  * - Calcula saldo realizado, saldo disponível (caixa livre), a receber, a pagar e projeções
  * - Gerencia Caixinhas e Reservas (carregar, criar, depositar, retirar, excluir, configurar e autocriar reserva)
  * - Gerencia Despesas Fixas da igreja ativa
@@ -173,6 +173,39 @@ export function FinanceiroProvider({ children }) {
     }
   }
 
+  async function registrarMovimentoCaixinhaHistorico({
+    igrejaId,
+    caixinha,
+    acaoCaixinha,
+    valor,
+  }) {
+    const userId = getUserId();
+    const agora = Date.now();
+    const nomeCaixinha = String(caixinha?.nome || "Caixinha").trim();
+    const ehRetirada = acaoCaixinha === "retirar";
+
+    await addDoc(collection(db, "registros"), {
+      igrejaId,
+      idUsuario: userId,
+      tipoMovimento: "caixinha",
+      tipoRegistro: "caixinha",
+      isCaixinha: true,
+      acaoCaixinha: ehRetirada ? "retirar" : "guardar",
+      caixinhaId: caixinha?.id || null,
+      nomeCaixinha,
+      caixinhaNome: nomeCaixinha,
+      tipo: "Caixinha",
+      descricao: ehRetirada
+        ? `Retirada · ${nomeCaixinha}`
+        : `Guardado · ${nomeCaixinha}`,
+      valor: arredondarMoney(valor),
+      valorTotal: arredondarMoney(valor),
+      data: agora,
+      reg: agora,
+      createdAt: agora,
+    });
+  }
+
   async function ResumoFinanceiro() {
     return HistoricoMovimentos();
   }
@@ -288,19 +321,34 @@ export function FinanceiroProvider({ children }) {
       }
     }
 
-    await addDoc(collection(db, "caixinhas"), {
+    const nomeLimpo = String(nome || "").trim();
+    const docRef = await addDoc(collection(db, "caixinhas"), {
       igrejaId,
       idUsuario: userId,
-      nome: String(nome || "").trim(),
+      nome: nomeLimpo,
       valor,
       reg: Date.now(),
       createdAt: Date.now(),
     });
+
+    if (valor > 0) {
+      await registrarMovimentoCaixinhaHistorico({
+        igrejaId,
+        caixinha: { id: docRef.id, nome: nomeLimpo },
+        acaoCaixinha: "guardar",
+        valor,
+      });
+      await HistoricoMovimentos();
+    }
+
     await CarregarCaixinhas();
   }
 
   async function DepositarNaCaixinha(caixinhaId, valor) {
     if (!podeEditarFinanceiro()) throw new Error("Sem permissão.");
+    const igrejaId = getIgrejaId();
+    if (!igrejaId) throw new Error("Nenhuma igreja ativa.");
+
     const v = arredondarMoney(valor);
     if (v <= 0) throw new Error("Valor inválido.");
 
@@ -315,24 +363,47 @@ export function FinanceiroProvider({ children }) {
 
     const cx = caixinhas.find((c) => c.id === caixinhaId);
     if (!cx) throw new Error("Caixinha não encontrada.");
+
     await updateDoc(doc(db, "caixinhas", caixinhaId), {
       valor: arredondarMoney((Number(cx.valor) || 0) + v),
     });
-    await CarregarCaixinhas();
+
+    await registrarMovimentoCaixinhaHistorico({
+      igrejaId,
+      caixinha: cx,
+      acaoCaixinha: "guardar",
+      valor: v,
+    });
+
+    await Promise.all([CarregarCaixinhas(), HistoricoMovimentos()]);
   }
 
   async function RetirarDaCaixinha(caixinhaId, valor) {
     if (!podeEditarFinanceiro()) throw new Error("Sem permissão.");
+    const igrejaId = getIgrejaId();
+    if (!igrejaId) throw new Error("Nenhuma igreja ativa.");
+
     const v = arredondarMoney(valor);
     if (v <= 0) throw new Error("Valor inválido.");
+
     const cx = caixinhas.find((c) => c.id === caixinhaId);
     if (!cx) throw new Error("Caixinha não encontrada.");
+
     const atual = Number(cx.valor) || 0;
     if (v > atual + 0.001) throw new Error("Saldo insuficiente na caixinha.");
+
     await updateDoc(doc(db, "caixinhas", caixinhaId), {
       valor: arredondarMoney(atual - v),
     });
-    await CarregarCaixinhas();
+
+    await registrarMovimentoCaixinhaHistorico({
+      igrejaId,
+      caixinha: cx,
+      acaoCaixinha: "retirar",
+      valor: v,
+    });
+
+    await Promise.all([CarregarCaixinhas(), HistoricoMovimentos()]);
   }
 
   async function ExcluirCaixinha(caixinhaId) {

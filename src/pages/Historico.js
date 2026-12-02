@@ -60,10 +60,62 @@ function formatarCategoriaBem(item) {
   return null;
 }
 
+function ehMovimentoCaixinha(item) {
+  return (
+    item?.tipoMovimento === "caixinha" ||
+    item?.tipoMovimento === "informativo" ||
+    item?.tipoRegistro === "caixinha" ||
+    !!item?.isCaixinha
+  );
+}
+
+function obterDirecaoCaixinha(item) {
+  const raw = String(
+    item?.acaoCaixinha || item?.direcao || item?.acao || ""
+  )
+    .trim()
+    .toLowerCase();
+  if (raw === "retirar" || raw === "retirada" || raw === "saque") {
+    return "retirar";
+  }
+  if (raw === "guardar" || raw === "deposito" || raw === "depósito" || raw === "reservar") {
+    return "guardar";
+  }
+  return null;
+}
+
 function formatarSubtituloHistorico(item, formatoMoeda) {
   const dataStr = item.data
     ? new Date(item.data).toLocaleDateString("pt-BR")
     : "-";
+
+  if (ehMovimentoCaixinha(item)) {
+    const direcao = obterDirecaoCaixinha(item);
+    const direcaoCaixinha =
+      direcao === "retirar"
+        ? "Retirada de caixinha"
+        : direcao === "guardar"
+        ? "Guardado em caixinha"
+        : "Movimento de caixinha";
+
+    const nomeCaixinha =
+      item.nomeCaixinha || item.caixinhaNome || item.caixinha || null;
+
+    const obsLimpa =
+      !item.ocultarDizimista && item.observacao
+        ? String(item.observacao).trim().replace(/\n/g, " ")
+        : null;
+
+    return [
+      dataStr,
+      direcaoCaixinha,
+      nomeCaixinha ? `Caixinha: ${nomeCaixinha}` : null,
+      "Sem impacto no saldo",
+      obsLimpa,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
 
   const textoParcela =
     item.parcelaNumero != null &&
@@ -515,14 +567,18 @@ export default function Historico() {
           />
         }
         renderItem={({ item }) => {
-          const isEntrada = item.tipoMovimento === "entrada";
+          const isCaixinha = ehMovimentoCaixinha(item);
+          const direcaoCaixinha = isCaixinha ? obterDirecaoCaixinha(item) : null;
+          const isEntrada = !isCaixinha && item.tipoMovimento === "entrada";
           const valor =
             item.valorRecebidoTotal ||
             item.valorPagoTotal ||
             item.valorTotal ||
+            item.valor ||
             0;
-          const temRecibo = !!item.reciboUrl;
-          const editavel = podeEditarPapel && podeEditarRegistro(item);
+          const temRecibo = !isCaixinha && !!item.reciboUrl;
+          const editavel =
+            !isCaixinha && podeEditarPapel && podeEditarRegistro(item);
           const subtitulo = formatarSubtituloHistorico(item, formatoMoeda);
 
           const actions = [];
@@ -550,8 +606,34 @@ export default function Historico() {
 
           const tintEntrada = dark ? "#11221c" : "#F0FDF4";
           const tintSaida = dark ? "#2A1515" : "#FEF2F2";
+          const tintCaixinha = dark ? "#131F33" : "#EFF6FF";
           const iconEntrada = "#10B981";
           const iconSaida = "#EF4444";
+          const iconCaixinha = "#3B82F6";
+
+          const iconeCard = isCaixinha
+            ? direcaoCaixinha === "retirar"
+              ? "arrow-up-circle-outline"
+              : direcaoCaixinha === "guardar"
+              ? "arrow-down-circle-outline"
+              : "swap-horizontal-outline"
+            : isEntrada
+            ? "arrow-down-outline"
+            : "arrow-up-outline";
+          const corIcone = isCaixinha
+            ? iconCaixinha
+            : isEntrada
+            ? iconEntrada
+            : iconSaida;
+          const tintCard = isCaixinha
+            ? tintCaixinha
+            : isEntrada
+            ? tintEntrada
+            : tintSaida;
+
+          const textoValor = isCaixinha
+            ? formatoMoeda.format(valor)
+            : `${isEntrada ? "+" : "-"} ${formatoMoeda.format(valor)}`;
 
           const TituloItem = item.ocultarDizimista ? (
             <ValorOculto
@@ -559,19 +641,20 @@ export default function Historico() {
               style={{ alignSelf: "flex-start", marginVertical: 4 }}
             />
           ) : (
-            item.descricao || "Sem descrição"
+            item.descricao ||
+            (isCaixinha ? "Movimento de caixinha" : "Sem descrição")
           );
 
           return (
             <SwipeCard
               hasRecibo={temRecibo}
               canEdit={editavel}
-              icon={isEntrada ? "arrow-down-outline" : "arrow-up-outline"}
-              iconColor={isEntrada ? iconEntrada : iconSaida}
-              tint={isEntrada ? tintEntrada : tintSaida}
+              icon={iconeCard}
+              iconColor={corIcone}
+              tint={tintCard}
               title={TituloItem}
               subtitle={subtitulo}
-              value={`${isEntrada ? "+" : "-"} ${formatoMoeda.format(valor)}`}
+              value={textoValor}
               actions={actions}
               open={abertoId === item.rowId}
               onOpenChange={(isOpen) =>

@@ -9,7 +9,6 @@
 import { useRef, useState } from "react";
 import {
   View,
-  TextInput,
   Pressable,
   StyleSheet,
   ActivityIndicator,
@@ -26,6 +25,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Ionicons from "react-native-vector-icons/Ionicons";
 import { useAppAlert } from "../context/AlertContext";
 import AppText from "../componentes/AppText";
+import AppTextInput from "../componentes/AppTextInput";
 import LeitorQrModal from "../componentes/LeitorQrModal";
 import { validarECriarSessaoQr } from "../services/qrAcessoService";
 
@@ -49,7 +49,7 @@ export default function Login({ onSessaoQrCriada }) {
   const muted = colors.muted || (dark ? "#9ca3af" : "#737373");
   const line = colors.suave || (dark ? "#222422" : "#e9ebef");
   const bg = colors.background || (dark ? "#121212" : "#f4f5f7");
-  const inputBg = colors.suave || (dark ? "#1e201e" : "#ebedf0");
+  const inputBg = colors.card || (dark ? "#1e1e1e" : "#ffffff");
   const altBg = colors.card || (dark ? "#191a19" : "#ffffff");
   const textoSobrePrincipal = dark ? colors.background : "#ffffff";
 
@@ -233,87 +233,60 @@ export default function Login({ onSessaoQrCriada }) {
             </AppText>
           </View>
 
-          <AppText
-            variant="bold"
-            style={[styles.sectionTitle, { color: text }]}
-          >
-            {modo === "entrar" ? "Entrar" : "Criar conta"}
-          </AppText>
 
           {modo === "cadastrar" && (
-            <View style={[styles.field, { backgroundColor: inputBg }]}>
-              <AppText
-                variant="regular"
-                style={[styles.fieldLabel, { color: muted }]}
-              >
-                Nome
-              </AppText>
-              <TextInput
-                style={[styles.fieldInput, { color: text }]}
-                value={nome}
-                onChangeText={setNome}
-                placeholder="Como devemos te chamar"
-                placeholderTextColor={muted}
-                autoCapitalize="words"
-                returnKeyType="next"
-                onSubmitEditing={() => emailInputRef.current?.focus()}
-                editable={!ocupado}
-              />
-            </View>
+            <AppTextInput
+              label="Nome"
+              value={nome}
+              onChangeText={setNome}
+              placeholder="Como devemos te chamar"
+              placeholderTextColor={muted}
+              autoCapitalize="words"
+              returnKeyType="next"
+              onSubmitEditing={() => emailInputRef.current?.focus()}
+              editable={!ocupado}
+              containerStyle={[styles.field, { backgroundColor: inputBg }]}
+            />
           )}
 
-          <View style={[styles.field, { backgroundColor: inputBg }]}>
-            <AppText
-              variant="regular"
-              style={[styles.fieldLabel, { color: muted }]}
-            >
-              E-mail
-            </AppText>
-            <TextInput
-              ref={emailInputRef}
-              style={[styles.fieldInput, { color: text }]}
-              value={email}
-              onChangeText={setEmail}
-              placeholder="seu@email.com"
-              placeholderTextColor={muted}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoComplete="email"
-              textContentType="emailAddress"
-              returnKeyType="next"
-              onSubmitEditing={() => senhaInputRef.current?.focus()}
-              editable={!ocupado}
-            />
-          </View>
+          <AppTextInput
+            ref={emailInputRef}
+            label="E-mail"
+            value={email}
+            onChangeText={setEmail}
+            placeholder="seu@email.com"
+            placeholderTextColor={muted}
+            keyboardType="email-address"
+            autoCapitalize="none"
+            autoCorrect={false}
+            autoComplete="email"
+            textContentType="emailAddress"
+            returnKeyType="next"
+            onSubmitEditing={() => senhaInputRef.current?.focus()}
+            editable={!ocupado}
+            containerStyle={[styles.field, { backgroundColor: inputBg }]}
+          />
 
-          <View style={[styles.field, { backgroundColor: inputBg }]}>
-            <AppText
-              variant="regular"
-              style={[styles.fieldLabel, { color: muted }]}
-            >
-              Senha
-            </AppText>
-            <View style={styles.fieldRow}>
-              <TextInput
-                ref={senhaInputRef}
-                style={[styles.fieldInput, styles.flex, { color: text }]}
-                value={senha}
-                onChangeText={setSenha}
-                placeholder={
-                  modo === "cadastrar" ? "Mínimo 6 caracteres" : "••••••••"
-                }
-                placeholderTextColor={muted}
-                secureTextEntry={!mostrarSenha}
-                autoCapitalize="none"
-                autoCorrect={false}
-                textContentType={
-                  modo === "cadastrar" ? "newPassword" : "password"
-                }
-                returnKeyType="done"
-                onSubmitEditing={handleEmail}
-                editable={!ocupado}
-              />
+          <AppTextInput
+            ref={senhaInputRef}
+            label="Senha"
+            value={senha}
+            onChangeText={setSenha}
+            placeholder={
+              modo === "cadastrar" ? "Mínimo 6 caracteres" : "••••••••"
+            }
+            placeholderTextColor={muted}
+            secureTextEntry={!mostrarSenha}
+            autoCapitalize="none"
+            autoCorrect={false}
+            textContentType={
+              modo === "cadastrar" ? "newPassword" : "password"
+            }
+            returnKeyType="done"
+            onSubmitEditing={handleEmail}
+            editable={!ocupado}
+            containerStyle={[styles.field, { backgroundColor: inputBg }]}
+            rightElement={
               <Pressable
                 onPress={() => setMostrarSenha((v) => !v)}
                 hitSlop={10}
@@ -326,8 +299,8 @@ export default function Login({ onSessaoQrCriada }) {
                   color={muted}
                 />
               </Pressable>
-            </View>
-          </View>
+            }
+          />
 
           {modo === "entrar" && (
             <Pressable
@@ -480,6 +453,7 @@ const styles = StyleSheet.create({
   },
   brandBlock: {
     marginBottom: 28,
+    alignItems:'center'
   },
   brandName: {
     fontSize: 26,
@@ -498,19 +472,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 11,
     marginBottom: 10,
-  },
-  fieldLabel: {
-    fontSize: 11,
-    marginBottom: 3,
-  },
-  fieldRow: {
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  fieldInput: {
-    fontFamily: "Roboto-Regular",
-    fontSize: 15,
-    padding: 0,
   },
   eyeBtn: {
     paddingLeft: 8,
@@ -570,10 +531,6 @@ const styles = StyleSheet.create({
   },
   btnAltTitulo: {
     fontSize: 15,
-    textAlign: "center",
-  },
-  btnAltDesc: {
-    fontSize: 11.5,
     textAlign: "center",
   },
   footer: {

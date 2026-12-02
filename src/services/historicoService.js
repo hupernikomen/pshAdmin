@@ -54,6 +54,30 @@ function normalizarSaldoAposRegistro(valor) {
   return Number.isFinite(num) ? num : null;
 }
 
+function ehRegistroCaixinha(item) {
+  return (
+    item?.tipoMovimento === "caixinha" ||
+    item?.tipoMovimento === "informativo" ||
+    item?.tipoRegistro === "caixinha" ||
+    !!item?.isCaixinha
+  );
+}
+
+function normalizarAcaoCaixinha(item) {
+  const raw = String(
+    item?.acaoCaixinha || item?.direcao || item?.acao || ""
+  )
+    .trim()
+    .toLowerCase();
+  if (raw === "retirar" || raw === "retirada" || raw === "saque") {
+    return "retirar";
+  }
+  if (raw === "guardar" || raw === "deposito" || raw === "depósito") {
+    return "guardar";
+  }
+  return null;
+}
+
 export function montarLinhasHistorico(
   dadosFinancas,
   ocultarNomesApp,
@@ -65,6 +89,57 @@ export function montarLinhasHistorico(
   (dadosFinancas || []).forEach((item) => {
     if (item.tipo === "Saldo inicial") return;
 
+    const sortBase = Number(item.data || item.reg || item.createdAt || 0) || 0;
+    const createdAtPai = Number(item.createdAt || item.reg || sortBase) || 0;
+
+    if (ehRegistroCaixinha(item)) {
+      const acaoCaixinha = normalizarAcaoCaixinha(item);
+      const nomeCaixinha =
+        item.nomeCaixinha || item.caixinhaNome || item.caixinha || null;
+      const valorCaixinha =
+        Number(
+          item.valor ?? item.valorTotal ?? item.quantia ?? item.preco ?? 0
+        ) || 0;
+
+      const descricaoCaixinha =
+        item.descricao ||
+        (acaoCaixinha === "retirar"
+          ? nomeCaixinha
+            ? `Retirada · ${nomeCaixinha}`
+            : "Retirada da caixinha"
+          : acaoCaixinha === "guardar"
+          ? nomeCaixinha
+            ? `Guardado · ${nomeCaixinha}`
+            : "Guardado na caixinha"
+          : nomeCaixinha
+          ? `Caixinha · ${nomeCaixinha}`
+          : "Movimento de caixinha");
+
+      linhas.push({
+        ...item,
+        kind: "caixinha",
+        rowId: item.id || `caixinha_${createdAtPai}`,
+        tipoMovimento: "caixinha",
+        isCaixinha: true,
+        acaoCaixinha,
+        nomeCaixinha,
+        caixinhaNome: nomeCaixinha,
+        caixinhaId: item.caixinhaId || null,
+        descricao: descricaoCaixinha,
+        data: sortBase,
+        valor: valorCaixinha,
+        valorTotal: valorCaixinha,
+        observacao: item.observacao || null,
+        reg: createdAtPai,
+        sortKey: sortBase,
+        createdAt: createdAtPai,
+        parcelaNumero: null,
+        parcelaTotal: null,
+        ocultarDizimista: false,
+      });
+      return;
+    }
+
     const statusGeral = item.status || "quitada";
     if (
       statusGeral === "aberta" &&
@@ -75,8 +150,6 @@ export function montarLinhasHistorico(
       return;
     }
 
-    const sortBase = Number(item.data || item.reg || item.createdAt || 0) || 0;
-    const createdAtPai = Number(item.createdAt || item.reg || sortBase) || 0;
     const pagos = Array.isArray(item.valoresPagos) ? item.valoresPagos : [];
     const recebidos = Array.isArray(item.valoresRecebidos)
       ? item.valoresRecebidos
