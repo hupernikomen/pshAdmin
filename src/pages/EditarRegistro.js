@@ -1,3 +1,4 @@
+
 /**
  * RESPONSABILIDADE DESTE ARQUIVO (Page):
  * Tela de Edição e Exclusão de Registros Financeiros.
@@ -52,6 +53,7 @@ import {
   alinharDatasLista,
   alinharParcelasPagas,
   recalcularParcelas,
+  simularSaldoLivreAposEdicao,
   devolverParaCaixinhas,
   removerReciboDoStorage,
   montarDevolucoesCaixinha,
@@ -92,13 +94,14 @@ export default function EditarRegistro() {
   const { showAlert } = useAppAlert();
 
   // 👈 Consumindo do FinanceiroContext
+  const financeiroCtx = useFinanceiro();
   const {
     HistoricoMovimentos,
     ResumoFinanceiro,
     formatoMoeda,
     CarregarCaixinhas,
     DepositarNaCaixinha,
-  } = useFinanceiro();
+  } = financeiroCtx;
 
   // 👈 Consumindo do IgrejaContext
   const { getIgrejaId, igrejaAtiva, podeEditarFinanceiro } = useIgreja();
@@ -337,6 +340,7 @@ export default function EditarRegistro() {
       return;
     }
 
+    const valorAnterior = Number(item.valorTotal || 0) || 0;
     const pagoAtual =
       Number(item.valorPagoTotal || item.valorRecebidoTotal || 0) || 0;
 
@@ -353,6 +357,23 @@ export default function EditarRegistro() {
         message: `O total não pode ser menor que o já pago/recebido (R$ ${formatoMoeda.format(
           novoValorEfetivo
         )}).`,
+      });
+      return;
+    }
+
+    const simulacaoSaldo = simularSaldoLivreAposEdicao(
+      financeiroCtx,
+      item,
+      valorAnterior,
+      novoTotal
+    );
+
+    if (simulacaoSaldo.conhecido && simulacaoSaldo.saldoProjetado < 0) {
+      showAlert({
+        title: "Saldo livre insuficiente",
+        message: `O novo valor deixaria o saldo livre negativo (R$ ${formatoMoeda.format(
+          simulacaoSaldo.saldoProjetado
+        )}). Edição não permitida.`,
       });
       return;
     }
@@ -573,11 +594,12 @@ export default function EditarRegistro() {
     <KeyboardAvoidingView
       style={[styles.container, { backgroundColor: bg }]}
       behavior={Platform.OS === "ios" ? "padding" : "height"}
-      keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 24}
+      keyboardVerticalOffset={Platform.OS === "ios" ? 100 : 0}
     >
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={styles.content}
+        contentInsetAdjustmentBehavior="always"
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         automaticallyAdjustKeyboardInsets
@@ -1011,7 +1033,7 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingTop: 14,
-    paddingBottom: 100,
+    paddingBottom: 180,
   },
   field: {
     borderRadius: 16,

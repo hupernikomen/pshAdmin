@@ -68,6 +68,72 @@ export function recalcularParcelas(parcelasAntigas, novoValorTotal) {
   });
 }
 
+export function calcularSaldoLivreDisponivel(financeiroCtx) {
+  const alvos = [
+    financeiroCtx,
+    financeiroCtx?.dadosFinancas,
+    financeiroCtx?.resumo,
+    financeiroCtx?.resumoFinanceiro,
+  ];
+
+  const chavesDiretas = [
+    "saldoLivre",
+    "saldoDisponivel",
+    "saldoAtualLivre",
+    "livre",
+  ];
+
+  for (const alvo of alvos) {
+    if (!alvo || typeof alvo !== "object") continue;
+    for (const chave of chavesDiretas) {
+      const val = Number(alvo[chave]);
+      if (Number.isFinite(val)) return arred(val);
+    }
+  }
+
+  const dados = financeiroCtx?.dadosFinancas;
+  if (dados && typeof dados === "object") {
+    const entradas = Number(dados.totalEntradas ?? dados.entradas ?? NaN);
+    const saidas = Number(dados.totalSaidas ?? dados.saidas ?? NaN);
+    const reservado = Number(
+      dados.totalCaixinhas ?? dados.saldoCaixinhas ?? dados.caixinhas ?? 0
+    );
+    if (Number.isFinite(entradas) && Number.isFinite(saidas)) {
+      return arred(entradas - saidas - (Number.isFinite(reservado) ? reservado : 0));
+    }
+  }
+
+  return null;
+}
+
+export function simularSaldoLivreAposEdicao(
+  financeiroCtx,
+  item,
+  valorAnterior,
+  novoValor
+) {
+  const saldoAtual = calcularSaldoLivreDisponivel(financeiroCtx);
+  if (saldoAtual === null) {
+    return { conhecido: false, saldoAtual: null, saldoProjetado: null };
+  }
+
+  const diferenca = arred(Number(novoValor || 0) - Number(valorAnterior || 0));
+  let deltaSaldoLivre = 0;
+
+  if (item?.tipoMovimento === "entrada") {
+    deltaSaldoLivre = diferenca;
+  } else if (item?.tipoMovimento === "saida") {
+    deltaSaldoLivre = -diferenca;
+  }
+
+  const saldoProjetado = arred(saldoAtual + deltaSaldoLivre);
+  return {
+    conhecido: true,
+    saldoAtual,
+    saldoProjetado,
+  };
+}
+
 export function montarDevolucoesCaixinha(item) {
   const map = new Map();
   const add = (cxId, valor) => {

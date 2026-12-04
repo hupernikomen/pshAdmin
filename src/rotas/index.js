@@ -24,7 +24,7 @@ import EscolherPlanoScreen from "../pages/EscolherPlanoScreen";
 import DetalhePlanoScreen from "../pages/DetalhePlanoScreen";
 import PagamentoPixScreen from "../pages/PagamentoPixScreen";
 import Caixa from "../pages/Caixa";
-import ConfiguraCaixa from "../pages/ConfiguraCaixa";
+import CriarProdutosVenda from "../pages/CriarProdutosVenda";
 import DespesasFixas from "../pages/DespesasFixas"
 
 const Stack = createNativeStackNavigator();
@@ -152,9 +152,8 @@ export default function Rotas() {
             />
 
             <Stack.Screen
-              name="ConfiguraCaixa"
-              component={ConfiguraCaixa}
-              options={{ title: "Configurar Vendas" }}
+              name="CriarProdutosVenda"
+              component={CriarProdutosVenda}
             />
 
             <Stack.Screen

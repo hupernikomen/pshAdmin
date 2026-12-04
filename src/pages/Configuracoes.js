@@ -101,7 +101,7 @@ export default function Configuracoes() {
   const [nome, setNome] = useState("");
   const [saldoInicialId, setSaldoInicialId] = useState(null);
   const [valorSaldo, setValorSaldo] = useState("");
-  const [chavePix, setChavePix] = useState(CONFIG_PIX_TESTE.chavePix);
+  const [chavePix, setChavePix] = useState("");
   const [configPixBase, setConfigPixBase] = useState(null);
   const [carregando, setCarregando] = useState(true);
   const [criando, setCriando] = useState(false);
@@ -118,11 +118,11 @@ export default function Configuracoes() {
   const nomeSalvoRef = useRef("");
   const saldoSalvoRef = useRef(null);
   const saldoIdRef = useRef(null);
-  const chavePixSalvaRef = useRef(CONFIG_PIX_TESTE.chavePix);
+  const chavePixSalvaRef = useRef("");
   const configPixBaseRef = useRef(null);
   const nomeAtualRef = useRef("");
   const valorAtualRef = useRef("");
-  const chavePixAtualRef = useRef(CONFIG_PIX_TESTE.chavePix);
+  const chavePixAtualRef = useRef("");
   const salvandoRef = useRef(false);
   const privacidadeRef = useRef(privacidadeIgreja);
 
@@ -197,9 +197,9 @@ export default function Configuracoes() {
         saldoSalvoRef.current = null;
         saldoIdRef.current = null;
         valorAtualRef.current = "";
-        setChavePix(CONFIG_PIX_TESTE.chavePix);
-        chavePixSalvaRef.current = CONFIG_PIX_TESTE.chavePix;
-        chavePixAtualRef.current = CONFIG_PIX_TESTE.chavePix;
+        setChavePix("");
+        chavePixSalvaRef.current = "";
+        chavePixAtualRef.current = "";
         setConfigPixBase(null);
         configPixBaseRef.current = null;
         return;
@@ -252,9 +252,7 @@ export default function Configuracoes() {
         valorAtualRef.current = txt;
       }
 
-      const chaveSalva = String(
-        configPadrao?.chavePix || CONFIG_PIX_TESTE.chavePix
-      ).trim();
+      const chaveSalva = String(configPadrao?.chavePix || "").trim();
       setConfigPixBase(configPadrao);
       configPixBaseRef.current = configPadrao;
       setChavePix(chaveSalva);
@@ -428,10 +426,6 @@ export default function Configuracoes() {
     if (semIgreja || !podeFinanceiro || !igrejaId || exclusaoAgendada) return;
 
     const chaveLimpa = String(textoChave || "").trim();
-    if (!chaveLimpa) {
-      setChavePix(chavePixSalvaRef.current);
-      return;
-    }
     if (chaveLimpa === chavePixSalvaRef.current) return;
     if (salvandoRef.current) return;
 
@@ -440,8 +434,8 @@ export default function Configuracoes() {
       const baseAtual = configPixBaseRef.current || {};
       const recebedorLimpo = String(
         baseAtual.nomeRecebedor ||
-          CONFIG_PIX_TESTE.nomeRecebedor ||
           igrejaAtiva?.nome ||
+          CONFIG_PIX_TESTE.nomeRecebedor ||
           ""
       ).trim();
 
@@ -829,7 +823,7 @@ export default function Configuracoes() {
               ]}
               value={chavePix}
               onChangeText={setChavePix}
-              placeholder="E-mail, CPF/CNPJ, telefone ou aleatória"
+              placeholder="Para uso em 'Caixa Venda'"
               placeholderTextColor={placeholder}
               autoCapitalize="none"
               editable={podeFinanceiro && !exclusaoAgendada}

@@ -12,12 +12,13 @@ import {
   Keyboard,
   Platform,
   Animated,
+  Modal,
 } from "react-native";
 import QRCode from "react-native-qrcode-svg";
 import Ionicons from "react-native-vector-icons/Ionicons";
 import { useNavigation, useRoute, useTheme } from "@react-navigation/native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { arrayRemove, doc, getDoc, updateDoc } from "firebase/firestore";
+import { arrayRemove, doc, getDoc, setDoc, updateDoc } from "firebase/firestore";
 import { db } from "../firebaseConnection";
 import AppText from "../componentes/AppText";
 import AppTextInput from "../componentes/AppTextInput";
@@ -25,12 +26,14 @@ import SwipeCard from "../componentes/SwipeCard";
 import { useAppAlert } from "../context/AlertContext";
 import { useAuth } from "../context/AuthContext";
 import { useIgreja } from "../context/IgrejaContext";
+import { criarQrAcesso12h } from "../services/qrAcessoService";
 import {
   buscarCaixaAbertoQr,
   carregarConfigCaixaQr,
   CONFIG_PIX_TESTE,
   fecharVendaCaixaQr,
   formatarMoedaBr,
+  gerarIdCaixaQr,
   gerarPayloadPix,
   lerCacheCaixaQr,
   listarProdutosQr,
@@ -41,6 +44,9 @@ import {
 } from "../services/caixaService";
 
 const ID_ITEM_AVULSO = "__valor_avulso__";
+const ID_ITEM_PAGAMENTO_DEPOIS = "__pagamento_depois__";
+const NOME_CAIXA_PADRAO = "Caixa Vendas";
+const DURACAO_QR_CONVIDADO_HORAS = 24;
 
 function useRouteSeguro() {
   try {
@@ -201,6 +207,67 @@ function extrairLancamentosCamposCaixa(docCaixa) {
   return combinados.sort((a, b) => b.__ts - a.__ts);
 }
 
+function removerItemDeColecao(colecao, itemAlvo) {
+  const listaAtual = normalizarColecaoLancamento(colecao);
+  let novaLista = [];
+  let itemRemovido = itemAlvo?.__rawItem || null;
+
+  if (Array.isArray(colecao)) {
+    const idxAlvo =
+      itemAlvo?.__indiceOrigem != null &&
+      itemAlvo.__indiceOrigem >= 0 &&
+      itemAlvo.__indiceOrigem < colecao.length
+        ? itemAlvo.__indiceOrigem
+        : colecao.findIndex(
+            (entry) =>
+              entry === itemAlvo?.__rawItem ||
+              (entry?.id &&
+                itemAlvo?.id &&
+                String(entry.id) === String(itemAlvo.id))
+          );
+
+    if (idxAlvo >= 0) {
+      itemRemovido = colecao[idxAlvo];
+      novaLista = colecao.filter((_, i) => i !== idxAlvo);
+    } else {
+      novaLista = colecao.filter(
+        (entry) =>
+          !(
+            entry?.id &&
+            itemAlvo?.id &&
+            String(entry.id) === String(itemAlvo.id)
+          )
+      );
+    }
+  } else if (colecao && typeof colecao === "object") {
+    const mapaAtual = { ...colecao };
+    const chaveObjeto = Object.keys(mapaAtual).find(
+      (k) =>
+        k === String(itemAlvo?.id || "") ||
+        mapaAtual[k] === itemAlvo?.__rawItem ||
+        (mapaAtual[k]?.id &&
+          itemAlvo?.id &&
+          String(mapaAtual[k].id) === String(itemAlvo.id))
+    );
+    if (chaveObjeto) {
+      itemRemovido = mapaAtual[chaveObjeto];
+      delete mapaAtual[chaveObjeto];
+    }
+    novaLista = mapaAtual;
+  } else {
+    novaLista = listaAtual.filter(
+      (entry) =>
+        !(
+          entry?.id &&
+          itemAlvo?.id &&
+          String(entry.id) === String(itemAlvo.id)
+        )
+    );
+  }
+
+  return { novaLista, itemRemovido };
+}
+
 async function limparCacheCaixaQr({ chaveCache, chaveAtiva }) {
   try {
     if (chaveCache) await AsyncStorage.removeItem(chaveCache);
@@ -256,15 +323,21 @@ export default function Caixa(props = {}) {
   const [excluindoId, setExcluindoId] = useState(null);
 
   const [caixaAberto, setCaixaAberto] = useState(null);
-  const [valoresOcultos, setValoresOcultos] = useState(false);
+  const [totalCaixaOculto, setTotalCaixaOculto] = useState(false);
   const [totaisExpandidos, setTotaisExpandidos] = useState(false);
   const animTotais = useRef(new Animated.Value(0)).current;
 
+  const [formaSelecionada, setFormaSelecionada] = useState("especie");
   const [valorAvulsoTexto, setValorAvulsoTexto] = useState("");
   const [cestaMap, setCestaMap] = useState({});
+  const [pagamentoDepoisPendente, setPagamentoDepoisPendente] = useState(null);
   const [nomeComprador, setNomeComprador] = useState("");
   const [avisoCompradorDepois, setAvisoCompradorDepois] = useState(false);
   const [finalizandoVenda, setFinalizandoVenda] = useState(false);
+
+  const [modalQrVisivel, setModalQrVisivel] = useState(false);
+  const [gerandoQrConvidado, setGerandoQrConvidado] = useState(false);
+  const [qrConvidado, setQrConvidado] = useState(null);
 
   const principal = colors.principal || colors.primary || "#65C556";
   const entrada = "#10B981";
@@ -280,7 +353,6 @@ export default function Caixa(props = {}) {
   const placeholder = dark ? "#656565ff" : "#b7babcff";
   const campoBg = dark ? "#24272c" : "#fcfdfd";
   const btnDepoisInativoBg = dark ? "#2b2e35" : "#f5f7f8";
-  const btnDepoisAtivoBg = dark ? "#2f1818" : "#fff5f5";
   const textoSobreCor = "#ffffff";
 
   useEffect(() => {
@@ -296,58 +368,8 @@ export default function Caixa(props = {}) {
     setTotaisExpandidos((prev) => !prev);
   }, []);
 
-  const nomeCaixaConfigurado = useMemo(() => {
-    const direto =
-      caixaAberto?.nomeCaixa ||
-      configPadraoIgreja?.nomeCaixa ||
-      sessaoQr?.nomeCaixa ||
-      params?.nomeCaixa ||
-      metaAcessoQr?.nomeCaixa ||
-      "";
-    if (String(direto).trim()) {
-      return String(direto).trim();
-    }
-    const tituloAcesso = String(
-      metaAcessoQr?.titulo || sessaoQr?.titulo || ""
-    ).trim();
-    if (
-      tituloAcesso &&
-      tituloAcesso.toLowerCase() !== "acesso restrito" &&
-      tituloAcesso.toLowerCase() !== "acesso temporário"
-    ) {
-      return tituloAcesso;
-    }
-    return "";
-  }, [
-    caixaAberto?.nomeCaixa,
-    configPadraoIgreja?.nomeCaixa,
-    sessaoQr?.nomeCaixa,
-    sessaoQr?.titulo,
-    params?.nomeCaixa,
-    metaAcessoQr?.nomeCaixa,
-    metaAcessoQr?.titulo,
-  ]);
-
-  const nomeCaixaExibicao = nomeCaixaConfigurado || "Caixa";
-
-  const alternarOcultarValores = useCallback(() => {
-    setValoresOcultos((prev) => !prev);
-  }, []);
-
-  useEffect(() => {
-    if (!navigation?.setOptions) return;
-    navigation.setOptions({
-      title: nomeCaixaExibicao,
-    });
-  }, [navigation, nomeCaixaExibicao]);
-
-  const exibirValor = useCallback(
-    (valor) => {
-      if (valoresOcultos) return "             ";
-      return formatarMoedaBr(valor);
-    },
-    [valoresOcultos]
-  );
+  const nomeCaixaConfigurado = NOME_CAIXA_PADRAO;
+  const nomeCaixaExibicao = NOME_CAIXA_PADRAO;
 
   useEffect(() => {
     const candidata =
@@ -357,7 +379,6 @@ export default function Caixa(props = {}) {
       (candidata.igrejaId !== sessaoQr?.igrejaId ||
         candidata.qrId !== sessaoQr?.qrId ||
         candidata.caixaId !== sessaoQr?.caixaId ||
-        candidata.nomeCaixa !== sessaoQr?.nomeCaixa ||
         candidata.chavePix !== sessaoQr?.chavePix ||
         candidata.nomeRecebedor !== sessaoQr?.nomeRecebedor)
     ) {
@@ -370,7 +391,6 @@ export default function Caixa(props = {}) {
     sessaoQr?.igrejaId,
     sessaoQr?.qrId,
     sessaoQr?.caixaId,
-    sessaoQr?.nomeCaixa,
     sessaoQr?.chavePix,
     sessaoQr?.nomeRecebedor,
   ]);
@@ -428,6 +448,21 @@ export default function Caixa(props = {}) {
     auth?.sessaoQr?.qrId ||
     "";
 
+  const irParaConfigurarCaixa = useCallback(() => {
+    if (!navigation?.navigate) return;
+    const payloadRota = {
+      sessaoQr,
+      igrejaId,
+      igrejaNome,
+      qrId,
+    };
+    try {
+      navigation.navigate("CriarProdutosVenda", payloadRota);
+    } catch {
+      // navigation.navigate("ConfigurarCaixaQrPage", payloadRota);
+    }
+  }, [navigation, sessaoQr, igrejaId, igrejaNome, qrId]);
+
   const idExplicitado = String(
     sessaoQr?.caixaId ||
       params?.caixaId ||
@@ -483,7 +518,7 @@ export default function Caixa(props = {}) {
       await salvarCacheCaixaQr({
         chaveCache: chaveCacheCaixa,
         chaveAtiva: chaveStorageCaixa,
-        caixa: docCaixa,
+        caixa: { ...docCaixa, nomeCaixa: NOME_CAIXA_PADRAO },
       });
     },
     [chaveCacheCaixa, chaveStorageCaixa]
@@ -505,7 +540,7 @@ export default function Caixa(props = {}) {
     });
 
     if (caixaPossuiLancamentos(cacheCompativel)) {
-      setCaixaAberto(cacheCompativel);
+      setCaixaAberto({ ...cacheCompativel, nomeCaixa: NOME_CAIXA_PADRAO });
     } else {
       setCaixaAberto(null);
     }
@@ -520,14 +555,14 @@ export default function Caixa(props = {}) {
         caixaPossuiLancamentos(remoto) &&
         remoto.igrejaId === igrejaId &&
         (!idExplicitado || remoto.id === idExplicitado) &&
-        (!nomeCaixaConfigurado ||
-          !remoto.nomeCaixa ||
+        (!remoto.nomeCaixa ||
           normalizarSlugCaixa(remoto.nomeCaixa) ===
             normalizarSlugCaixa(nomeCaixaConfigurado));
 
       if (remotoCompativel) {
-        setCaixaAberto(remoto);
-        await salvarCacheCaixa(remoto);
+        const remotoNormalizado = { ...remoto, nomeCaixa: NOME_CAIXA_PADRAO };
+        setCaixaAberto(remotoNormalizado);
+        await salvarCacheCaixa(remotoNormalizado);
       } else {
         setCaixaAberto(null);
         setDocCaixaQrHistorico(null);
@@ -553,6 +588,163 @@ export default function Caixa(props = {}) {
     ? caixaAberto.id || idExplicitado || ""
     : "";
 
+  const configPixCaixa = useMemo(() => {
+    return {
+      ...CONFIG_PIX_TESTE,
+      chavePix:
+        configPadraoIgreja?.chavePix ||
+        caixaAberto?.chavePix ||
+        sessaoQr?.chavePix ||
+        params?.chavePix ||
+        metaAcessoQr?.chavePix ||
+        CONFIG_PIX_TESTE.chavePix,
+      nomeRecebedor:
+        configPadraoIgreja?.nomeRecebedor ||
+        caixaAberto?.nomeRecebedor ||
+        sessaoQr?.nomeRecebedor ||
+        params?.nomeRecebedor ||
+        metaAcessoQr?.nomeRecebedor ||
+        igrejaNome ||
+        CONFIG_PIX_TESTE.nomeRecebedor,
+    };
+  }, [
+    configPadraoIgreja?.chavePix,
+    configPadraoIgreja?.nomeRecebedor,
+    caixaAberto?.chavePix,
+    caixaAberto?.nomeRecebedor,
+    sessaoQr?.chavePix,
+    sessaoQr?.nomeRecebedor,
+    params?.chavePix,
+    params?.nomeRecebedor,
+    metaAcessoQr?.chavePix,
+    metaAcessoQr?.nomeRecebedor,
+    igrejaNome,
+  ]);
+
+  const abrirModalQrConvidado = useCallback(async () => {
+    if (!igrejaId) {
+      showAlert({
+        title: "Igreja não identificada",
+        message: "Não foi possível identificar a igreja para gerar o QR Code.",
+      });
+      return;
+    }
+
+    setModalQrVisivel(true);
+    if (qrConvidado?.payloadQr && (qrConvidado?.expiraEm || 0) > Date.now()) {
+      return;
+    }
+
+    try {
+      setGerandoQrConvidado(true);
+      const chaveLimpa = String(
+        configPixCaixa?.chavePix || CONFIG_PIX_TESTE.chavePix
+      ).trim();
+      const recebedorLimpo = String(
+        configPixCaixa?.nomeRecebedor ||
+          CONFIG_PIX_TESTE.nomeRecebedor ||
+          igrejaNome ||
+          ""
+      ).trim();
+
+      const agora = Date.now();
+      const expiraEmCalculado =
+        agora + DURACAO_QR_CONVIDADO_HORAS * 60 * 60 * 1000;
+      const caixaIdAlvo =
+        caixaIdAtual ||
+        caixaAberto?.id ||
+        idExplicitado ||
+        `${gerarIdCaixaQr(igrejaId)}_${Math.random().toString(36).slice(2, 6)}`;
+
+      const passeQr = await criarQrAcesso12h({
+        igrejaId,
+        igrejaNome,
+        criadoPorUid: auth?.user?.uid || auth?.uid || null,
+        criadoPorNome:
+          auth?.user?.displayName || auth?.user?.email || "Tesouraria",
+        rota: "PaginaQr",
+        titulo: NOME_CAIXA_PADRAO,
+        duracaoHoras: DURACAO_QR_CONVIDADO_HORAS,
+        expiraEm: expiraEmCalculado,
+      });
+
+      const expiraFinal = passeQr?.expiraEm || expiraEmCalculado;
+
+      await updateDoc(doc(db, "acessosQr", passeQr.qrId), {
+        caixaId: caixaIdAlvo,
+        nomeCaixa: NOME_CAIXA_PADRAO,
+        chavePix: chaveLimpa,
+        nomeRecebedor: recebedorLimpo || CONFIG_PIX_TESTE.nomeRecebedor,
+        duracaoHoras: DURACAO_QR_CONVIDADO_HORAS,
+        expiraEm: expiraFinal,
+      });
+
+      await setDoc(
+        doc(db, "caixasQr", caixaIdAlvo),
+        {
+          igrejaId,
+          igrejaNome,
+          nomeCaixa: NOME_CAIXA_PADRAO,
+          chavePix: chaveLimpa,
+          nomeRecebedor: recebedorLimpo || CONFIG_PIX_TESTE.nomeRecebedor,
+          qrId: passeQr.qrId,
+          qrDuracaoHoras: DURACAO_QR_CONVIDADO_HORAS,
+          qrExpiraEm: expiraFinal,
+          status: "aberto",
+          atualizadoEm: agora,
+        },
+        { merge: true }
+      );
+
+      setQrConvidado({
+        qrId: passeQr.qrId,
+        payloadQr: passeQr.payloadQr,
+        expiraEm: expiraFinal,
+        duracaoHoras: DURACAO_QR_CONVIDADO_HORAS,
+        caixaId: caixaIdAlvo,
+        nomeCaixa: NOME_CAIXA_PADRAO,
+      });
+    } catch (e) {
+      showAlert({
+        title: "Erro ao gerar QR Code",
+        message:
+          e?.message || "Não foi possível gerar o QR Code de compartilhamento.",
+      });
+    } finally {
+      setGerandoQrConvidado(false);
+    }
+  }, [
+    igrejaId,
+    igrejaNome,
+    qrConvidado,
+    configPixCaixa,
+    caixaIdAtual,
+    caixaAberto?.id,
+    idExplicitado,
+    auth?.user?.uid,
+    auth?.user?.displayName,
+    auth?.user?.email,
+    auth?.uid,
+    showAlert,
+  ]);
+
+  useEffect(() => {
+    if (!navigation?.setOptions) return;
+    navigation.setOptions({
+      title: nomeCaixaExibicao,
+      headerRight: () => (
+        <TouchableOpacity
+          onPress={abrirModalQrConvidado}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          activeOpacity={0.75}
+          style={styles.headerQrBtn}
+        >
+          <Ionicons name="qr-code-outline" size={21} color={text} />
+        </TouchableOpacity>
+      ),
+    });
+  }, [navigation, nomeCaixaExibicao, abrirModalQrConvidado, text]);
+
   const carregarHistoricoCaixaQr = useCallback(async () => {
     if (!caixaIdAtual) {
       setDocCaixaQrHistorico(null);
@@ -569,6 +761,7 @@ export default function Caixa(props = {}) {
 
   useEffect(() => {
     setCestaMap({});
+    setPagamentoDepoisPendente(null);
     setNomeComprador("");
     setAvisoCompradorDepois(false);
     setDocCaixaQrHistorico(null);
@@ -633,60 +826,10 @@ export default function Caixa(props = {}) {
       if (!idAlvoCaixa || !db) return;
 
       const campoOrigem = item.__campoOrigem;
-      const listaAtual = normalizarColecaoLancamento(fonteAtual?.[campoOrigem]);
-
-      let novaLista = [];
-      let itemRemovido = item.__rawItem || null;
-
-      if (Array.isArray(fonteAtual?.[campoOrigem])) {
-        const idxAlvo =
-          item.__indiceOrigem != null &&
-          item.__indiceOrigem >= 0 &&
-          item.__indiceOrigem < fonteAtual[campoOrigem].length
-            ? item.__indiceOrigem
-            : fonteAtual[campoOrigem].findIndex(
-                (entry) =>
-                  entry === item.__rawItem ||
-                  (entry?.id && item?.id && String(entry.id) === String(item.id))
-              );
-
-        if (idxAlvo >= 0) {
-          itemRemovido = fonteAtual[campoOrigem][idxAlvo];
-          novaLista = fonteAtual[campoOrigem].filter((_, i) => i !== idxAlvo);
-        } else {
-          novaLista = fonteAtual[campoOrigem].filter(
-            (entry) =>
-              !(
-                entry?.id &&
-                item?.id &&
-                String(entry.id) === String(item.id)
-              )
-          );
-        }
-      } else if (
-        fonteAtual?.[campoOrigem] &&
-        typeof fonteAtual[campoOrigem] === "object"
-      ) {
-        const mapaAtual = { ...fonteAtual[campoOrigem] };
-        const chaveObjeto = Object.keys(mapaAtual).find(
-          (k) =>
-            k === String(item?.id || "") ||
-            mapaAtual[k] === item.__rawItem ||
-            (mapaAtual[k]?.id &&
-              item?.id &&
-              String(mapaAtual[k].id) === String(item.id))
-        );
-        if (chaveObjeto) {
-          itemRemovido = mapaAtual[chaveObjeto];
-          delete mapaAtual[chaveObjeto];
-        }
-        novaLista = mapaAtual;
-      } else {
-        novaLista = listaAtual.filter(
-          (entry) =>
-            !(entry?.id && item?.id && String(entry.id) === String(item.id))
-        );
-      }
+      const { novaLista, itemRemovido } = removerItemDeColecao(
+        fonteAtual?.[campoOrigem],
+        item
+      );
 
       const listaEspecieFinal =
         campoOrigem === "lancamentosEspecie"
@@ -718,9 +861,22 @@ export default function Caixa(props = {}) {
         setExcluindoId(item.__idHistorico);
         setHistoricoAbertoId(null);
 
+        if (
+          pagamentoDepoisPendente &&
+          pagamentoDepoisPendente.__idHistorico === item.__idHistorico
+        ) {
+          setPagamentoDepoisPendente(null);
+          setCestaMap((prev) => {
+            const copia = { ...prev };
+            delete copia[ID_ITEM_PAGAMENTO_DEPOIS];
+            return copia;
+          });
+        }
+
         const agora = Date.now();
         const payloadUpdate = {
           [campoOrigem]: novaLista,
+          nomeCaixa: NOME_CAIXA_PADRAO,
           totalEspecie: novoTotalEspecie,
           totalPix: novoTotalPix,
           totalDepois: novoTotalDepois,
@@ -784,6 +940,7 @@ export default function Caixa(props = {}) {
       docCaixaQrHistorico,
       caixaAberto,
       caixaIdAtual,
+      pagamentoDepoisPendente,
       chaveCacheCaixa,
       chaveStorageCaixa,
       salvarCacheCaixa,
@@ -820,6 +977,40 @@ export default function Caixa(props = {}) {
     [excluindoId, showAlert, excluirLancamentoHistorico]
   );
 
+  const handleSelecionarPagarDepois = useCallback(
+    (item) => {
+      if (!item || item.__forma !== "depois" || finalizandoVenda) return;
+      const valorItem = Number((item.__valor || 0).toFixed(2));
+      if (!Number.isFinite(valorItem) || valorItem <= 0) return;
+
+      const comprador = String(
+        item?.nomeComprador || item?.comprador || ""
+      ).trim();
+
+      setHistoricoAbertoId(null);
+      setPagamentoDepoisPendente(item);
+      setCestaMap({
+        [ID_ITEM_PAGAMENTO_DEPOIS]: {
+          produto: {
+            id: ID_ITEM_PAGAMENTO_DEPOIS,
+            nome: comprador ? `Depois (${comprador})` : "Pagamento Depois",
+            preco: valorItem,
+            pagamentoDepois: true,
+          },
+          quantidade: 1,
+        },
+      });
+      setNomeComprador("");
+      setAvisoCompradorDepois(false);
+      if (formaSelecionada === "depois") {
+        setFormaSelecionada("especie");
+      }
+
+      listaRef.current?.scrollToOffset?.({ offset: 0, animated: true });
+    },
+    [finalizandoVenda, formaSelecionada]
+  );
+
   const registrosHistorico = useMemo(() => {
     const fonte = caixaPossuiLancamentos(docCaixaQrHistorico)
       ? docCaixaQrHistorico
@@ -842,7 +1033,8 @@ export default function Caixa(props = {}) {
 
   const temValorNoCarrinho = totalCesta > 0 && itensCesta.length > 0;
   const temCompradorPreenchido = Boolean(nomeComprador.trim());
-  const podeUsarDepois = temValorNoCarrinho && temCompradorPreenchido;
+  const podeUsarDepois =
+    !pagamentoDepoisPendente && temValorNoCarrinho && temCompradorPreenchido;
 
   const totaisPorForma = useMemo(() => {
     if (!caixaPossuiLancamentos(caixaAberto)) {
@@ -867,47 +1059,19 @@ export default function Caixa(props = {}) {
     [totaisPorForma]
   );
 
+  const exibindoParcial = totalCesta > 0;
+
   const valorDestaqueTopo = useMemo(() => {
-    if (totalCesta > 0) {
+    if (exibindoParcial) {
       return formatarMoedaBr(totalCesta);
     }
-    return exibirValor(totalGeralCaixa);
-  }, [totalCesta, exibirValor, totalGeralCaixa]);
+    if (totalCaixaOculto) {
+      return "            ";
+    }
+    return formatarMoedaBr(totalGeralCaixa);
+  }, [exibindoParcial, totalCesta, totalCaixaOculto, totalGeralCaixa]);
 
-  const ocultarDestaqueTopo = totalCesta <= 0 && valoresOcultos;
-
-  const configPixCaixa = useMemo(() => {
-    return {
-      ...CONFIG_PIX_TESTE,
-      chavePix:
-        configPadraoIgreja?.chavePix ||
-        caixaAberto?.chavePix ||
-        sessaoQr?.chavePix ||
-        params?.chavePix ||
-        metaAcessoQr?.chavePix ||
-        CONFIG_PIX_TESTE.chavePix,
-      nomeRecebedor:
-        configPadraoIgreja?.nomeRecebedor ||
-        caixaAberto?.nomeRecebedor ||
-        sessaoQr?.nomeRecebedor ||
-        params?.nomeRecebedor ||
-        metaAcessoQr?.nomeRecebedor ||
-        igrejaNome ||
-        CONFIG_PIX_TESTE.nomeRecebedor,
-    };
-  }, [
-    configPadraoIgreja?.chavePix,
-    configPadraoIgreja?.nomeRecebedor,
-    caixaAberto?.chavePix,
-    caixaAberto?.nomeRecebedor,
-    sessaoQr?.chavePix,
-    sessaoQr?.nomeRecebedor,
-    params?.chavePix,
-    params?.nomeRecebedor,
-    metaAcessoQr?.chavePix,
-    metaAcessoQr?.nomeRecebedor,
-    igrejaNome,
-  ]);
+  const ocultarDestaqueTopo = !exibindoParcial && totalCaixaOculto;
 
   const payloadPixTempoReal = useMemo(() => {
     try {
@@ -929,16 +1093,19 @@ export default function Caixa(props = {}) {
   const adicionarNaCesta = useCallback((produto) => {
     if (!produto?.id) return;
     setCestaMap((prev) => {
-      const atual = prev[produto.id];
+      const base = { ...prev };
+      delete base[ID_ITEM_PAGAMENTO_DEPOIS];
+      const atual = base[produto.id];
       const proxQtd = (atual?.quantidade || 0) + 1;
       return {
-        ...prev,
+        ...base,
         [produto.id]: {
           produto,
           quantidade: proxQtd,
         },
       };
     });
+    setPagamentoDepoisPendente(null);
   }, []);
 
   function handleAdicionarValorAvulso() {
@@ -1005,22 +1172,36 @@ export default function Caixa(props = {}) {
           : nomeComprador
       ).trim();
 
-      if (formaPagamento === "depois" && !compradorTrim) {
-        setAvisoCompradorDepois(true);
-        showAlert({
-          title: "Nome obrigatório",
-          message:
-            "Preencha o nome do comprador antes de fechar em Depois.",
-        });
-        setTimeout(() => {
-          compradorInputRef.current?.focus();
-        }, 120);
-        return;
+      if (formaPagamento === "depois") {
+        if (pagamentoDepoisPendente) {
+          return;
+        }
+        if (!compradorTrim) {
+          setAvisoCompradorDepois(true);
+          showAlert({
+            title: "Nome obrigatório",
+            message:
+              "Preencha o nome do comprador antes de fechar em Depois.",
+          });
+          setTimeout(() => {
+            compradorInputRef.current?.focus();
+          }, 120);
+          return;
+        }
       }
 
       try {
         setFinalizandoVenda(true);
         Keyboard.dismiss();
+
+        const compradorParaRegistro =
+          pagamentoDepoisPendente && !compradorTrim
+            ? String(
+                pagamentoDepoisPendente?.nomeComprador ||
+                  pagamentoDepoisPendente?.comprador ||
+                  ""
+              ).trim()
+            : compradorTrim;
 
         const { caixaAtualizado, mensagemConfirmacao } =
           await fecharVendaCaixaQr({
@@ -1033,13 +1214,58 @@ export default function Caixa(props = {}) {
             itensCesta,
             total: totalCesta,
             formaPagamento,
-            nomeComprador: compradorTrim,
+            nomeComprador: compradorParaRegistro,
             nomeCaixaExibicao,
           });
 
-        if (caixaAtualizado?.id) {
-          const caixaAtivoAtualizado = {
+        let caixaFinal = caixaAtualizado;
+
+        if (
+          pagamentoDepoisPendente &&
+          formaPagamento !== "depois" &&
+          caixaAtualizado?.id &&
+          db
+        ) {
+          const { novaLista: novaListaDepois } = removerItemDeColecao(
+            caixaAtualizado?.lancamentosDepois,
+            pagamentoDepoisPendente
+          );
+
+          const listaEspecieAtual = caixaAtualizado?.lancamentosEspecie ?? [];
+          const listaPixAtual = caixaAtualizado?.lancamentosPix ?? [];
+
+          const novoTotalEspecie = somarListaLancamentos(listaEspecieAtual);
+          const novoTotalPix = somarListaLancamentos(listaPixAtual);
+          const novoTotalDepois = somarListaLancamentos(novaListaDepois);
+          const novoTotalGeral = Number(
+            (novoTotalEspecie + novoTotalPix + novoTotalDepois).toFixed(2)
+          );
+          const agora = Date.now();
+
+          const payloadRemocaoDepois = {
+            lancamentosDepois: novaListaDepois,
+            totalEspecie: novoTotalEspecie,
+            totalPix: novoTotalPix,
+            totalDepois: novoTotalDepois,
+            totalGeral: novoTotalGeral,
+            atualizadoEm: agora,
+          };
+
+          await updateDoc(
+            doc(db, "caixasQr", caixaAtualizado.id),
+            payloadRemocaoDepois
+          );
+
+          caixaFinal = {
             ...caixaAtualizado,
+            ...payloadRemocaoDepois,
+          };
+        }
+
+        if (caixaFinal?.id) {
+          const caixaAtivoAtualizado = {
+            ...caixaFinal,
+            nomeCaixa: NOME_CAIXA_PADRAO,
             status: "aberto",
             fechadoEm: null,
           };
@@ -1049,6 +1275,7 @@ export default function Caixa(props = {}) {
         }
 
         setCestaMap({});
+        setPagamentoDepoisPendente(null);
         setNomeComprador("");
         setAvisoCompradorDepois(false);
 
@@ -1068,6 +1295,7 @@ export default function Caixa(props = {}) {
     [
       finalizandoVenda,
       nomeComprador,
+      pagamentoDepoisPendente,
       showAlert,
       igrejaId,
       igrejaNome,
@@ -1082,26 +1310,30 @@ export default function Caixa(props = {}) {
     ]
   );
 
-  const handleSelecionarEspecie = useCallback(() => {
+  const handleConfirmarSelecionado = useCallback(() => {
     if (!validarCestaPreenchida()) return;
-    confirmarFechamentoVenda("especie");
-  }, [validarCestaPreenchida, confirmarFechamentoVenda]);
-
-  const handleSelecionarDepois = useCallback(() => {
-    if (!validarCestaPreenchida()) return;
-    const compradorTrim = nomeComprador.trim();
-    if (!compradorTrim) {
-      setAvisoCompradorDepois(true);
+    if (formaSelecionada === "depois") {
+      if (pagamentoDepoisPendente) return;
+      const compradorTrim = nomeComprador.trim();
+      if (!compradorTrim) {
+        setAvisoCompradorDepois(true);
+        setTimeout(() => {
+          compradorInputRef.current?.focus();
+        }, 120);
+        return;
+      }
+      setAvisoCompradorDepois(false);
+      confirmarFechamentoVenda("depois", compradorTrim);
       return;
     }
-    setAvisoCompradorDepois(false);
-    confirmarFechamentoVenda("depois", compradorTrim);
-  }, [validarCestaPreenchida, nomeComprador, confirmarFechamentoVenda]);
-
-  const handleConfirmarPixTopo = useCallback(() => {
-    if (!validarCestaPreenchida()) return;
-    confirmarFechamentoVenda("pix");
-  }, [confirmarFechamentoVenda, validarCestaPreenchida]);
+    confirmarFechamentoVenda(formaSelecionada);
+  }, [
+    validarCestaPreenchida,
+    formaSelecionada,
+    pagamentoDepoisPendente,
+    nomeComprador,
+    confirmarFechamentoVenda,
+  ]);
 
   const dadosLista =
     tipoConteudo === "produtos"
@@ -1144,8 +1376,6 @@ export default function Caixa(props = {}) {
               { borderBottomColor: borderSubtle },
             ]}
           >
-
-
             {!totaisExpandidos ? (
               <Animated.View
                 style={[
@@ -1160,22 +1390,43 @@ export default function Caixa(props = {}) {
                   variant="regular"
                   style={[styles.subtotalLabel, { color: muted }]}
                 >
-                  {totalCesta > 0 ? "Parcial" : "Total do Caixa"}
+                  {exibindoParcial ? "Parcial" : "Total do Caixa"}
                 </AppText>
-                <AppText
-                  variant="bold"
-                  style={[
-                    styles.totalGeralValor,
-                    {
-                      color: text,
-                      backgroundColor: ocultarDestaqueTopo
-                        ? ocultoBg
-                        : "transparent",
-                    },
-                  ]}
-                >
-                  {valorDestaqueTopo}
-                </AppText>
+                <View style={styles.totalValorOlhoRow}>
+                  <AppText
+                    variant="bold"
+                    style={[
+                      styles.totalGeralValor,
+                      {
+                        color: text,
+                        backgroundColor: ocultarDestaqueTopo
+                          ? ocultoBg
+                          : "transparent",
+                      },
+                    ]}
+                  >
+                    {valorDestaqueTopo}
+                  </AppText>
+                  {!exibindoParcial && (
+                    <TouchableOpacity
+                      onPress={(e) => {
+                        e?.stopPropagation?.();
+                        setTotalCaixaOculto((prev) => !prev);
+                      }}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                      activeOpacity={0.75}
+                      style={styles.olhoTotalBtn}
+                    >
+                      <Ionicons
+                        name={
+                          totalCaixaOculto ? "eye-off-outline" : "eye-outline"
+                        }
+                        size={18}
+                        color={muted}
+                      />
+                    </TouchableOpacity>
+                  )}
+                </View>
               </Animated.View>
             ) : (
               <Animated.View
@@ -1198,15 +1449,10 @@ export default function Caixa(props = {}) {
                     variant="medium"
                     style={[
                       styles.subtotalValor,
-                      {
-                        color: text,
-                        backgroundColor: valoresOcultos
-                          ? ocultoBg
-                          : "transparent",
-                      },
+                      { color: text },
                     ]}
                   >
-                    {exibirValor(totaisPorForma.especie)}
+                    {formatarMoedaBr(totaisPorForma.especie)}
                   </AppText>
                 </View>
 
@@ -1221,15 +1467,10 @@ export default function Caixa(props = {}) {
                     variant="medium"
                     style={[
                       styles.subtotalValor,
-                      {
-                        color: text,
-                        backgroundColor: valoresOcultos
-                          ? ocultoBg
-                          : "transparent",
-                      },
+                      { color: text },
                     ]}
                   >
-                    {exibirValor(totaisPorForma.depois)}
+                    {formatarMoedaBr(totaisPorForma.depois)}
                   </AppText>
                 </View>
 
@@ -1244,15 +1485,10 @@ export default function Caixa(props = {}) {
                     variant="medium"
                     style={[
                       styles.subtotalValor,
-                      {
-                        color: text,
-                        backgroundColor: valoresOcultos
-                          ? ocultoBg
-                          : "transparent",
-                      },
+                      { color: text },
                     ]}
                   >
-                    {exibirValor(totaisPorForma.pix)}
+                    {formatarMoedaBr(totaisPorForma.pix)}
                   </AppText>
                 </View>
               </Animated.View>
@@ -1263,37 +1499,100 @@ export default function Caixa(props = {}) {
             <View style={styles.colunaCaixaEsquerda}>
               <TouchableOpacity
                 style={[
-                  styles.btnEspecieTopo,
-                  {
-                    borderBottomColor: borderSubtle,
-                    opacity: temValorNoCarrinho ? 1 : 0.55,
-                  },
+                  styles.btnSelecaoPagamento,
+                  styles.btnSelecaoDivisor,
+                  { borderBottomColor: borderSubtle },
                 ]}
-                onPress={handleSelecionarEspecie}
+                onPress={() => {
+                  setFormaSelecionada("especie");
+                  setAvisoCompradorDepois(false);
+                }}
                 disabled={finalizandoVenda}
                 activeOpacity={0.8}
               >
-                <Ionicons name="cash-outline" size={16} color={entrada} />
+                <Ionicons name="cash-outline" size={20} color={entrada} />
                 <AppText
-                  variant="medium"
+                  variant={formaSelecionada === "especie" ? "bold" : "medium"}
                   style={[styles.btnPagamentoTopoTexto, { color: text }]}
                 >
-                  Pagar em Espécie
+                  Espécie
                 </AppText>
               </TouchableOpacity>
 
-              <View
+              <TouchableOpacity
                 style={[
-                  styles.grupoDepoisBox,
-                  {
-                    borderColor: avisoCompradorDepois ? negativo : borderSubtle,
-                  },
+                  styles.btnSelecaoPagamento,
+                  styles.btnSelecaoDivisor,
+                  { borderBottomColor: borderSubtle },
                 ]}
+                onPress={() => {
+                  setFormaSelecionada("pix");
+                  setAvisoCompradorDepois(false);
+                }}
+                disabled={finalizandoVenda}
+                activeOpacity={0.8}
               >
+                <Ionicons name="qr-code-outline" size={20} color={pixCor} />
+                <AppText
+                  variant={formaSelecionada === "pix" ? "bold" : "medium"}
+                  style={[styles.btnPagamentoTopoTexto, { color: text }]}
+                >
+                  Pix
+                </AppText>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.btnSelecaoPagamento,
+                  !!pagamentoDepoisPendente && { opacity: 0.4 },
+                ]}
+                onPress={() => {
+                  if (pagamentoDepoisPendente) return;
+                  setFormaSelecionada("depois");
+                }}
+                disabled={finalizandoVenda || !!pagamentoDepoisPendente}
+                activeOpacity={0.8}
+              >
+                <Ionicons name="time-outline" size={20} color={negativo} />
+                <AppText
+                  variant={formaSelecionada === "depois" ? "bold" : "medium"}
+                  style={[styles.btnPagamentoTopoTexto, { color: text }]}
+                >
+                  Pague Depois
+                </AppText>
+              </TouchableOpacity>
+            </View>
+
+            <View
+              style={[
+                styles.qrUnicoCol,
+                {
+                  borderLeftColor: borderSubtle,
+                  backgroundColor: cardBg,
+                },
+              ]}
+            >
+              {formaSelecionada === "pix" && (
+                <View style={styles.qrMoldura}>
+                  {!!payloadPixTempoReal ? (
+                    <QRCode value={payloadPixTempoReal} size={92} quietZone={3} />
+                  ) : (
+                    <Ionicons name="qr-code-outline" size={48} color={text} />
+                  )}
+                </View>
+              )}
+
+              {formaSelecionada === "depois" && !pagamentoDepoisPendente && (
                 <View
                   style={[
                     styles.compradorCampoLinha,
-                    { backgroundColor: btnDepoisInativoBg },
+                    {
+                      backgroundColor: btnDepoisInativoBg,
+                      borderColor: avisoCompradorDepois
+                        ? negativo
+                        : borderSubtle,
+                      borderWidth: avisoCompradorDepois ? 1 : 0,
+                    },
                   ]}
                 >
                   <TextInput
@@ -1305,7 +1604,7 @@ export default function Caixa(props = {}) {
                         setAvisoCompradorDepois(false);
                       }
                     }}
-                    placeholder="Comprador"
+                    placeholder="Nome do Comprador"
                     placeholderTextColor={placeholder}
                     returnKeyType="done"
                     onSubmitEditing={() => Keyboard.dismiss()}
@@ -1324,61 +1623,25 @@ export default function Caixa(props = {}) {
                     </TouchableOpacity>
                   )}
                 </View>
+              )}
 
-                <TouchableOpacity
-                  style={[
-                    styles.btnDepoisIntegrado,
-                    {
-                      backgroundColor: podeUsarDepois
-                        ? btnDepoisAtivoBg
-                        : btnDepoisInativoBg,
-                      opacity: podeUsarDepois ? 1 : 0.65,
-                    },
-                  ]}
-                  onPress={handleSelecionarDepois}
-                  disabled={finalizandoVenda || !podeUsarDepois}
-                  activeOpacity={0.8}
-                >
-                  <Ionicons name="time-outline" size={16} color={negativo} />
-                  <AppText
-                    variant="medium"
-                    style={[
-                      styles.btnPagamentoTopoTexto,
-                      { color: podeUsarDepois ? negativo : text },
-                    ]}
-                  >
-                    Pagar Depois
-                  </AppText>
-                </TouchableOpacity>
-              </View>
-            </View>
-
-            <View
-              style={[
-                styles.qrUnicoCol,
-                {
-                  borderLeftColor: borderSubtle,
-                  backgroundColor: cardBg,
-                },
-              ]}
-            >
-              <View style={styles.qrMoldura}>
-                {!!payloadPixTempoReal ? (
-                  <QRCode value={payloadPixTempoReal} size={112} quietZone={4} />
-                ) : (
-                  <Ionicons name="qr-code-outline" size={56} color={text} />
-                )}
-              </View>
               <TouchableOpacity
                 style={[
                   styles.btnConfirmarPixTopo,
                   {
                     backgroundColor: principal,
-                    opacity: temValorNoCarrinho ? 1 : 0.45,
+                    opacity:
+                      temValorNoCarrinho &&
+                      (formaSelecionada !== "depois" || podeUsarDepois)
+                        ? 1
+                        : 0.45,
                   },
                 ]}
-                onPress={handleConfirmarPixTopo}
-                disabled={finalizandoVenda}
+                onPress={handleConfirmarSelecionado}
+                disabled={
+                  finalizandoVenda ||
+                  (formaSelecionada === "depois" && !!pagamentoDepoisPendente)
+                }
                 activeOpacity={0.85}
               >
                 {finalizandoVenda ? (
@@ -1391,12 +1654,27 @@ export default function Caixa(props = {}) {
                       { color: textoSobreCor },
                     ]}
                   >
-                    Recebido
+                    Confirmar
                   </AppText>
                 )}
               </TouchableOpacity>
             </View>
           </View>
+        </View>
+
+        <View style={styles.criarProdutoLinkRow}>
+          <TouchableOpacity
+            onPress={irParaConfigurarCaixa}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            activeOpacity={0.75}
+          >
+            <AppText
+              variant="medium"
+              style={[styles.criarProdutoLinkTexto, { color: principal }]}
+            >
+              Cadastrar produto
+            </AppText>
+          </TouchableOpacity>
         </View>
 
         <View style={[styles.seletorModoBox, { backgroundColor: cardBg }]}>
@@ -1497,40 +1775,38 @@ export default function Caixa(props = {}) {
       cardBg,
       borderSubtle,
       alternarTotaisExpandidos,
-      alternarOcultarValores,
-      softBg,
-      valoresOcultos,
-      text,
       totaisExpandidos,
       totalOpacity,
       totalScale,
       muted,
-      totalCesta,
+      exibindoParcial,
+      text,
       ocultarDestaqueTopo,
       ocultoBg,
       valorDestaqueTopo,
+      totalCaixaOculto,
       subtotaisOpacity,
       subtotaisTranslateY,
-      exibirValor,
       totaisPorForma.especie,
       totaisPorForma.depois,
       totaisPorForma.pix,
-      temValorNoCarrinho,
-      handleSelecionarEspecie,
       finalizandoVenda,
       entrada,
-      avisoCompradorDepois,
+      formaSelecionada,
+      pixCor,
       negativo,
+      pagamentoDepoisPendente,
+      payloadPixTempoReal,
       btnDepoisInativoBg,
+      avisoCompradorDepois,
       nomeComprador,
       placeholder,
-      podeUsarDepois,
-      btnDepoisAtivoBg,
-      handleSelecionarDepois,
-      payloadPixTempoReal,
       principal,
-      handleConfirmarPixTopo,
+      temValorNoCarrinho,
+      podeUsarDepois,
+      handleConfirmarSelecionado,
       textoSobreCor,
+      irParaConfigurarCaixa,
       tipoConteudo,
       valorAvulsoTexto,
       campoBg,
@@ -1544,6 +1820,15 @@ export default function Caixa(props = {}) {
     (tipoConteudo === "historico" &&
       carregandoHistorico &&
       registrosHistorico.length === 0);
+
+  const expiraQrConvidadoTexto = qrConvidado?.expiraEm
+    ? new Date(qrConvidado.expiraEm).toLocaleString("pt-BR", {
+        day: "2-digit",
+        month: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : null;
 
   return (
     <KeyboardAvoidingView
@@ -1622,19 +1907,21 @@ export default function Caixa(props = {}) {
                 </View>
               ) : null
             }
-            renderItem={({ item }) => {
+            renderItem={({ item, index }) => {
               if (tipoConteudo === "historico") {
+                const ehUltimoRegistrado = index === 0;
                 const forma = item.__forma;
+                const ehDepois = forma === "depois";
                 const labelForma =
                   forma === "pix"
                     ? "PIX"
-                    : forma === "depois"
+                    : ehDepois
                     ? "Depois"
                     : "Espécie";
                 const corForma =
                   forma === "pix"
                     ? pixCor
-                    : forma === "depois"
+                    : ehDepois
                     ? negativo
                     : entrada;
                 const tintForma =
@@ -1642,7 +1929,7 @@ export default function Caixa(props = {}) {
                     ? dark
                       ? "#281D10"
                       : "#FFFBEB"
-                    : forma === "depois"
+                    : ehDepois
                     ? dark
                       ? "#2A1515"
                       : "#FEF2F2"
@@ -1652,7 +1939,7 @@ export default function Caixa(props = {}) {
                 const iconeForma =
                   forma === "pix"
                     ? "qr-code-outline"
-                    : forma === "depois"
+                    : ehDepois
                     ? "time-outline"
                     : "cash-outline";
                 const comprador = String(
@@ -1667,33 +1954,85 @@ export default function Caixa(props = {}) {
                 ].filter(Boolean);
 
                 const estaExcluindo = excluindoId === item.__idHistorico;
+                const jaSelecionadoParaPagar =
+                  pagamentoDepoisPendente?.__idHistorico === item.__idHistorico;
 
                 return (
-                  <SwipeCard
-                    icon={iconeForma}
-                    iconColor={corForma}
-                    tint={tintForma}
-                    title={labelForma}
-                    subtitle={subParts.join(" · ")}
-                    value={
-                      estaExcluindo
-                        ? "Excluindo..."
-                        : formatarMoedaBr(item.__valor)
-                    }
-                    open={historicoAbertoId === item.__idHistorico}
-                    onOpenChange={(isOpen) =>
-                      setHistoricoAbertoId(isOpen ? item.__idHistorico : null)
-                    }
-                    actions={[
-                      {
-                        key: "excluir",
-                        icon: "trash-outline",
-                        label: "Excluir",
-                        backgroundColor: negativo,
-                        onPress: () => pedirConfirmacaoExcluirHistorico(item),
-                      },
-                    ]}
-                  />
+                  <View style={styles.historicoItemLinha}>
+                    <View style={styles.historicoSwipeFlex}>
+                      <SwipeCard
+                        icon={iconeForma}
+                        iconColor={corForma}
+                        tint={tintForma}
+                        title={labelForma}
+                        subtitle={subParts.join(" · ")}
+                        value={
+                          estaExcluindo
+                            ? "Excluindo..."
+                            : formatarMoedaBr(item.__valor)
+                        }
+                        open={
+                          ehUltimoRegistrado &&
+                          historicoAbertoId === item.__idHistorico
+                        }
+                        onOpenChange={(isOpen) =>
+                          setHistoricoAbertoId(
+                            isOpen && ehUltimoRegistrado
+                              ? item.__idHistorico
+                              : null
+                          )
+                        }
+                        actions={
+                          ehUltimoRegistrado
+                            ? [
+                                {
+                                  key: "excluir",
+                                  icon: "trash-outline",
+                                  label: "Excluir",
+                                  backgroundColor: negativo,
+                                  onPress: () =>
+                                    pedirConfirmacaoExcluirHistorico(item),
+                                },
+                              ]
+                            : []
+                        }
+                      />
+                    </View>
+
+                    {ehDepois && (
+                      <TouchableOpacity
+                        onPress={() => handleSelecionarPagarDepois(item)}
+                        disabled={finalizandoVenda || estaExcluindo}
+                        activeOpacity={0.85}
+                        style={[
+                          styles.btnPagarDepoisHistorico,
+                          {
+                            backgroundColor: jaSelecionadoParaPagar
+                              ? softBg
+                              : principal,
+                            borderColor: jaSelecionadoParaPagar
+                              ? principal
+                              : principal,
+                            borderWidth: jaSelecionadoParaPagar ? 1 : 0,
+                          },
+                        ]}
+                      >
+                        <AppText
+                          variant="bold"
+                          style={[
+                            styles.btnPagarDepoisTexto,
+                            {
+                              color: jaSelecionadoParaPagar
+                                ? principal
+                                : textoSobreCor,
+                            },
+                          ]}
+                        >
+                          {jaSelecionadoParaPagar ? "Selecionado" : "Pagar"}
+                        </AppText>
+                      </TouchableOpacity>
+                    )}
+                  </View>
                 );
               }
 
@@ -1772,6 +2111,65 @@ export default function Caixa(props = {}) {
           />
         )}
       </View>
+
+      <Modal
+        visible={modalQrVisivel}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setModalQrVisivel(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View
+            style={[
+              styles.modalQrCard,
+              { backgroundColor: cardBg, borderColor: borderSubtle },
+            ]}
+          >
+            <View style={styles.modalQrTopo}>
+              <AppText
+                variant="bold"
+                style={[styles.modalQrTitulo, { color: text }]}
+                numberOfLines={1}
+              >
+                {nomeCaixaExibicao}
+              </AppText>
+              <TouchableOpacity
+                onPress={() => setModalQrVisivel(false)}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                activeOpacity={0.75}
+              >
+                <Ionicons name="close" size={20} color={muted} />
+              </TouchableOpacity>
+            </View>
+
+            <AppText
+              variant="regular"
+              style={[styles.modalQrSub, { color: muted }]}
+            >
+              Escaneie em "Entrar com QR Code".
+            </AppText>
+
+            <View style={styles.modalQrBox}>
+              {gerandoQrConvidado ? (
+                <ActivityIndicator size="small" color={principal} />
+              ) : qrConvidado?.payloadQr ? (
+                <QRCode value={qrConvidado.payloadQr} size={136} quietZone={3} />
+              ) : (
+                <Ionicons name="qr-code-outline" size={52} color="#111827" />
+              )}
+            </View>
+
+            {!!expiraQrConvidadoTexto && (
+              <AppText
+                variant="medium"
+                style={[styles.modalQrValidade, { color: muted }]}
+              >
+                Válido até {expiraQrConvidadoTexto}
+              </AppText>
+            )}
+          </View>
+        </View>
+      </Modal>
     </KeyboardAvoidingView>
   );
 }
@@ -1779,14 +2177,9 @@ export default function Caixa(props = {}) {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   cestaContainer: { flex: 1 },
-  btnOlhoCardTopo: {
-    position: "absolute",
-    top: 10,
-    right: 10,
-    zIndex: 2,
-    width: 32,
-    height: 32,
-    borderRadius: 11,
+  headerQrBtn: {
+    paddingHorizontal: 6,
+    paddingVertical: 4,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -1813,13 +2206,23 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  totalValorOlhoRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 3,
+    gap: 8,
+  },
   totalGeralValor: {
     fontSize: 24,
     lineHeight: 28,
-    marginTop: 3,
-    paddingHorizontal: 8,
     borderRadius: 8,
     overflow: "hidden",
+  },
+  olhoTotalBtn: {
+    padding: 2,
+    alignItems: "center",
+    justifyContent: "center",
   },
   subtotaisExpandidosRow: {
     flex: 1,
@@ -1828,40 +2231,39 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   corpoLinhaUnica: {
+    height: 186,
     flexDirection: "row",
     alignItems: "stretch",
   },
   colunaCaixaEsquerda: {
     flex: 1,
     minWidth: 0,
+    height: "100%",
     justifyContent: "space-between",
-    padding: 10,
-    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
   },
-  btnEspecieTopo: {
-    minHeight: 42,
+  btnSelecaoPagamento: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 6,
+    gap: 14,
     paddingHorizontal: 10,
-    paddingBottom: 8,
+  },
+  btnSelecaoDivisor: {
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   btnPagamentoTopoTexto: {
     fontSize: 13.5,
   },
-  grupoDepoisBox: {
-    borderRadius: 14,
-    padding: 6,
-    gap: 6,
-  },
   compradorCampoLinha: {
+    width: "100%",
     flexDirection: "row",
     alignItems: "center",
-    borderRadius: 14,
+    borderRadius: 12,
     gap: 7,
-    minHeight: 36,
+    minHeight: 38,
     paddingHorizontal: 8,
   },
   inputCompradorTopo: {
@@ -1869,25 +2271,19 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     paddingVertical: 2,
   },
-  btnDepoisIntegrado: {
-    minHeight: 38,
-    borderRadius: 10,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    paddingHorizontal: 10,
-  },
   qrUnicoCol: {
-    width: 156,
+    width: 162,
+    height: "100%",
     borderLeftWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 10,
     paddingVertical: 10,
     alignItems: "center",
-    justifyContent: "space-between",
+    justifyContent: "center",
     gap: 8,
   },
   qrMoldura: {
+    flex: 1,
+    minHeight: 0,
     backgroundColor: "#ffffff",
     padding: 5,
     borderRadius: 12,
@@ -1896,14 +2292,14 @@ const styles = StyleSheet.create({
   },
   btnConfirmarPixTopo: {
     width: "100%",
-    height: 32,
+    height: 36,
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 6,
   },
   btnConfirmarPixTopoTexto: {
-    fontSize: 12,
+    fontSize: 12.5,
   },
   subtotalCol: {
     alignItems: "center",
@@ -1919,11 +2315,21 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     overflow: "hidden",
   },
+  criarProdutoLinkRow: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    paddingHorizontal: 4,
+    marginTop: 12,
+    marginBottom: 4,
+  },
+  criarProdutoLinkTexto: {
+    fontSize: 12.5,
+  },
   seletorModoBox: {
     flexDirection: "row",
     borderRadius: 16,
-    padding: 4,
-    marginVertical: 14,
+    padding: 7,
+    marginTop: 0,
     gap: 4,
   },
   seletorModoBtn: {
@@ -1959,6 +2365,25 @@ const styles = StyleSheet.create({
   },
   centroCarregando: { flex: 1, justifyContent: "center", alignItems: "center" },
   listaContent: { paddingHorizontal: 14, paddingTop: 10, gap: 7 },
+  historicoItemLinha: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  historicoSwipeFlex: {
+    flex: 1,
+    minWidth: 0,
+  },
+  btnPagarDepoisHistorico: {
+    paddingHorizontal: 14,
+    height: 44,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  btnPagarDepoisTexto: {
+    fontSize: 13,
+  },
   produtoCardRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -2019,4 +2444,48 @@ const styles = StyleSheet.create({
   },
   emptyTitulo: { marginTop: 14, fontSize: 16 },
   emptySub: { marginTop: 6, fontSize: 13, textAlign: "center", lineHeight: 18 },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.55)",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 24,
+  },
+  modalQrCard: {
+    width: "100%",
+    maxWidth: 300,
+    borderRadius: 18,
+    padding: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: "center",
+  },
+  modalQrTopo: {
+    width: "100%",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  modalQrTitulo: {
+    fontSize: 14.5,
+    flex: 1,
+  },
+  modalQrSub: {
+    width: "100%",
+    fontSize: 12,
+    marginTop: 3,
+    marginBottom: 10,
+  },
+  modalQrBox: {
+    width: 156,
+    height: 156,
+    backgroundColor: "#ffffff",
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 8,
+  },
+  modalQrValidade: {
+    fontSize: 11.5,
+  },
 });

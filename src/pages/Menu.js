@@ -61,6 +61,14 @@ export default function MenuScreen() {
     });
   }, [navigation]);
 
+  function navegarSaindoDoMenu(rota, params) {
+    if (typeof navigation.replace === "function") {
+      navigation.replace(rota, params);
+      return;
+    }
+    navigation.navigate(rota, params);
+  }
+
   async function handleLogout() {
     try {
       await logout();
@@ -75,7 +83,7 @@ export default function MenuScreen() {
   function abrirCaixa() {
     const igrejaIdAtual = getIgrejaId?.() || igrejaAtiva?.id || "";
     const igrejaNomeAtual = igrejaAtiva?.nome || "Igreja";
-    navigation.navigate("Caixa", {
+    navegarSaindoDoMenu("Caixa", {
       igrejaId: igrejaIdAtual,
       igrejaNome: igrejaNomeAtual,
     });
@@ -140,13 +148,11 @@ export default function MenuScreen() {
         </View>
 
         <View style={styles.listaContainer}>
-          <AppText variant="bold" style={[styles.sectionTitle, { color: muted }]}>
-            FINANCEIRO E VENDAS
-          </AppText>
+
 
           <TouchableOpacity
             style={styles.menuItem}
-            onPress={() => navigation.navigate("Projecao")}
+            onPress={() => navegarSaindoDoMenu("Projecao")}
             activeOpacity={0.6}
           >
             <View style={[styles.iconBox, { backgroundColor: surface }]}>
@@ -175,7 +181,7 @@ export default function MenuScreen() {
                 </View>
                 <View style={styles.menuItemTextos}>
                   <AppText variant="medium" style={[styles.menuItemTitulo, { color: text }]}>
-                    Abrir Caixa QR
+                    Caixa Vendas
                   </AppText>
                   <AppText variant="regular" style={[styles.menuItemSub, { color: muted }]}>
                     Operar vendas e registrar pagamentos
@@ -184,37 +190,18 @@ export default function MenuScreen() {
                 <Ionicons name="chevron-forward" size={18} color={muted} />
               </TouchableOpacity>
 
-              <TouchableOpacity
-                style={styles.menuItem}
-                onPress={() => navigation.navigate("ConfiguraCaixa")}
-                activeOpacity={0.6}
-              >
-                <View style={[styles.iconBox, { backgroundColor: surface }]}>
-                  <Ionicons name="cube-outline" size={20} color={muted} />
-                </View>
-                <View style={styles.menuItemTextos}>
-                  <AppText variant="medium" style={[styles.menuItemTitulo, { color: text }]}>
-                    Configurar Vendas
-                  </AppText>
-                  <AppText variant="regular" style={[styles.menuItemSub, { color: muted }]}>
-                    Cadastre e gerencie itens de venda
-                  </AppText>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color={muted} />
-              </TouchableOpacity>
+              
             </>
           )}
 
           <View style={[styles.sectionDivider, { backgroundColor: border }]} />
 
-          <AppText variant="bold" style={[styles.sectionTitle, { color: muted }]}>
-            IGREJA E ACESSOS
-          </AppText>
+
 
           {variasIgrejas && (
             <TouchableOpacity
               style={styles.menuItem}
-              onPress={() => navigation.navigate("TrocarIgreja")}
+              onPress={() => navegarSaindoDoMenu("TrocarIgreja")}
               activeOpacity={0.6}
             >
               <View style={[styles.iconBox, { backgroundColor: surface }]}>
@@ -235,7 +222,7 @@ export default function MenuScreen() {
           {isAdmin && (
             <TouchableOpacity
               style={styles.menuItem}
-              onPress={() => navigation.navigate("Membros")}
+              onPress={() => navegarSaindoDoMenu("Membros")}
               activeOpacity={0.6}
             >
               <View style={[styles.iconBox, { backgroundColor: surface }]}>
@@ -255,7 +242,7 @@ export default function MenuScreen() {
 
           <TouchableOpacity
             style={styles.menuItem}
-            onPress={() => navigation.navigate("Configuracoes")}
+            onPress={() => navegarSaindoDoMenu("Configuracoes")}
             activeOpacity={0.6}
           >
             <View style={[styles.iconBox, { backgroundColor: surface }]}>
@@ -274,9 +261,7 @@ export default function MenuScreen() {
 
           <View style={[styles.sectionDivider, { backgroundColor: border }]} />
 
-          <AppText variant="bold" style={[styles.sectionTitle, { color: muted }]}>
-            CONTA
-          </AppText>
+
 
           <TouchableOpacity
             style={styles.menuItem}

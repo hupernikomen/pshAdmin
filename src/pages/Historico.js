@@ -21,7 +21,6 @@ import Load from "../componentes/Load";
 import SwipeCard from "../componentes/SwipeCard";
 import ValorOculto from "../componentes/ValorOculto";
 import AppText from "../componentes/AppText";
-import { podeEditarRegistro } from "../utils/registroEdit";
 
 import { useFinanceiro } from "../context/FinanceiroContext";
 import { useIgreja } from "../context/IgrejaContext";
@@ -40,6 +39,7 @@ const LIMITES = [
   { n: 90, label: "Últimos 90" },
 ];
 
+const PRAZO_MAXIMO_EDICAO_HORAS = 72;
 const ZOOM_MIN = 1;
 const ZOOM_MAX = 4;
 const ZOOM_PASSO = 0.75;
@@ -51,6 +51,46 @@ function limitarZoom(valor) {
 function limitarDeslocamento(valor, limite) {
   if (limite <= 0) return 0;
   return Math.max(-limite, Math.min(limite, valor));
+}
+
+function converterParaMillis(raw) {
+  if (!raw) return 0;
+  if (typeof raw === "number") return Number.isFinite(raw) ? raw : 0;
+  if (typeof raw?.toMillis === "function") return raw.toMillis();
+  if (typeof raw?.seconds === "number") return raw.seconds * 1000;
+  const parsed = Date.parse(raw);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function extrairTimestampRegistro(item) {
+  const candidatosRegistro = [
+    item?.criadoEm,
+    item?.createdAt,
+    item?.registradoEm,
+    item?.dataRegistro,
+    item?.timestamp,
+    item?.dataHora,
+    item?.raw?.criadoEm,
+    item?.raw?.createdAt,
+    item?.raw?.registradoEm,
+    item?.raw?.dataRegistro,
+    item?.raw?.timestamp,
+    item?.raw?.dataHora,
+  ];
+
+  for (const raw of candidatosRegistro) {
+    const ms = converterParaMillis(raw);
+    if (ms > 0) return ms;
+  }
+
+  return converterParaMillis(item?.data);
+}
+
+function dentroDoPrazoDeEdicao(item, horasMaximas = PRAZO_MAXIMO_EDICAO_HORAS) {
+  const tsCriacao = extrairTimestampRegistro(item);
+  if (!tsCriacao) return false;
+  const decorridoHoras = (Date.now() - tsCriacao) / (1000 * 60 * 60);
+  return decorridoHoras >= 0 && decorridoHoras < horasMaximas;
 }
 
 function formatarCategoriaBem(item) {
@@ -78,7 +118,12 @@ function obterDirecaoCaixinha(item) {
   if (raw === "retirar" || raw === "retirada" || raw === "saque") {
     return "retirar";
   }
-  if (raw === "guardar" || raw === "deposito" || raw === "depósito" || raw === "reservar") {
+  if (
+    raw === "guardar" ||
+    raw === "deposito" ||
+    raw === "depósito" ||
+    raw === "reservar"
+  ) {
     return "guardar";
   }
   return null;
@@ -499,16 +544,17 @@ export default function Historico() {
     }
   }
 
-  const linhas = useMemo(
-    () =>
-      montarLinhasHistorico(
-        dadosFinancas,
-        ocultarNomesApp,
-        ocultarNomesLeitores,
-        isLeitor
-      ),
-    [dadosFinancas, ocultarNomesApp, ocultarNomesLeitores, isLeitor]
-  );
+  const linhas = useMemo(() => {
+    const base = montarLinhasHistorico(
+      dadosFinancas,
+      ocultarNomesApp,
+      ocultarNomesLeitores,
+      isLeitor
+    );
+    return [...base].sort(
+      (a, b) => extrairTimestampRegistro(b) - extrairTimestampRegistro(a)
+    );
+  }, [dadosFinancas, ocultarNomesApp, ocultarNomesLeitores, isLeitor]);
 
   const linhasLimitadas = useMemo(
     () => linhas.slice(0, limite),
@@ -566,7 +612,8 @@ export default function Historico() {
             tintColor={principal}
           />
         }
-        renderItem={({ item }) => {
+        renderItem={({ item, index }) => {
+          const ehUltimoRegistrado = index === 0;
           const isCaixinha = ehMovimentoCaixinha(item);
           const direcaoCaixinha = isCaixinha ? obterDirecaoCaixinha(item) : null;
           const isEntrada = !isCaixinha && item.tipoMovimento === "entrada";
@@ -578,7 +625,10 @@ export default function Historico() {
             0;
           const temRecibo = !isCaixinha && !!item.reciboUrl;
           const editavel =
-            !isCaixinha && podeEditarPapel && podeEditarRegistro(item);
+            ehUltimoRegistrado &&
+            !isCaixinha &&
+            podeEditarPapel &&
+            dentroDoPrazoDeEdicao(item, PRAZO_MAXIMO_EDICAO_HORAS);
           const subtitulo = formatarSubtituloHistorico(item, formatoMoeda);
 
           const actions = [];
