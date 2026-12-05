@@ -100,6 +100,58 @@ function formatarCategoriaBem(item) {
   return null;
 }
 
+function obterNomeResponsavelRegistro(item, contextoUsuario = {}) {
+  const { user, uid, ocultarNomesApp, ocultarNomesLeitores, isLeitor } =
+    contextoUsuario;
+
+  if (
+    item?.ocultarDizimista ||
+    ocultarNomesApp ||
+    (isLeitor && ocultarNomesLeitores)
+  ) {
+    return null;
+  }
+
+  const candidatosNome = [
+    item?.nomeUsuario,
+    item?.usuarioNome,
+    item?.criadoPorNome,
+    item?.responsavelNome,
+    item?.autorNome,
+    item?.nomeAutor,
+    item?.nomeCriador,
+    item?.raw?.nomeUsuario,
+    item?.raw?.usuarioNome,
+    item?.raw?.criadoPorNome,
+    item?.raw?.responsavelNome,
+    item?.raw?.autorNome,
+    item?.raw?.nomeAutor,
+    item?.raw?.nomeCriador,
+  ];
+
+  for (const candidato of candidatosNome) {
+    if (typeof candidato === "string" && candidato.trim().length > 0) {
+      return candidato.trim();
+    }
+  }
+
+  const autorId =
+    item?.idUsuario ||
+    item?.usuarioId ||
+    item?.criadoPor ||
+    item?.uid ||
+    item?.raw?.idUsuario ||
+    item?.raw?.usuarioId ||
+    item?.raw?.criadoPor ||
+    item?.raw?.uid;
+
+  if (uid && autorId && autorId === uid && user?.displayName?.trim()) {
+    return user.displayName.trim();
+  }
+
+  return null;
+}
+
 function ehMovimentoCaixinha(item) {
   return (
     item?.tipoMovimento === "caixinha" ||
@@ -129,20 +181,38 @@ function obterDirecaoCaixinha(item) {
   return null;
 }
 
-function formatarSubtituloHistorico(item, formatoMoeda) {
+function limparTituloCaixinha(item) {
+  const nomeCaixinha =
+    item?.nomeCaixinha || item?.caixinhaNome || item?.caixinha || null;
+
+  if (!item?.descricao) {
+    return nomeCaixinha || "Movimento de caixinha";
+  }
+
+  const limpo = String(item.descricao)
+    .replace(/^(retirada|guardado)\s*[·\-–—:]\s*/i, "")
+    .trim();
+
+  if (
+    !limpo ||
+    /^retirada\s+(da|de)\s+caixinha$/i.test(limpo) ||
+    /^guardado\s+(na|em)\s+caixinha$/i.test(limpo)
+  ) {
+    return nomeCaixinha || "Movimento de caixinha";
+  }
+
+  return limpo;
+}
+
+function formatarSubtituloHistorico(item, formatoMoeda, contextoUsuario = {}) {
   const dataStr = item.data
     ? new Date(item.data).toLocaleDateString("pt-BR")
     : "-";
 
-  if (ehMovimentoCaixinha(item)) {
-    const direcao = obterDirecaoCaixinha(item);
-    const direcaoCaixinha =
-      direcao === "retirar"
-        ? "Retirada de caixinha"
-        : direcao === "guardar"
-        ? "Guardado em caixinha"
-        : "Movimento de caixinha";
+  const nomeResponsavel = obterNomeResponsavelRegistro(item, contextoUsuario);
+  const textoResponsavel = nomeResponsavel ? `${nomeResponsavel}` : null;
 
+  if (ehMovimentoCaixinha(item)) {
     const nomeCaixinha =
       item.nomeCaixinha || item.caixinhaNome || item.caixinha || null;
 
@@ -153,9 +223,9 @@ function formatarSubtituloHistorico(item, formatoMoeda) {
 
     return [
       dataStr,
-      direcaoCaixinha,
       nomeCaixinha ? `Caixinha: ${nomeCaixinha}` : null,
       "Sem impacto no saldo",
+      textoResponsavel,
       obsLimpa,
     ]
       .filter(Boolean)
@@ -193,6 +263,7 @@ function formatarSubtituloHistorico(item, formatoMoeda) {
     textoParcela,
     origem ? `Pago: ${origem}` : null,
     textoSaldoMomento,
+    textoResponsavel,
     obsLimpa,
   ]
     .filter(Boolean)
@@ -492,7 +563,7 @@ export default function Historico() {
       : !!prefOcultarNomesLeitores;
 
   const { showAlert } = useAppAlert();
-  const { uid, authPronto } = useAuth();
+  const { uid, authPronto, user } = useAuth();
   const { colors, dark } = useTheme();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
@@ -518,6 +589,17 @@ export default function Historico() {
 
   const podeEditarPapel = podeEditarFinanceiro?.() !== false;
   const isLeitor = igrejaAtiva?.papel === "leitura";
+
+  const contextoUsuario = useMemo(
+    () => ({
+      user,
+      uid,
+      ocultarNomesApp,
+      ocultarNomesLeitores,
+      isLeitor,
+    }),
+    [user, uid, ocultarNomesApp, ocultarNomesLeitores, isLeitor]
+  );
 
   async function abrirRecibo(reciboUrl) {
     if (!reciboUrl) return;
@@ -560,6 +642,10 @@ export default function Historico() {
     () => linhas.slice(0, limite),
     [linhas, limite]
   );
+
+  const indiceUltimoEditavel = useMemo(() => {
+    return linhasLimitadas.findIndex((linha) => !ehMovimentoCaixinha(linha));
+  }, [linhasLimitadas]);
 
   const topPaddingHeader = Math.max(insets.top, 10) + 8;
 
@@ -613,7 +699,7 @@ export default function Historico() {
           />
         }
         renderItem={({ item, index }) => {
-          const ehUltimoRegistrado = index === 0;
+          const ehUltimoEditavel = index === indiceUltimoEditavel;
           const isCaixinha = ehMovimentoCaixinha(item);
           const direcaoCaixinha = isCaixinha ? obterDirecaoCaixinha(item) : null;
           const isEntrada = !isCaixinha && item.tipoMovimento === "entrada";
@@ -625,11 +711,15 @@ export default function Historico() {
             0;
           const temRecibo = !isCaixinha && !!item.reciboUrl;
           const editavel =
-            ehUltimoRegistrado &&
+            ehUltimoEditavel &&
             !isCaixinha &&
             podeEditarPapel &&
             dentroDoPrazoDeEdicao(item, PRAZO_MAXIMO_EDICAO_HORAS);
-          const subtitulo = formatarSubtituloHistorico(item, formatoMoeda);
+          const subtitulo = formatarSubtituloHistorico(
+            item,
+            formatoMoeda,
+            contextoUsuario
+          );
 
           const actions = [];
 
@@ -662,11 +752,7 @@ export default function Historico() {
           const iconCaixinha = "#3B82F6";
 
           const iconeCard = isCaixinha
-            ? direcaoCaixinha === "retirar"
-              ? "arrow-up-circle-outline"
-              : direcaoCaixinha === "guardar"
-              ? "arrow-down-circle-outline"
-              : "swap-horizontal-outline"
+            ? "swap-vertical"
             : isEntrada
             ? "arrow-down-outline"
             : "arrow-up-outline";
@@ -681,8 +767,15 @@ export default function Historico() {
             ? tintEntrada
             : tintSaida;
 
+          const sinalCaixinha =
+            direcaoCaixinha === "retirar"
+              ? "- "
+              : direcaoCaixinha === "guardar"
+              ? "+ "
+              : "";
+
           const textoValor = isCaixinha
-            ? formatoMoeda.format(valor)
+            ? `${sinalCaixinha}${formatoMoeda.format(valor)}`
             : `${isEntrada ? "+" : "-"} ${formatoMoeda.format(valor)}`;
 
           const TituloItem = item.ocultarDizimista ? (
@@ -690,9 +783,10 @@ export default function Historico() {
               size="small"
               style={{ alignSelf: "flex-start", marginVertical: 4 }}
             />
+          ) : isCaixinha ? (
+            limparTituloCaixinha(item)
           ) : (
-            item.descricao ||
-            (isCaixinha ? "Movimento de caixinha" : "Sem descrição")
+            item.descricao || "Sem descrição"
           );
 
           return (

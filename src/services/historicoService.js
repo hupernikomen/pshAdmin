@@ -78,6 +78,46 @@ function normalizarAcaoCaixinha(item) {
   return null;
 }
 
+function extrairNomeResponsavel(item) {
+  const candidatos = [
+    item?.nomeUsuario,
+    item?.usuarioNome,
+    item?.criadoPorNome,
+    item?.responsavelNome,
+    item?.autorNome,
+    item?.nomeAutor,
+    item?.nomeCriador,
+    item?.raw?.nomeUsuario,
+    item?.raw?.usuarioNome,
+    item?.raw?.criadoPorNome,
+    item?.raw?.responsavelNome,
+    item?.raw?.autorNome,
+    item?.raw?.nomeAutor,
+    item?.raw?.nomeCriador,
+  ];
+
+  for (const c of candidatos) {
+    if (typeof c === "string" && c.trim().length > 0) {
+      return c.trim();
+    }
+  }
+  return null;
+}
+
+function extrairIdResponsavel(item) {
+  return (
+    item?.idUsuario ||
+    item?.usuarioId ||
+    item?.criadoPor ||
+    item?.uid ||
+    item?.raw?.idUsuario ||
+    item?.raw?.usuarioId ||
+    item?.raw?.criadoPor ||
+    item?.raw?.uid ||
+    null
+  );
+}
+
 export function montarLinhasHistorico(
   dadosFinancas,
   ocultarNomesApp,
@@ -91,6 +131,8 @@ export function montarLinhasHistorico(
 
     const sortBase = Number(item.data || item.reg || item.createdAt || 0) || 0;
     const createdAtPai = Number(item.createdAt || item.reg || sortBase) || 0;
+    const nomeUsuario = extrairNomeResponsavel(item);
+    const idUsuario = extrairIdResponsavel(item);
 
     if (ehRegistroCaixinha(item)) {
       const acaoCaixinha = normalizarAcaoCaixinha(item);
@@ -130,6 +172,8 @@ export function montarLinhasHistorico(
         valor: valorCaixinha,
         valorTotal: valorCaixinha,
         observacao: item.observacao || null,
+        nomeUsuario,
+        idUsuario,
         reg: createdAtPai,
         sortKey: sortBase,
         createdAt: createdAtPai,
@@ -203,6 +247,8 @@ export function montarLinhasHistorico(
           origemPagamento: p.origemPagamento || item.origemPagamento || null,
           caixinhaNome: p.caixinhaNome || item.caixinhaNome || null,
           caixinhaId: p.caixinhaId || item.caixinhaId || null,
+          nomeUsuario: extrairNomeResponsavel(p) || nomeUsuario,
+          idUsuario: extrairIdResponsavel(p) || idUsuario,
           parcelaNumero: nParc,
           parcelaTotal: totalParcelas,
           registroPaiId: item.id,
@@ -244,6 +290,8 @@ export function montarLinhasHistorico(
             origemPagamento: p.origemPagamento || item.origemPagamento || null,
             caixinhaNome: p.caixinhaNome || item.caixinhaNome || null,
             caixinhaId: p.caixinhaId || item.caixinhaId || null,
+            nomeUsuario: extrairNomeResponsavel(p) || nomeUsuario,
+            idUsuario: extrairIdResponsavel(p) || idUsuario,
             parcelaNumero: isParcelada
               ? p.numero != null
                 ? p.numero
@@ -283,6 +331,8 @@ export function montarLinhasHistorico(
           saldoAposRegistro:
             normalizarSaldoAposRegistro(p.saldoAposRegistro) ?? saldoRegistroNum,
           status: "quitada",
+          nomeUsuario: extrairNomeResponsavel(p) || nomeUsuario,
+          idUsuario: extrairIdResponsavel(p) || idUsuario,
           registroPaiId: item.id,
           reg: createdAtPai,
           sortKey: tsRec,
@@ -306,6 +356,8 @@ export function montarLinhasHistorico(
       createdAt: createdAtPai,
       saldoAposRegistro: saldoRegistroNum,
       observacao: item.observacao || null,
+      nomeUsuario,
+      idUsuario,
       reg: createdAtPai,
       parcelaNumero: null,
       parcelaTotal: null,

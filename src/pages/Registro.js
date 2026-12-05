@@ -2,11 +2,12 @@
  * RESPONSABILIDADE DESTE ARQUIVO (Page):
  * Tela de Cadastro de Novos Lançamentos (Entradas e Saídas).
  * - Permite registrar dízimos, ofertas, despesas fixas, avulsas ou compras parceladas.
- * - Classifica saídas como "consumo" (padrão) ou "duravel" para análises de projeção.
- * - Suporta vinculação de ministérios, seleção de caixinhas para pagamento e upload opcional de recibos (Recursos Liberados).
+ * - Classifica saídas como "consumo" (padrão) ou "duravel" para análises de projeção via Picker.
+ * - Suporta forma de recebimento (Pix ou Espécie) nas entradas, vinculação de ministérios,
+ *   seleção de caixinhas elegíveis via Picker após o valor e upload de recibos.
  * - Trata preenchimento automático caso o lançamento venha de uma projeção de gastos.
  */
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import {
   View,
   ScrollView,
@@ -15,8 +16,7 @@ import {
   Image,
   Platform,
   KeyboardAvoidingView,
-  Modal,
-  Pressable,
+  Keyboard,
 } from "react-native";
 import { useTheme, useNavigation, useRoute } from "@react-navigation/native";
 import DateTimePicker from "@react-native-community/datetimepicker";
@@ -31,6 +31,7 @@ import { MINISTERIOS } from "../constants/ministerios";
 import { verificarStatusAssinatura } from "../utils/assinatura";
 import AppText from "../componentes/AppText";
 import AppTextInput from "../componentes/AppTextInput";
+import AppPicker from "../componentes/AppPicker";
 
 // 👈 Importando os hooks especializados
 import { useFinanceiro } from "../context/FinanceiroContext";
@@ -74,10 +75,16 @@ const CATEGORIAS_BEM = [
   },
 ];
 
+const FORMAS_RECEBIMENTO = [
+  { id: "Pix", label: "Pix", descricao: "Transferência ou chave Pix" },
+  { id: "Espécie", label: "Espécie", descricao: "Dinheiro vivo em cédulas/moedas" },
+];
+
 export default function Registro() {
   const { colors, dark } = useTheme();
   const navigation = useNavigation();
   const route = useRoute();
+  const scrollViewRef = useRef(null);
 
   // 👈 Consumindo do FinanceiroContext
   const {
@@ -104,13 +111,12 @@ export default function Registro() {
   const muted = colors.muted || (dark ? "#9aa0a6" : "#adb0b6ff");
   const card = colors.card;
   const bg = colors.background;
-  const surface = dark ? "#2a2a2a" : "#f4f5f7";
   const placeholder = dark ? "#656565ff" : "#b7babcff";
-  const separator = dark ? "#3a3a3a" : "#ececec";
   const danger = colors.negativo || "#C62828";
 
   const [tipoMovimento, setTipoMovimento] = useState(null);
   const [tipo, setTipo] = useState(null);
+  const [formaRecebimento, setFormaRecebimento] = useState(null);
   const [categoriaBem, setCategoriaBem] = useState("consumo");
   const [data, setData] = useState(new Date());
   const [dataPrimeiraParcela, setDataPrimeiraParcela] = useState(() =>
@@ -126,8 +132,6 @@ export default function Registro() {
   const [origemPagamento, setOrigemPagamento] = useState("geral");
   const [caixinhaId, setCaixinhaId] = useState(null);
   const [ministerio, setMinisterio] = useState("");
-  const [modalMinisterio, setModalMinisterio] = useState(false);
-  const [modalTipo, setModalTipo] = useState(false);
 
   const [veioDaProjecao, setVeioDaProjecao] = useState(false);
   const [projecaoId, setProjecaoId] = useState(null);
@@ -158,26 +162,79 @@ export default function Registro() {
     }
   }, [route.params]);
 
+  useEffect(() => {
+    const showEvent =
+      Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const sub = Keyboard.addListener(showEvent, () => {
+      requestAnimationFrame(() => {
+        setTimeout(() => {
+          scrollViewRef.current?.scrollToEnd({ animated: true });
+        }, 80);
+      });
+    });
+
+    return () => sub.remove();
+  }, []);
+
   const listaTipos = tipoMovimento === "entrada" ? TIPOS_ENTRADA : TIPOS_SAIDA;
   const igrejaId = getIgrejaId?.() || igrejaAtiva?.id || null;
 
-  const temCaixinhaComSaldo = (caixinhas || []).some(
-    (c) => (Number(c.valor) || 0) > 0
-  );
+  const qtdNum = parseInt(qtdParcelas, 10) || 0;
+  const totalNum = parseNumero(valorTotal);
+  const previewParcela =
+    tipo === "Parcelada" && qtdNum > 0 && totalNum > 0
+      ? arred(totalNum / qtdNum)
+      : 0;
 
-  const mostrarOrigemSaida = tipoMovimento === "saida" && temCaixinhaComSaldo;
+  const valorReferenciaCaixinha = useMemo(() => {
+    if (tipo === "Parcelada") {
+      return previewParcela > 0 ? previewParcela : 0;
+    }
+    return totalNum > 0 ? totalNum : 0;
+  }, [tipo, previewParcela, totalNum]);
+
+  const caixinhasElegiveis = useMemo(() => {
+    if (tipoMovimento !== "saida" || !(valorReferenciaCaixinha > 0)) {
+      return [];
+    }
+    return (caixinhas || []).filter((c) => {
+      const saldo = Number(c.valor) || 0;
+      return saldo > 0 && saldo + 0.001 >= valorReferenciaCaixinha;
+    });
+  }, [caixinhas, tipoMovimento, valorReferenciaCaixinha]);
+
+  const mostrarPickerCaixinha =
+    tipoMovimento === "saida" &&
+    valorReferenciaCaixinha > 0 &&
+    caixinhasElegiveis.length > 0;
 
   useEffect(() => {
-    const tem = (caixinhas || []).some((c) => (Number(c.valor) || 0) > 0);
-    if (tipoMovimento !== "saida" || !tem) {
+    if (tipoMovimento !== "entrada") {
+      setFormaRecebimento(null);
+    }
+
+    if (tipoMovimento !== "saida") {
       setOrigemPagamento("geral");
       setCaixinhaId(null);
-    }
-    if (tipoMovimento !== "saida") {
       setMinisterio("");
       setCategoriaBem("consumo");
+      return;
     }
-  }, [tipoMovimento, caixinhas]);
+
+    if (!mostrarPickerCaixinha) {
+      setOrigemPagamento("geral");
+      setCaixinhaId(null);
+      return;
+    }
+
+    if (caixinhaId) {
+      const aindaElegivel = caixinhasElegiveis.some((c) => c.id === caixinhaId);
+      if (!aindaElegivel) {
+        setCaixinhaId(null);
+        setOrigemPagamento("geral");
+      }
+    }
+  }, [tipoMovimento, mostrarPickerCaixinha, caixinhaId, caixinhasElegiveis]);
 
   function escolherTipo(t) {
     setTipo(t);
@@ -185,7 +242,6 @@ export default function Registro() {
       if (!qtdParcelas) setQtdParcelas("2");
       setDataPrimeiraParcela(maisUmMes(data));
     }
-    setModalTipo(false);
   }
 
   function valorPagoNaCriacao(total) {
@@ -239,7 +295,7 @@ export default function Registro() {
     if (tipoMovimento !== "saida") return true;
     if (!(valorPagoAgora > 0)) return true;
 
-    if (origemPagamento === "geral") {
+    if (origemPagamento === "geral" || !caixinhaId) {
       if (valorPagoAgora > (Number(saldoDisponivel) || 0) + 0.001) {
         showAlert({
           title: "Saldo insuficiente",
@@ -251,15 +307,17 @@ export default function Registro() {
       }
       return true;
     }
-    if (!caixinhaId) {
-      showAlert({ title: "Atenção", message: "Selecione a caixinha de origem." });
-      return false;
-    }
-    const cx = (caixinhas || []).find((c) => c.id === caixinhaId);
+
+    const cx = caixinhasElegiveis.find((c) => c.id === caixinhaId);
     if (!cx) {
-      showAlert({ title: "Atenção", message: "Caixinha não encontrada." });
+      showAlert({
+        title: "Caixinha indisponível",
+        message:
+          "A caixinha selecionada não possui saldo suficiente para este pagamento.",
+      });
       return false;
     }
+
     if (valorPagoAgora > (Number(cx.valor) || 0) + 0.001) {
       showAlert({
         title: "Saldo insuficiente",
@@ -267,6 +325,7 @@ export default function Registro() {
       });
       return false;
     }
+
     return true;
   }
 
@@ -336,7 +395,11 @@ export default function Registro() {
       return;
     }
 
-    const caixinhaSel = (caixinhas || []).find((c) => c.id === caixinhaId);
+    const caixinhaSel = caixinhasElegiveis.find((c) => c.id === caixinhaId);
+    const origemEfetiva = caixinhaSel ? "caixinha" : "geral";
+    const caixinhaIdEfetivo = caixinhaSel ? caixinhaSel.id : null;
+    const caixinhaNomeEfetivo = caixinhaSel ? caixinhaSel.nome || null : null;
+
     const valor = parseNumero(valorTotal);
 
     if (!(valor > 0)) {
@@ -372,9 +435,9 @@ export default function Registro() {
           qtd,
           dataBase: dataPrimeiraParcela,
           valorPagoAgora: parcial,
-          origemPagamento,
-          caixinhaId,
-          caixinhaNome: caixinhaSel?.nome || null,
+          origemPagamento: origemEfetiva,
+          caixinhaId: caixinhaIdEfetivo,
+          caixinhaNome: caixinhaNomeEfetivo,
         });
 
         const reciboUrlCloud = reciboUri
@@ -403,10 +466,9 @@ export default function Registro() {
           valorPagoTotal: montado.valorPagoTotal,
           saldoAposRegistro: saldoApos,
           status: montado.status,
-          origemPagamento,
-          caixinhaId: origemPagamento === "caixinha" ? caixinhaId : null,
-          caixinhaNome:
-            origemPagamento === "caixinha" ? caixinhaSel?.nome || null : null,
+          origemPagamento: origemEfetiva,
+          caixinhaId: caixinhaIdEfetivo,
+          caixinhaNome: caixinhaNomeEfetivo,
           ministerio: ministerio || null,
           reciboUrl: reciboUrlCloud,
           veioDaProjecao,
@@ -461,6 +523,7 @@ export default function Registro() {
         descricao: descricao.trim(),
         valorTotal: valor,
         observacao: observacao.trim(),
+        reciboUrl: reciboUrlCloud,
         saldoAposRegistro: saldoApos,
         status: parcial >= valor ? "quitada" : "aberta",
         veioDaProjecao,
@@ -470,6 +533,7 @@ export default function Registro() {
       };
 
       if (tipoMovimento === "entrada") {
+        base.formaRecebimento = formaRecebimento || null;
         base.valoresRecebidos =
           parcial > 0
             ? [
@@ -477,6 +541,7 @@ export default function Registro() {
                   valor: parcial,
                   data: inicioDoDia(data),
                   id: Date.now().toString(),
+                  formaRecebimento: formaRecebimento || null,
                 },
               ]
             : [];
@@ -490,23 +555,18 @@ export default function Registro() {
                   valor: parcial,
                   data: inicioDoDia(data),
                   id: Date.now().toString(),
-                  origemPagamento,
-                  caixinhaId: origemPagamento === "caixinha" ? caixinhaId : null,
-                  caixinhaNome:
-                    origemPagamento === "caixinha"
-                      ? caixinhaSel?.nome || null
-                      : null,
+                  origemPagamento: origemEfetiva,
+                  caixinhaId: caixinhaIdEfetivo,
+                  caixinhaNome: caixinhaNomeEfetivo,
                 },
               ]
             : [];
         base.valorPagoTotal = parcial;
         base.quantidadeParcelas = 1;
-        base.origemPagamento = origemPagamento;
-        base.caixinhaId = origemPagamento === "caixinha" ? caixinhaId : null;
-        base.caixinhaNome =
-          origemPagamento === "caixinha" ? caixinhaSel?.nome || null : null;
+        base.origemPagamento = origemEfetiva;
+        base.caixinhaId = caixinhaIdEfetivo;
+        base.caixinhaNome = caixinhaNomeEfetivo;
         base.ministerio = ministerio || null;
-        base.reciboUrl = reciboUrlCloud;
       }
 
       await addDoc(collection(db, "registros"), base);
@@ -533,32 +593,18 @@ export default function Registro() {
 
   if (load) return <Load />;
 
-  const caixinhasComSaldo = (caixinhas || []).filter(
-    (c) => (Number(c.valor) || 0) > 0
-  );
-
-  const qtdNum = parseInt(qtdParcelas, 10) || 0;
-  const totalNum = parseNumero(valorTotal);
-  const previewParcela =
-    tipo === "Parcelada" && qtdNum > 0 && totalNum > 0
-      ? arred(totalNum / qtdNum)
-      : 0;
-
-  const categoriaAtualInfo =
-    CATEGORIAS_BEM.find((c) => c.id === categoriaBem) || CATEGORIAS_BEM[0];
-
   return (
     <KeyboardAvoidingView
       style={[styles.container, { backgroundColor: bg }]}
-      behavior={Platform.OS === "ios" ? "padding" : "height"}
-      keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 24}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 0}
     >
       <ScrollView
+        ref={scrollViewRef}
         style={{ flex: 1 }}
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
-        automaticallyAdjustKeyboardInsets
       >
         <View style={[styles.segment, { backgroundColor: card }]}>
           {["entrada", "saida"].map((item) => {
@@ -597,173 +643,46 @@ export default function Registro() {
 
         {tipoMovimento && (
           <>
-            {mostrarOrigemSaida && (
-              <View style={styles.section}>
-                <View style={[styles.segment, { backgroundColor: card }]}>
-                  {[
-                    { id: "geral", label: "Caixa livre" },
-                    { id: "caixinha", label: "Caixinha" },
-                  ].map((opt) => {
-                    const ativo = origemPagamento === opt.id;
-                    return (
-                      <TouchableOpacity
-                        key={opt.id}
-                        style={[
-                          styles.segmentBtn,
-                          ativo && { backgroundColor: principal },
-                        ]}
-                        onPress={() => {
-                          setOrigemPagamento(opt.id);
-                          if (opt.id === "geral") setCaixinhaId(null);
-                        }}
-                      >
-                        <AppText
-                          variant="medium"
-                          style={[
-                            styles.segmentText,
-                            { color: muted },
-                            ativo && { color: "#fff" },
-                          ]}
-                        >
-                          {opt.label}
-                        </AppText>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-
-                {origemPagamento === "geral" ? null : caixinhasComSaldo.length ===
-                  0 ? (
-                  <AppText
-                    variant="regular"
-                    style={[styles.empty, { color: muted }]}
-                  >
-                    Nenhuma caixinha com saldo
-                  </AppText>
-                ) : (
-                  caixinhasComSaldo.map((cx) => {
-                    const ativo = caixinhaId === cx.id;
-                    return (
-                      <TouchableOpacity
-                        key={cx.id}
-                        style={[
-                          styles.selectCard,
-                          {
-                            backgroundColor: card,
-                            borderColor: ativo ? principal : "transparent",
-                          },
-                        ]}
-                        onPress={() => setCaixinhaId(cx.id)}
-                      >
-                        <View
-                          style={[
-                            styles.selectIcon,
-                            { backgroundColor: surface },
-                          ]}
-                        >
-                          <Ionicons
-                            name="wallet-outline"
-                            size={16}
-                            color={ativo ? principal : muted}
-                          />
-                        </View>
-                        <View style={{ flex: 1 }}>
-                          <AppText
-                            variant="medium"
-                            style={[styles.selectTitle, { color: text }]}
-                          >
-                            {cx.nome}
-                          </AppText>
-                          <AppText
-                            variant="regular"
-                            style={[styles.selectSub, { color: muted }]}
-                          >
-                            R$ {formatoMoeda.format(cx.valor || 0)}
-                          </AppText>
-                        </View>
-                      </TouchableOpacity>
-                    );
-                  })
-                )}
-              </View>
-            )}
-
-            {tipoMovimento === "saida" && (
-              <View style={[styles.field, { backgroundColor: card }]}>
-                <View
-                  style={[
-                    styles.segment,
-                    {
-                      backgroundColor: surface,
-                      marginBottom: 8,
-                      marginTop: 4,
-                    },
-                  ]}
-                >
-                  {CATEGORIAS_BEM.map((cat) => {
-                    const ativo = categoriaBem === cat.id;
-                    return (
-                      <TouchableOpacity
-                        key={cat.id}
-                        style={[
-                          styles.segmentBtn,
-                          ativo && { backgroundColor: principal },
-                        ]}
-                        onPress={() => setCategoriaBem(cat.id)}
-                        activeOpacity={0.8}
-                      >
-                        <AppText
-                          variant="medium"
-                          style={[
-                            styles.segmentText,
-                            { color: muted },
-                            ativo && { color: "#fff" },
-                          ]}
-                        >
-                          {cat.label}
-                        </AppText>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-
-                <AppText
-                  variant="regular"
-                  style={[styles.categoriaExplicacaoTexto, { color: muted }]}
-                >
-                  <AppText variant="bold" style={{ color: text }}>
-                    {categoriaAtualInfo.label}:
-                  </AppText>{" "}
-                  {categoriaAtualInfo.descricao}
-                </AppText>
-              </View>
-            )}
-
             <View style={styles.section}>
-              <TouchableOpacity
-                style={[
-                  styles.field,
-                  { backgroundColor: card, marginBottom: 24 },
-                ]}
-                onPress={() => setModalTipo(true)}
-                activeOpacity={0.8}
-              >
-                <AppText
-                  variant="regular"
-                  style={[styles.fieldLabel, { color: muted }]}
-                >
-                  Tipo
-                </AppText>
-                <View style={styles.fieldRow}>
-                  <AppText
-                    variant="medium"
-                    style={[styles.fieldValue, { color: tipo ? text : muted }]}
-                  >
-                    {tipo || "Selecione o tipo"}
-                  </AppText>
-                  <Ionicons name="chevron-down" size={18} color={muted} />
-                </View>
-              </TouchableOpacity>
+              <AppPicker
+                label="Tipo"
+                value={tipo}
+                placeholder="Selecione o tipo"
+                options={listaTipos.map((item) => ({
+                  label: item.id,
+                  value: item.id,
+                  description: item.exemplo,
+                }))}
+                onChange={(val) => escolherTipo(val)}
+              />
+
+              {tipoMovimento === "entrada" && (
+                <AppPicker
+                  label="Forma de recebimento"
+                  value={formaRecebimento}
+                  placeholder="Selecione Pix ou Espécie"
+                  clearLabel="Não informada"
+                  options={FORMAS_RECEBIMENTO.map((forma) => ({
+                    label: forma.label,
+                    value: forma.id,
+                    description: forma.descricao,
+                  }))}
+                  onChange={(val) => setFormaRecebimento(val)}
+                />
+              )}
+
+              {tipoMovimento === "saida" && (
+                <AppPicker
+                  label="Natureza do item"
+                  value={categoriaBem}
+                  options={CATEGORIAS_BEM.map((cat) => ({
+                    label: cat.label,
+                    value: cat.id,
+                    description: cat.descricao,
+                  }))}
+                  onChange={(val) => setCategoriaBem(val)}
+                />
+              )}
 
               {tipo !== "Parcelada" && (
                 <TouchableOpacity
@@ -810,30 +729,17 @@ export default function Registro() {
               )}
 
               {tipoMovimento === "saida" && (
-                <TouchableOpacity
-                  style={[styles.field, { backgroundColor: card }]}
-                  onPress={() => setModalMinisterio(true)}
-                  activeOpacity={0.8}
-                >
-                  <AppText
-                    variant="regular"
-                    style={[styles.fieldLabel, { color: muted }]}
-                  >
-                    Ministério (opcional)
-                  </AppText>
-                  <View style={styles.fieldRow}>
-                    <AppText
-                      variant="medium"
-                      style={[
-                        styles.fieldValue,
-                        { color: ministerio ? text : muted },
-                      ]}
-                    >
-                      {ministerio || "Selecione o ministério"}
-                    </AppText>
-                    <Ionicons name="chevron-down" size={18} color={muted} />
-                  </View>
-                </TouchableOpacity>
+                <AppPicker
+                  label="Ministério (opcional)"
+                  value={ministerio || null}
+                  placeholder="Selecione o ministério"
+                  clearLabel="Nenhum"
+                  options={MINISTERIOS.map((m) => ({
+                    label: m,
+                    value: m,
+                  }))}
+                  onChange={(val) => setMinisterio(val || "")}
+                />
               )}
 
               <AppTextInput
@@ -851,6 +757,11 @@ export default function Registro() {
                 keyboardType="decimal-pad"
                 placeholder="0,00"
                 placeholderTextColor={placeholder}
+                onFocus={() => {
+                  setTimeout(() => {
+                    scrollViewRef.current?.scrollToEnd({ animated: true });
+                  }, 150);
+                }}
               />
 
               {tipo === "Parcelada" && (
@@ -862,6 +773,11 @@ export default function Registro() {
                     keyboardType="number-pad"
                     placeholder="2"
                     placeholderTextColor={placeholder}
+                    onFocus={() => {
+                      setTimeout(() => {
+                        scrollViewRef.current?.scrollToEnd({ animated: true });
+                      }, 150);
+                    }}
                   />
 
                   <TouchableOpacity
@@ -916,67 +832,82 @@ export default function Registro() {
                 </>
               )}
 
-              {tipoMovimento === "saida" && (
-                <View style={[styles.field, { backgroundColor: card }]}>
-                  <AppText
-                    variant="regular"
-                    style={[styles.fieldLabel, { color: muted }]}
-                  >
-                    Comprovante / Recibo (opcional - Recursos Liberados)
-                  </AppText>
-                  <View style={styles.reciboContainer}>
-                    {reciboUri ? (
-                      <View style={styles.reciboPreviewRow}>
-                        <Image
-                          source={{ uri: reciboUri }}
-                          style={styles.reciboMini}
-                        />
-                        <View style={{ flex: 1, gap: 4 }}>
-                          <TouchableOpacity onPress={escolherDaGaleria}>
-                            <AppText
-                              variant="medium"
-                              style={[
-                                styles.reciboAcaoText,
-                                { color: principal },
-                              ]}
-                            >
-                              Trocar foto
-                            </AppText>
-                          </TouchableOpacity>
-                          <TouchableOpacity onPress={() => setReciboUri(null)}>
-                            <AppText
-                              variant="medium"
-                              style={[
-                                styles.reciboAcaoText,
-                                { color: danger },
-                              ]}
-                            >
-                              Remover foto
-                            </AppText>
-                          </TouchableOpacity>
-                        </View>
-                      </View>
-                    ) : (
-                      <TouchableOpacity
-                        style={[styles.uploadBtn, { borderColor: muted }]}
-                        onPress={escolherDaGaleria}
-                      >
-                        <Ionicons
-                          name="camera-outline"
-                          size={20}
-                          color={principal}
-                        />
-                        <AppText
-                          variant="medium"
-                          style={[styles.uploadText, { color: text }]}
-                        >
-                          Adicionar foto do recibo
-                        </AppText>
-                      </TouchableOpacity>
-                    )}
-                  </View>
-                </View>
+              {mostrarPickerCaixinha && (
+                <AppPicker
+                  label="Caixinha de origem (opcional)"
+                  value={caixinhaId}
+                  placeholder="Pagar com caixinha (opcional)"
+                  clearLabel="Nenhuma (usar caixa livre)"
+                  options={caixinhasElegiveis.map((cx) => ({
+                    label: cx.nome,
+                    value: cx.id,
+                    subtitle: `Saldo disponível: R$ ${formatoMoeda.format(
+                      cx.valor || 0
+                    )}`,
+                  }))}
+                  onChange={(val) => {
+                    setCaixinhaId(val);
+                    setOrigemPagamento(val ? "caixinha" : "geral");
+                  }}
+                />
               )}
+
+              <View style={[styles.field, { backgroundColor: card }]}>
+                <AppText
+                  variant="regular"
+                  style={[styles.fieldLabel, { color: muted }]}
+                >
+                  Comprovante / Recibo (opcional - Recursos Liberados)
+                </AppText>
+                <View style={styles.reciboContainer}>
+                  {reciboUri ? (
+                    <View style={styles.reciboPreviewRow}>
+                      <Image
+                        source={{ uri: reciboUri }}
+                        style={styles.reciboMini}
+                      />
+                      <View style={{ flex: 1, gap: 4 }}>
+                        <TouchableOpacity onPress={escolherDaGaleria}>
+                          <AppText
+                            variant="medium"
+                            style={[
+                              styles.reciboAcaoText,
+                              { color: principal },
+                            ]}
+                          >
+                            Trocar foto
+                          </AppText>
+                        </TouchableOpacity>
+                        <TouchableOpacity onPress={() => setReciboUri(null)}>
+                          <AppText
+                            variant="medium"
+                            style={[styles.reciboAcaoText, { color: danger }]}
+                          >
+                            Remover foto
+                          </AppText>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  ) : (
+                    <TouchableOpacity
+                      style={[styles.uploadBtn, { borderColor: muted }]}
+                      onPress={escolherDaGaleria}
+                    >
+                      <Ionicons
+                        name="camera-outline"
+                        size={20}
+                        color={principal}
+                      />
+                      <AppText
+                        variant="medium"
+                        style={[styles.uploadText, { color: text }]}
+                      >
+                        Adicionar foto do recibo
+                      </AppText>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              </View>
 
               <AppTextInput
                 label="Observação"
@@ -985,6 +916,13 @@ export default function Registro() {
                 multiline
                 placeholder="Opcional"
                 placeholderTextColor={placeholder}
+                onFocus={() => {
+                  requestAnimationFrame(() => {
+                    setTimeout(() => {
+                      scrollViewRef.current?.scrollToEnd({ animated: true });
+                    }, 220);
+                  });
+                }}
               />
             </View>
 
@@ -1000,166 +938,13 @@ export default function Registro() {
           </>
         )}
       </ScrollView>
-
-      <Modal
-        visible={modalTipo}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setModalTipo(false)}
-      >
-        <Pressable
-          style={styles.modalOverlay}
-          onPress={() => setModalTipo(false)}
-        >
-          <Pressable
-            style={[styles.modalCard, { backgroundColor: card }]}
-            onPress={() => {}}
-          >
-            <AppText
-              variant="bold"
-              style={[styles.modalTitle, { color: text }]}
-            >
-              Tipo
-            </AppText>
-            <ScrollView
-              style={styles.modalList}
-              contentContainerStyle={styles.modalListContent}
-              showsVerticalScrollIndicator
-              keyboardShouldPersistTaps="handled"
-              nestedScrollEnabled
-            >
-              {listaTipos.map((item, index) => {
-                const ativo = tipo === item.id;
-                const ultimo = index === listaTipos.length - 1;
-                return (
-                  <TouchableOpacity
-                    key={item.id}
-                    style={[
-                      styles.modalItem,
-                      !ultimo && {
-                        borderBottomWidth: StyleSheet.hairlineWidth,
-                        borderBottomColor: separator,
-                      },
-                    ]}
-                    onPress={() => escolherTipo(item.id)}
-                  >
-                    <View style={styles.modalItemLeft}>
-                      <AppText
-                        variant="medium"
-                        style={[styles.modalItemText, { color: text }]}
-                      >
-                        {item.id}
-                      </AppText>
-                      <AppText
-                        variant="regular"
-                        style={[styles.modalItemExemplo, { color: muted }]}
-                      >
-                        {item.exemplo}
-                      </AppText>
-                    </View>
-                    {ativo && (
-                      <Ionicons name="checkmark" size={18} color={principal} />
-                    )}
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          </Pressable>
-        </Pressable>
-      </Modal>
-
-      <Modal
-        visible={modalMinisterio}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setModalMinisterio(false)}
-      >
-        <Pressable
-          style={styles.modalOverlay}
-          onPress={() => setModalMinisterio(false)}
-        >
-          <Pressable
-            style={[styles.modalCard, { backgroundColor: card }]}
-            onPress={() => {}}
-          >
-            <AppText
-              variant="bold"
-              style={[styles.modalTitle, { color: text }]}
-            >
-              Ministério
-            </AppText>
-            <ScrollView
-              style={styles.modalList}
-              contentContainerStyle={styles.modalListContent}
-              showsVerticalScrollIndicator
-              keyboardShouldPersistTaps="handled"
-              nestedScrollEnabled
-            >
-              <TouchableOpacity
-                style={[
-                  styles.modalItem,
-                  {
-                    borderBottomWidth: StyleSheet.hairlineWidth,
-                    borderBottomColor: separator,
-                  },
-                ]}
-                onPress={() => {
-                  setMinisterio("");
-                  setModalMinisterio(false);
-                }}
-              >
-                <AppText
-                  variant="medium"
-                  style={[styles.modalItemText, { color: muted }]}
-                >
-                  Nenhum
-                </AppText>
-                {!ministerio && (
-                  <Ionicons name="checkmark" size={18} color={principal} />
-                )}
-              </TouchableOpacity>
-
-              {MINISTERIOS.map((m, index) => {
-                const ativo = ministerio === m;
-                const ultimo = index === MINISTERIOS.length - 1;
-                return (
-                  <TouchableOpacity
-                    key={m}
-                    style={[
-                      styles.modalItem,
-                      !ultimo && {
-                        borderBottomWidth: StyleSheet.hairlineWidth,
-                        borderBottomColor: separator,
-                      },
-                    ]}
-                    onPress={() => {
-                      setMinisterio(m);
-                      setModalMinisterio(false);
-                    }}
-                  >
-                    <AppText
-                      variant="medium"
-                      style={[styles.modalItemText, { color: text }]}
-                    >
-                      {m}
-                    </AppText>
-                    {ativo && (
-                      <Ionicons name="checkmark" size={18} color={principal} />
-                    )}
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          </Pressable>
-        </Pressable>
-      </Modal>
     </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, paddingHorizontal: 14 },
-  content: { paddingTop: 12, paddingBottom: 120 },
+  content: { paddingTop: 12, paddingBottom: 200 },
   segment: {
     flexDirection: "row",
     borderRadius: 16,
@@ -1173,40 +958,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   segmentText: { fontSize: 13 },
-  categoriaExplicacaoTexto: {
-    fontSize: 12,
-    lineHeight: 16,
-    marginTop: 2,
-  },
-  sectionTitle: {
-    fontSize: 13,
-    marginBottom: 10,
-    marginLeft: 2,
-  },
-  selectCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderRadius: 16,
-    padding: 12,
-    marginBottom: 8,
-    borderWidth: 1.5,
-  },
-  selectIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 10,
-  },
-  selectTitle: { fontSize: 14 },
-  selectSub: { fontSize: 12, marginTop: 2 },
   hint: {
     fontSize: 13,
     marginTop: 4,
     marginBottom: 8,
   },
-  empty: { fontSize: 13 },
   field: {
     borderRadius: 16,
     paddingHorizontal: 14,
@@ -1214,13 +970,7 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   fieldLabel: { fontSize: 11, marginBottom: 4 },
-  fieldRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 8,
-  },
-  fieldValue: { fontSize: 15, flex: 1 },
+  fieldValue: { fontSize: 15 },
   reciboContainer: { marginTop: 4 },
   uploadBtn: {
     height: 48,
@@ -1249,36 +999,4 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   saveText: { color: "#fff", fontSize: 16 },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.55)",
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 20,
-  },
-  modalCard: {
-    width: "100%",
-    maxWidth: 400,
-    borderRadius: 20,
-    padding: 16,
-    maxHeight: "80%",
-  },
-  modalTitle: { fontSize: 17, marginBottom: 8 },
-  modalList: { maxHeight: 360 },
-  modalListContent: { paddingBottom: 4 },
-  modalItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingVertical: 14,
-    paddingHorizontal: 4,
-    gap: 12,
-  },
-  modalItemLeft: { flex: 1, paddingRight: 8 },
-  modalItemText: { fontSize: 15 },
-  modalItemExemplo: {
-    marginTop: 3,
-    fontSize: 12,
-    lineHeight: 16,
-  },
 });

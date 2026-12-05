@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   addDoc,
+  arrayRemove,
   arrayUnion,
   collection,
   deleteDoc,
@@ -16,6 +17,7 @@ import {
 } from "firebase/firestore";
 import { db } from "../firebaseConnection";
 import { tsDoDia } from "../utils/financeiro";
+import { criarQrAcesso12h } from "./qrAcessoService";
 
 export const CONFIG_PIX_TESTE = {
   chavePix: "saints.gestor@gmail.com",
@@ -114,6 +116,398 @@ export function montarChavesEscopoCaixa({
     escopo,
     chaveAtiva: `${CHAVE_CAIXA_ATIVA}_${igrejaId}_${escopo}`,
     chaveCache: `${CHAVE_CAIXA_CACHE}_${igrejaId}_${escopo}`,
+  };
+}
+
+export function extrairTimestampRegistro(reg) {
+  const raw =
+    reg?.criadoEm ||
+    reg?.createdAt ||
+    reg?.dataHora ||
+    reg?.data ||
+    reg?.timestamp ||
+    null;
+  if (!raw) return 0;
+  if (typeof raw === "number") return raw;
+  if (typeof raw?.toMillis === "function") return raw.toMillis();
+  if (typeof raw?.seconds === "number") return raw.seconds * 1000;
+  const parsed = Date.parse(raw);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+export function formatarDataHoraRegistro(reg) {
+  const ts = extrairTimestampRegistro(reg);
+  if (!ts) return "";
+  try {
+    return new Date(ts).toLocaleString("pt-BR", {
+      day: "2-digit",
+      month: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return "";
+  }
+}
+
+export function normalizarColecaoLancamento(colecao) {
+  if (!colecao) return [];
+  if (Array.isArray(colecao)) {
+    return colecao.filter((item) => item && typeof item === "object");
+  }
+  if (typeof colecao === "object") {
+    return Object.entries(colecao)
+      .map(([id, item]) =>
+        item && typeof item === "object" ? { id, ...item } : null
+      )
+      .filter(Boolean);
+  }
+  return [];
+}
+
+export function extrairValorRegistro(reg) {
+  const candidato =
+    reg?.total ?? reg?.valor ?? reg?.valorTotal ?? reg?.quantia ?? reg?.preco;
+  if (typeof candidato === "number") return candidato;
+  if (typeof candidato === "string") {
+    return Number(parsePrecoInput(candidato).toFixed(2));
+  }
+  return 0;
+}
+
+export function somarListaLancamentos(colecao) {
+  const lista = normalizarColecaoLancamento(colecao);
+  const soma = lista.reduce(
+    (acc, item) => acc + (extrairValorRegistro(item) || 0),
+    0
+  );
+  return Number(Math.max(0, soma).toFixed(2));
+}
+
+export function caixaPossuiLancamentos(docCaixa) {
+  if (
+    !docCaixa ||
+    typeof docCaixa !== "object" ||
+    docCaixa.status !== "aberto"
+  ) {
+    return false;
+  }
+  const especieItens = normalizarColecaoLancamento(docCaixa?.lancamentosEspecie);
+  const pixItens = normalizarColecaoLancamento(docCaixa?.lancamentosPix);
+  const depoisItens = normalizarColecaoLancamento(docCaixa?.lancamentosDepois);
+
+  if (
+    especieItens.length === 0 &&
+    pixItens.length === 0 &&
+    depoisItens.length === 0
+  ) {
+    return false;
+  }
+
+  const somaTotal =
+    somarListaLancamentos(especieItens) +
+    somarListaLancamentos(pixItens) +
+    somarListaLancamentos(depoisItens);
+
+  return somaTotal > 0;
+}
+
+export function resumirItensRegistro(reg, forma) {
+  if (Array.isArray(reg?.itens) && reg.itens.length > 0) {
+    return reg.itens
+      .map((entry) => {
+        const nome = entry?.produto?.nome || entry?.nome || "Item";
+        const qtd = Number(entry?.quantidade || entry?.qtd || 1);
+        return qtd > 1 ? `${qtd}x ${nome}` : nome;
+      })
+      .join(", ");
+  }
+  if (reg?.descricao) return String(reg.descricao);
+  if (reg?.observacao) return String(reg.observacao);
+  if (reg?.nome) return String(reg.nome);
+  if (forma === "pix") return "Recebimento via PIX";
+  if (forma === "depois") return "Conta marcada para Depois";
+  return "Recebimento em espécie";
+}
+
+export function extrairLancamentosCamposCaixa(docCaixa) {
+  if (!caixaPossuiLancamentos(docCaixa)) {
+    return [];
+  }
+  const origens = [
+    { campo: "lancamentosEspecie", forma: "especie" },
+    { campo: "lancamentosPix", forma: "pix" },
+    { campo: "lancamentosDepois", forma: "depois" },
+  ];
+
+  const combinados = [];
+  for (const { campo, forma } of origens) {
+    const lista = normalizarColecaoLancamento(docCaixa?.[campo]);
+    lista.forEach((item, idx) => {
+      combinados.push({
+        ...item,
+        __rawItem: item,
+        __campoOrigem: campo,
+        __indiceOrigem: idx,
+        __forma: forma,
+        __valor: extrairValorRegistro(item),
+        __ts: extrairTimestampRegistro(item),
+        __idHistorico: String(
+          item?.id || item?.vendaId || item?.codigo || `${campo}_${idx}`
+        ),
+      });
+    });
+  }
+
+  return combinados.sort((a, b) => b.__ts - a.__ts);
+}
+
+export function removerItemDeColecao(colecao, itemAlvo) {
+  const listaAtual = normalizarColecaoLancamento(colecao);
+  let novaLista = [];
+  let itemRemovido = itemAlvo?.__rawItem || null;
+
+  if (Array.isArray(colecao)) {
+    const idxAlvo =
+      itemAlvo?.__indiceOrigem != null &&
+      itemAlvo.__indiceOrigem >= 0 &&
+      itemAlvo.__indiceOrigem < colecao.length
+        ? itemAlvo.__indiceOrigem
+        : colecao.findIndex(
+            (entry) =>
+              entry === itemAlvo?.__rawItem ||
+              (entry?.id &&
+                itemAlvo?.id &&
+                String(entry.id) === String(itemAlvo.id))
+          );
+
+    if (idxAlvo >= 0) {
+      itemRemovido = colecao[idxAlvo];
+      novaLista = colecao.filter((_, i) => i !== idxAlvo);
+    } else {
+      novaLista = colecao.filter(
+        (entry) =>
+          !(
+            entry?.id &&
+            itemAlvo?.id &&
+            String(entry.id) === String(itemAlvo.id)
+          )
+      );
+    }
+  } else if (colecao && typeof colecao === "object") {
+    const mapaAtual = { ...colecao };
+    const chaveObjeto = Object.keys(mapaAtual).find(
+      (k) =>
+        k === String(itemAlvo?.id || "") ||
+        mapaAtual[k] === itemAlvo?.__rawItem ||
+        (mapaAtual[k]?.id &&
+          itemAlvo?.id &&
+          String(mapaAtual[k].id) === String(itemAlvo.id))
+    );
+    if (chaveObjeto) {
+      itemRemovido = mapaAtual[chaveObjeto];
+      delete mapaAtual[chaveObjeto];
+    }
+    novaLista = mapaAtual;
+  } else {
+    novaLista = listaAtual.filter(
+      (entry) =>
+        !(
+          entry?.id &&
+          itemAlvo?.id &&
+          String(entry.id) === String(itemAlvo.id)
+        )
+    );
+  }
+
+  return { novaLista, itemRemovido };
+}
+
+export async function limparCacheCaixaQr({ chaveCache, chaveAtiva }) {
+  try {
+    if (chaveCache) await AsyncStorage.removeItem(chaveCache);
+    if (chaveAtiva) await AsyncStorage.removeItem(chaveAtiva);
+  } catch {}
+}
+
+export async function buscarDocumentoCaixaQrPorId(caixaId) {
+  const idLimpo = String(caixaId || "").trim();
+  if (!idLimpo || !db) return null;
+
+  try {
+    const snap = await getDoc(doc(db, "caixasQr", idLimpo));
+    if (!snap?.exists?.()) return null;
+    const dados = snap.data() || {};
+    if (!caixaPossuiLancamentos(dados)) return null;
+    return {
+      id: snap.id,
+      ...dados,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function excluirLancamentoHistoricoCaixaQr({
+  item,
+  fonteAtual,
+  caixaIdAtual = "",
+  nomeCaixaPadrao = "Caixa Vendas",
+  chaveCache = "",
+  chaveAtiva = "",
+}) {
+  const idAlvoCaixa = fonteAtual?.id || caixaIdAtual;
+  if (!item || !idAlvoCaixa || !db) {
+    throw new Error("Não foi possível identificar o lançamento para exclusão.");
+  }
+
+  const campoOrigem = item.__campoOrigem;
+  const { novaLista, itemRemovido } = removerItemDeColecao(
+    fonteAtual?.[campoOrigem],
+    item
+  );
+
+  const listaEspecieFinal =
+    campoOrigem === "lancamentosEspecie"
+      ? novaLista
+      : fonteAtual?.lancamentosEspecie ?? [];
+  const listaPixFinal =
+    campoOrigem === "lancamentosPix"
+      ? novaLista
+      : fonteAtual?.lancamentosPix ?? [];
+  const listaDepoisFinal =
+    campoOrigem === "lancamentosDepois"
+      ? novaLista
+      : fonteAtual?.lancamentosDepois ?? [];
+
+  const novoTotalEspecie = somarListaLancamentos(listaEspecieFinal);
+  const novoTotalPix = somarListaLancamentos(listaPixFinal);
+  const novoTotalDepois = somarListaLancamentos(listaDepoisFinal);
+  const novoTotalGeral = Number(
+    (novoTotalEspecie + novoTotalPix + novoTotalDepois).toFixed(2)
+  );
+  const semLancamentosRestantes =
+    normalizarColecaoLancamento(listaEspecieFinal).length === 0 &&
+    normalizarColecaoLancamento(listaPixFinal).length === 0 &&
+    normalizarColecaoLancamento(listaDepoisFinal).length === 0;
+  const caixaVazioOuInexistente = semLancamentosRestantes || novoTotalGeral <= 0;
+
+  const agora = Date.now();
+  const payloadUpdate = {
+    [campoOrigem]: novaLista,
+    nomeCaixa: nomeCaixaPadrao,
+    totalEspecie: novoTotalEspecie,
+    totalPix: novoTotalPix,
+    totalDepois: novoTotalDepois,
+    totalGeral: novoTotalGeral,
+    atualizadoEm: agora,
+    ...(caixaVazioOuInexistente
+      ? {
+          status: "fechado",
+          fechadoEm: agora,
+        }
+      : {}),
+  };
+
+  await updateDoc(doc(db, "caixasQr", idAlvoCaixa), payloadUpdate);
+
+  if (
+    Array.isArray(fonteAtual?.[campoOrigem]) &&
+    itemRemovido &&
+    novaLista.length === fonteAtual[campoOrigem].length
+  ) {
+    await updateDoc(doc(db, "caixasQr", idAlvoCaixa), {
+      [campoOrigem]: arrayRemove(itemRemovido),
+    });
+  }
+
+  if (caixaVazioOuInexistente) {
+    await limparCacheCaixaQr({ chaveCache, chaveAtiva });
+    return { caixaVazio: true, docAtualizado: null };
+  }
+
+  const docAtualizado = fonteAtual
+    ? {
+        ...fonteAtual,
+        ...payloadUpdate,
+      }
+    : null;
+
+  if (docAtualizado) {
+    await salvarCacheCaixaQr({
+      chaveCache,
+      chaveAtiva,
+      caixa: docAtualizado,
+    });
+  }
+
+  return { caixaVazio: false, docAtualizado };
+}
+
+export async function gerarQrConvidadoCaixa({
+  igrejaId,
+  igrejaNome = "Igreja",
+  nomeCaixa = "Caixa Vendas",
+  configPix,
+  caixaIdAtual = "",
+  caixaAbertoId = "",
+  idExplicitado = "",
+  criadoPorUid = null,
+  criadoPorNome = "Tesouraria",
+}) {
+  const chaveLimpa = String(
+    configPix?.chavePix || CONFIG_PIX_TESTE.chavePix
+  ).trim();
+  const recebedorLimpo = String(
+    configPix?.nomeRecebedor ||
+      CONFIG_PIX_TESTE.nomeRecebedor ||
+      igrejaNome ||
+      ""
+  ).trim();
+
+  const agora = Date.now();
+  const caixaIdAlvo =
+    caixaIdAtual ||
+    caixaAbertoId ||
+    idExplicitado ||
+    `${gerarIdCaixaQr(igrejaId)}_${Math.random().toString(36).slice(2, 6)}`;
+
+  const passeQr = await criarQrAcesso12h({
+    igrejaId,
+    igrejaNome,
+    criadoPorUid,
+    criadoPorNome,
+    rota: "PaginaQr",
+    titulo: nomeCaixa,
+  });
+
+  await updateDoc(doc(db, "acessosQr", passeQr.qrId), {
+    caixaId: caixaIdAlvo,
+    nomeCaixa,
+    chavePix: chaveLimpa,
+    nomeRecebedor: recebedorLimpo || CONFIG_PIX_TESTE.nomeRecebedor,
+  });
+
+  await setDoc(
+    doc(db, "caixasQr", caixaIdAlvo),
+    {
+      igrejaId,
+      igrejaNome,
+      nomeCaixa,
+      chavePix: chaveLimpa,
+      nomeRecebedor: recebedorLimpo || CONFIG_PIX_TESTE.nomeRecebedor,
+      qrId: passeQr.qrId,
+      status: "aberto",
+      atualizadoEm: agora,
+    },
+    { merge: true }
+  );
+
+  return {
+    qrId: passeQr.qrId,
+    payloadQr: passeQr.payloadQr,
+    caixaId: caixaIdAlvo,
+    nomeCaixa,
   };
 }
 
