@@ -30,6 +30,8 @@ const CHAVE_CAIXA_ATIVA = "@tig_caixa_ativa";
 const CHAVE_CAIXA_CACHE = "@tig_caixa_aberto_cache";
 const CHAVE_CONFIG_CAIXA_QR = "@tig_config_caixa_qr";
 const PRAZO_DEPOIS_DIAS = 30;
+const STATUS_CAIXA_ABERTO = "aberto";
+const STATUS_CAIXA_AGUARDANDO_APROVACAO = "aguardando_aprovacao";
 
 function limparTextoPix(texto, maxLen, fallback = "IGREJA") {
   const normalizado = String(texto || "")
@@ -188,7 +190,7 @@ export function caixaPossuiLancamentos(docCaixa) {
   if (
     !docCaixa ||
     typeof docCaixa !== "object" ||
-    docCaixa.status !== "aberto"
+    docCaixa.status !== STATUS_CAIXA_ABERTO
   ) {
     return false;
   }
@@ -210,6 +212,21 @@ export function caixaPossuiLancamentos(docCaixa) {
     somarListaLancamentos(depoisItens);
 
   return somaTotal > 0;
+}
+
+export function caixaPossuiLancamentosParaAprovacao(docCaixa) {
+  if (!docCaixa || typeof docCaixa !== "object") return false;
+  const especieItens = normalizarColecaoLancamento(docCaixa?.lancamentosEspecie);
+  const pixItens = normalizarColecaoLancamento(docCaixa?.lancamentosPix);
+  const depoisItens = normalizarColecaoLancamento(docCaixa?.lancamentosDepois);
+
+  const somaItens =
+    somarListaLancamentos(especieItens) +
+    somarListaLancamentos(pixItens) +
+    somarListaLancamentos(depoisItens);
+  const totalCampo = arredondarDois(docCaixa?.totalGeral);
+
+  return Math.max(somaItens, totalCampo) > 0;
 }
 
 export function resumirItensRegistro(reg, forma) {
@@ -361,6 +378,14 @@ export async function excluirLancamentoHistoricoCaixaQr({
     throw new Error("Não foi possível identificar o lançamento para exclusão.");
   }
 
+  const refAlvo = doc(db, "caixasQr", idAlvoCaixa);
+  const snapAtual = await getDoc(refAlvo);
+  if (!snapAtual.exists() || snapAtual.data()?.status !== STATUS_CAIXA_ABERTO) {
+    throw new Error(
+      "Este caixa já foi fechado e aguarda aprovação do tesoureiro ou admin."
+    );
+  }
+
   const campoOrigem = item.__campoOrigem;
   const { novaLista, itemRemovido } = removerItemDeColecao(
     fonteAtual?.[campoOrigem],
@@ -409,14 +434,14 @@ export async function excluirLancamentoHistoricoCaixaQr({
       : {}),
   };
 
-  await updateDoc(doc(db, "caixasQr", idAlvoCaixa), payloadUpdate);
+  await updateDoc(refAlvo, payloadUpdate);
 
   if (
     Array.isArray(fonteAtual?.[campoOrigem]) &&
     itemRemovido &&
     novaLista.length === fonteAtual[campoOrigem].length
   ) {
-    await updateDoc(doc(db, "caixasQr", idAlvoCaixa), {
+    await updateDoc(refAlvo, {
       [campoOrigem]: arrayRemove(itemRemovido),
     });
   }
@@ -455,6 +480,13 @@ export async function gerarQrConvidadoCaixa({
   criadoPorUid = null,
   criadoPorNome = "Tesouraria",
 }) {
+  const pendencias = await listarCaixasPendentesAprovacaoQr(igrejaId);
+  if (pendencias.length > 0) {
+    throw new Error(
+      "Existe um caixa fechado aguardando aprovação do tesoureiro ou admin. Aguarde a baixa para abrir um novo caixa."
+    );
+  }
+
   const chaveLimpa = String(
     configPix?.chavePix || CONFIG_PIX_TESTE.chavePix
   ).trim();
@@ -466,11 +498,27 @@ export async function gerarQrConvidadoCaixa({
   ).trim();
 
   const agora = Date.now();
-  const caixaIdAlvo =
-    caixaIdAtual ||
-    caixaAbertoId ||
-    idExplicitado ||
-    `${gerarIdCaixaQr(igrejaId)}_${Math.random().toString(36).slice(2, 6)}`;
+  const candidatoId = String(
+    caixaIdAtual || caixaAbertoId || idExplicitado || ""
+  ).trim();
+
+  let caixaIdAlvo = candidatoId;
+  if (candidatoId && db) {
+    const snapCand = await getDoc(doc(db, "caixasQr", candidatoId));
+    if (
+      snapCand.exists() &&
+      snapCand.data()?.status !== STATUS_CAIXA_ABERTO
+    ) {
+      caixaIdAlvo = `${gerarIdCaixaQr(igrejaId)}_${Math.random()
+        .toString(36)
+        .slice(2, 6)}`;
+    }
+  }
+  if (!caixaIdAlvo) {
+    caixaIdAlvo = `${gerarIdCaixaQr(igrejaId)}_${Math.random()
+      .toString(36)
+      .slice(2, 6)}`;
+  }
 
   const passeQr = await criarQrAcesso12h({
     igrejaId,
@@ -497,7 +545,8 @@ export async function gerarQrConvidadoCaixa({
       chavePix: chaveLimpa,
       nomeRecebedor: recebedorLimpo || CONFIG_PIX_TESTE.nomeRecebedor,
       qrId: passeQr.qrId,
-      status: "aberto",
+      status: STATUS_CAIXA_ABERTO,
+      abertoEm: agora,
       atualizadoEm: agora,
     },
     { merge: true }
@@ -545,7 +594,9 @@ export async function carregarConfigCaixaQr(igrejaId, qrId = "") {
 }
 
 export async function salvarCacheCaixaQr({ chaveCache, chaveAtiva, caixa }) {
-  if (!chaveCache || !caixa?.id) return;
+  if (!chaveCache || !caixa?.id || caixa?.status !== STATUS_CAIXA_ABERTO) {
+    return;
+  }
   try {
     await AsyncStorage.setItem(chaveCache, JSON.stringify(caixa));
     if (chaveAtiva) {
@@ -561,15 +612,12 @@ export async function lerCacheCaixaQr({
   chaveAtiva = "",
   chaveCache = "",
 }) {
-  if (!igrejaId) return { idSalvo: idExplicitado, cacheCompativel: null };
+  if (!igrejaId) return { idSalvo: "", cacheCompativel: null };
 
-  let idSalvo = idExplicitado;
+  let idSalvo = "";
   let cacheCompativel = null;
 
   try {
-    if (!idSalvo && chaveAtiva) {
-      idSalvo = (await AsyncStorage.getItem(chaveAtiva)) || "";
-    }
     if (chaveCache) {
       const bruto = await AsyncStorage.getItem(chaveCache);
       if (bruto) {
@@ -583,12 +631,29 @@ export async function lerCacheCaixaQr({
 
         if (
           cached?.igrejaId === igrejaId &&
-          cached?.status === "aberto" &&
+          cached?.status === STATUS_CAIXA_ABERTO &&
           mesmoId &&
           mesmoNome
         ) {
           cacheCompativel = cached;
-          if (!idSalvo && cached?.id) idSalvo = cached.id;
+          if (cached?.id) idSalvo = cached.id;
+        } else {
+          await limparCacheCaixaQr({ chaveCache, chaveAtiva });
+        }
+      }
+    }
+
+    if (!idSalvo && chaveAtiva) {
+      const ativaSalva = (await AsyncStorage.getItem(chaveAtiva)) || "";
+      if (ativaSalva && db) {
+        const snapAtiva = await getDoc(doc(db, "caixasQr", ativaSalva));
+        if (
+          snapAtiva.exists() &&
+          snapAtiva.data()?.status === STATUS_CAIXA_ABERTO
+        ) {
+          idSalvo = ativaSalva;
+        } else {
+          await limparCacheCaixaQr({ chaveCache, chaveAtiva });
         }
       }
     }
@@ -742,7 +807,10 @@ export async function buscarCaixaAbertoQr({ igrejaId, caixaIdPreferencial = "" }
   if (caixaIdPreferencial) {
     const refPref = doc(db, "caixasQr", caixaIdPreferencial);
     const snapPref = await getDoc(refPref);
-    if (snapPref.exists() && snapPref.data()?.status === "aberto") {
+    if (
+      snapPref.exists() &&
+      snapPref.data()?.status === STATUS_CAIXA_ABERTO
+    ) {
       return { id: snapPref.id, ...snapPref.data() };
     }
   }
@@ -750,7 +818,7 @@ export async function buscarCaixaAbertoQr({ igrejaId, caixaIdPreferencial = "" }
   const q = query(
     collection(db, "caixasQr"),
     where("igrejaId", "==", igrejaId),
-    where("status", "==", "aberto"),
+    where("status", "==", STATUS_CAIXA_ABERTO),
     limit(10)
   );
   const snap = await getDocs(q);
@@ -758,8 +826,9 @@ export async function buscarCaixaAbertoQr({ igrejaId, caixaIdPreferencial = "" }
 
   const ordenados = snap.docs
     .map((d) => ({ id: d.id, ...d.data() }))
+    .filter((c) => c.status === STATUS_CAIXA_ABERTO)
     .sort((a, b) => (b.abertoEm || 0) - (a.abertoEm || 0));
-  return ordenados[0];
+  return ordenados[0] || null;
 }
 
 export async function obterOuCriarCaixaAberto({
@@ -770,21 +839,44 @@ export async function obterOuCriarCaixaAberto({
 }) {
   if (!igrejaId) return null;
 
-  const existente = await buscarCaixaAbertoQr({
-    igrejaId,
-    caixaIdPreferencial,
-  });
-  if (existente) {
+  const pendencias = await listarCaixasPendentesAprovacaoQr(igrejaId);
+  if (pendencias.length > 0) {
+    throw new Error(
+      "Existe um caixa fechado aguardando aprovação do tesoureiro ou admin. Aguarde a baixa para continuar."
+    );
+  }
+
+  if (caixaIdPreferencial) {
+    const snapPref = await getDoc(doc(db, "caixasQr", caixaIdPreferencial));
+    if (snapPref.exists()) {
+      const dadosPref = snapPref.data() || {};
+      if (dadosPref.status === STATUS_CAIXA_ABERTO) {
+        return { id: snapPref.id, ...dadosPref };
+      }
+      if (
+        dadosPref.status === STATUS_CAIXA_AGUARDANDO_APROVACAO ||
+        dadosPref.status === "aprovado" ||
+        dadosPref.status === "rejeitado"
+      ) {
+        throw new Error(
+          "Este caixa já foi encerrado e aguarda ou concluiu a aprovação do tesoureiro ou admin."
+        );
+      }
+    }
+  }
+
+  const existente = await buscarCaixaAbertoQr({ igrejaId });
+  if (existente && existente.status === STATUS_CAIXA_ABERTO) {
     return existente;
   }
 
-  const novoId = caixaIdPreferencial || gerarIdCaixaQr(igrejaId);
+  const novoId = gerarIdCaixaQr(igrejaId);
   const agora = Date.now();
   const novoCaixa = {
     igrejaId,
     igrejaNome,
     qrId,
-    status: "aberto",
+    status: STATUS_CAIXA_ABERTO,
     abertoEm: agora,
     fechadoEm: null,
     lancamentosEspecie: [],
@@ -834,6 +926,12 @@ export async function registrarVendaNoCaixaQr({
     qrId,
     caixaIdPreferencial: caixaId,
   });
+
+  if (!caixaAtual || caixaAtual.status !== STATUS_CAIXA_ABERTO) {
+    throw new Error(
+      "Não é possível lançar vendas em um caixa fechado aguardando aprovação."
+    );
+  }
 
   const valorArredondado = Number(totalNum.toFixed(2));
   const agora = Date.now();
@@ -912,16 +1010,17 @@ export async function fecharVendaCaixaQr({
       : entry.produto,
   }));
 
-  const caixaGarantido =
-    caixaAberto && caixaAberto.status === "aberto"
-      ? caixaAberto
-      : await obterOuCriarCaixaAberto({
-          igrejaId,
-          igrejaNome,
-          qrId,
-          caixaIdPreferencial:
-            idExplicitado || caixaIdAtual || gerarIdCaixaQr(igrejaId),
-        });
+  const idPreferencialValido =
+    caixaAberto && caixaAberto.status === STATUS_CAIXA_ABERTO
+      ? caixaAberto.id
+      : "";
+
+  const caixaGarantido = await obterOuCriarCaixaAberto({
+    igrejaId,
+    igrejaNome,
+    qrId,
+    caixaIdPreferencial: idPreferencialValido,
+  });
 
   const resultado = await registrarVendaNoCaixaQr({
     igrejaId,
@@ -934,19 +1033,22 @@ export async function fecharVendaCaixaQr({
     nomeComprador: formaPagamento === "depois" ? compradorTrim : "",
   });
 
-  const baseAnterior = caixaAberto || caixaGarantido || {};
+  const baseAnterior =
+    caixaAberto && caixaAberto.status === STATUS_CAIXA_ABERTO
+      ? caixaAberto
+      : caixaGarantido || {};
   const totalAnterior = Number(baseAnterior.totalGeral || 0);
   const caixaRetornado = resultado?.caixa;
   const totalRetornado = Number(caixaRetornado?.totalGeral || 0);
 
   const caixaAtualizado =
     caixaRetornado && totalRetornado > totalAnterior
-      ? { ...caixaRetornado, status: "aberto" }
+      ? { ...caixaRetornado, status: STATUS_CAIXA_ABERTO }
       : {
           ...baseAnterior,
           ...(caixaRetornado || {}),
           id: caixaRetornado?.id || caixaGarantido?.id || baseAnterior.id,
-          status: "aberto",
+          status: STATUS_CAIXA_ABERTO,
           totalEspecie: arredondarDois(
             Number(baseAnterior.totalEspecie || 0) +
               (formaPagamento === "especie" ? total : 0)
@@ -975,13 +1077,78 @@ export async function fecharVendaCaixaQr({
   };
 }
 
+export async function encerrarCaixaParaAprovacaoQr({
+  caixaAberto,
+  caixaIdAtual = "",
+  igrejaId = "",
+  igrejaNome = "",
+  qrId = "",
+  nomeCaixaPadrao = "Caixa Vendas",
+  chaveCache = "",
+  chaveAtiva = "",
+  encerradoPorUid = null,
+  encerradoPorNome = null,
+}) {
+  const idAlvo = String(caixaAberto?.id || caixaIdAtual || "").trim();
+  if (!idAlvo || !db) {
+    throw new Error("Não há caixa aberto com lançamentos para encerrar.");
+  }
+
+  const refCaixa = doc(db, "caixasQr", idAlvo);
+  const snapAtual = await getDoc(refCaixa);
+  if (snapAtual.exists() && snapAtual.data()?.status !== STATUS_CAIXA_ABERTO) {
+    throw new Error("Este caixa já foi encerrado.");
+  }
+
+  const dadosAtuais = snapAtual.exists()
+    ? { id: snapAtual.id, ...snapAtual.data() }
+    : { id: idAlvo, ...(caixaAberto || {}) };
+
+  const totalEspecie = somarListaLancamentos(dadosAtuais.lancamentosEspecie);
+  const totalPix = somarListaLancamentos(dadosAtuais.lancamentosPix);
+  const totalDepois = somarListaLancamentos(dadosAtuais.lancamentosDepois);
+  const totalGeral = arredondarDois(totalEspecie + totalPix + totalDepois);
+
+  if (totalGeral <= 0) {
+    throw new Error("Adicione ao menos um lançamento antes de fechar o caixa.");
+  }
+
+  const agora = Date.now();
+  const payloadEncerramento = {
+    igrejaId: dadosAtuais.igrejaId || igrejaId,
+    igrejaNome: dadosAtuais.igrejaNome || igrejaNome,
+    qrId: dadosAtuais.qrId || qrId || "",
+    nomeCaixa: nomeCaixaPadrao,
+    status: STATUS_CAIXA_AGUARDANDO_APROVACAO,
+    fechadoEm: agora,
+    encerradoEm: agora,
+    encerradoPorUid: encerradoPorUid || null,
+    encerradoPorNome: encerradoPorNome || null,
+    totalEspecie,
+    totalPix,
+    totalDepois,
+    totalGeral,
+    atualizadoEm: agora,
+  };
+
+  await updateDoc(refCaixa, payloadEncerramento);
+  await limparCacheCaixaQr({ chaveCache, chaveAtiva });
+
+  return {
+    caixaEncerrado: {
+      ...dadosAtuais,
+      ...payloadEncerramento,
+    },
+  };
+}
+
 export async function listarCaixasPendentesAprovacaoQr(igrejaId) {
   if (!igrejaId) return [];
 
   const q = query(
     collection(db, "caixasQr"),
     where("igrejaId", "==", igrejaId),
-    where("status", "==", "aberto"),
+    where("status", "==", STATUS_CAIXA_AGUARDANDO_APROVACAO),
     limit(20)
   );
   const snap = await getDocs(q);
@@ -989,10 +1156,11 @@ export async function listarCaixasPendentesAprovacaoQr(igrejaId) {
 
   return snap.docs
     .map((d) => ({ id: d.id, ...d.data() }))
-    .filter((c) => arredondarDois(c.totalGeral) > 0)
+    .filter((c) => caixaPossuiLancamentosParaAprovacao(c))
     .sort(
       (a, b) =>
-        (b.atualizadoEm || b.abertoEm || 0) - (a.atualizadoEm || a.abertoEm || 0)
+        (b.encerradoEm || b.atualizadoEm || b.abertoEm || 0) -
+        (a.encerradoEm || a.atualizadoEm || a.abertoEm || 0)
     );
 }
 

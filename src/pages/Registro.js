@@ -80,6 +80,25 @@ const FORMAS_RECEBIMENTO = [
   { id: "Espécie", label: "Espécie", descricao: "Dinheiro vivo em cédulas/moedas" },
 ];
 
+function normalizarMinisterioOpcao(valorMinisterio) {
+  const bruto = String(valorMinisterio || "").trim();
+  if (!bruto) return "";
+  const match = (MINISTERIOS || []).find(
+    (m) => String(m).trim().toLowerCase() === bruto.toLowerCase()
+  );
+  return match || bruto;
+}
+
+function formatarValorParaInput(valorBruto) {
+  if (valorBruto === null || valorBruto === undefined || valorBruto === "") {
+    return "";
+  }
+  const num =
+    typeof valorBruto === "number" ? valorBruto : parseNumero(valorBruto);
+  if (!Number.isFinite(num) || num <= 0) return "";
+  return Number(num).toFixed(2).replace(".", ",");
+}
+
 export default function Registro() {
   const { colors, dark } = useTheme();
   const navigation = useNavigation();
@@ -139,16 +158,32 @@ export default function Registro() {
   useEffect(() => {
     const gasto = route.params?.preencherGasto;
     if (gasto) {
-      setTipoMovimento(gasto.tipoMovimento || "saida");
-      setTipo(gasto.tipo || "Avulsa");
+      const mov = gasto.tipoMovimento || "saida";
+      setTipoMovimento(mov);
+      setTipo(gasto.tipo || (mov === "saida" ? "Avulsa" : null));
       setCategoriaBem(gasto.categoriaBem === "duravel" ? "duravel" : "consumo");
       setDescricao(gasto.descricao || "");
-      setMinisterio(gasto.ministerio || "");
+      setMinisterio(normalizarMinisterioOpcao(gasto.ministerio));
       setObservacao(gasto.observacao || "");
-      if (gasto.quantidadeParcelas) setQtdParcelas(gasto.quantidadeParcelas);
+
+      const valorRecebido =
+        gasto.valor ?? gasto.valorPrevisto ?? gasto.valorTotal ?? "";
+      const valorFormatado = formatarValorParaInput(valorRecebido);
+      if (valorFormatado) {
+        setValorTotal(valorFormatado);
+      }
+
+      if (gasto.quantidadeParcelas) {
+        setQtdParcelas(String(gasto.quantidadeParcelas));
+      }
 
       if (gasto.data) {
-        setData(new Date(gasto.data));
+        const dt = new Date(Number(gasto.data) || gasto.data);
+        if (!Number.isNaN(dt.getTime())) {
+          setData(isDataFutura(dt) ? new Date() : dt);
+        } else {
+          setData(new Date());
+        }
       } else {
         setData(new Date());
       }
@@ -178,6 +213,17 @@ export default function Registro() {
 
   const listaTipos = tipoMovimento === "entrada" ? TIPOS_ENTRADA : TIPOS_SAIDA;
   const igrejaId = getIgrejaId?.() || igrejaAtiva?.id || null;
+
+  const opcoesMinisterio = useMemo(() => {
+    const base = [...(MINISTERIOS || [])];
+    if (ministerio && !base.includes(ministerio)) {
+      base.unshift(ministerio);
+    }
+    return base.map((m) => ({
+      label: m,
+      value: m,
+    }));
+  }, [ministerio]);
 
   const qtdNum = parseInt(qtdParcelas, 10) || 0;
   const totalNum = parseNumero(valorTotal);
@@ -209,6 +255,8 @@ export default function Registro() {
     caixinhasElegiveis.length > 0;
 
   useEffect(() => {
+    if (!tipoMovimento) return;
+
     if (tipoMovimento !== "entrada") {
       setFormaRecebimento(null);
     }
@@ -734,10 +782,7 @@ export default function Registro() {
                   value={ministerio || null}
                   placeholder="Selecione o ministério"
                   clearLabel="Nenhum"
-                  options={MINISTERIOS.map((m) => ({
-                    label: m,
-                    value: m,
-                  }))}
+                  options={opcoesMinisterio}
                   onChange={(val) => setMinisterio(val || "")}
                 />
               )}

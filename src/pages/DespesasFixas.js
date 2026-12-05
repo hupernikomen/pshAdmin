@@ -203,19 +203,6 @@ export default function DespesasFixas() {
     }
   }
 
-  async function handleAlternarAtivo(item) {
-    if (!podeEditar) return;
-    try {
-      await atualizarDespesaFixa(item.id, { ativo: !item.ativo });
-      await recarregarContexto();
-    } catch (e) {
-      showAlert({
-        title: "Erro",
-        message: e?.message || "Não foi possível atualizar o status.",
-      });
-    }
-  }
-
   function confirmarExcluir(item) {
     if (!podeEditar) return;
     showAlert({
@@ -243,14 +230,19 @@ export default function DespesasFixas() {
   }
 
   function handleRegistrarPagamento(item) {
+    const valorNum = parseValorFixo(item?.valorFixo ?? item?.valor ?? 0);
+    setAbertoId(null);
+
     navigation.navigate("Registro", {
       preencherGasto: {
         tipoMovimento: "saida",
         tipo: "Fixa",
-        categoriaBem: item.categoriaBem || "consumo",
-        descricao: item.nome,
-        ministerio: item.ministerio || "",
-        observacao: item.observacao || "",
+        categoriaBem: item?.categoriaBem === "duravel" ? "duravel" : "consumo",
+        descricao: item?.nome || "Despesa fixa",
+        ministerio: item?.ministerio || "",
+        valor: valorNum,
+        valorPrevisto: valorNum,
+        observacao: item?.observacao || "",
         data: new Date().getTime(),
       },
     });
@@ -304,9 +296,9 @@ export default function DespesasFixas() {
               ? new Date(item.proximoVencimentoDate).toLocaleDateString("pt-BR")
               : `Dia ${item.diaVencimento}`;
 
-            const statusTexto = item.ativo
-              ? `${vencStr} (${formatarDiasTexto(item.diasRestantes)})`
-              : "Pausada";
+            const statusTexto = `${vencStr} (${formatarDiasTexto(
+              item.diasRestantes
+            )})`;
 
             const subtitulo = [
               statusTexto,
@@ -323,13 +315,6 @@ export default function DespesasFixas() {
                     icon: "checkmark-circle-outline",
                     backgroundColor: principal,
                     onPress: () => handleRegistrarPagamento(item),
-                  },
-                  {
-                    key: "toggle",
-                    label: item.ativo ? "Pausar" : "Ativar",
-                    icon: item.ativo ? "pause-outline" : "play-outline",
-                    backgroundColor: "#6b7280",
-                    onPress: () => handleAlternarAtivo(item),
                   },
                   {
                     key: "edit",
@@ -349,26 +334,25 @@ export default function DespesasFixas() {
               : [];
 
             return (
-              <View key={item.id} style={{ opacity: item.ativo ? 1 : 0.6 }}>
-                <SwipeCard
-                  canEdit={podeEditar}
-                  icon="calendar-outline"
-                  iconColor={iconFixa}
-                  tint={tintFixa}
-                  title={item.nome}
-                  subtitle={subtitulo}
-                  value={Number(item.valorFixo) || 0}
-                  valueVariant="moeda"
-                  actions={actions}
-                  open={abertoId === item.id}
-                  onOpenChange={(isOpen) =>
-                    setAbertoId(isOpen ? item.id : null)
-                  }
-                  onPress={
-                    podeEditar ? () => abrirEditarModal(item) : undefined
-                  }
-                />
-              </View>
+              <SwipeCard
+                key={item.id}
+                canEdit={podeEditar}
+                icon="calendar-outline"
+                iconColor={iconFixa}
+                tint={tintFixa}
+                title={item.nome}
+                subtitle={subtitulo}
+                value={Number(item.valorFixo) || 0}
+                valueVariant="moeda"
+                actions={actions}
+                open={abertoId === item.id}
+                onOpenChange={(isOpen) =>
+                  setAbertoId(isOpen ? item.id : null)
+                }
+                onPress={
+                  podeEditar ? () => abrirEditarModal(item) : undefined
+                }
+              />
             );
           })
         )}

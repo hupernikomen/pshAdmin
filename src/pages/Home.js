@@ -571,22 +571,35 @@ export default function Home() {
     setCardAbertoId(null);
 
     if (alertaObj.origem === "fixa") {
-      const fixa = alertaObj.rawItem;
+      const fixa = alertaObj.rawItem || {};
+      const valorFixa = Number(
+        alertaObj.valor ?? fixa.valorFixo ?? fixa.valor ?? 0
+      );
+      const valorArred = Number.isFinite(valorFixa)
+        ? Number(valorFixa.toFixed(2))
+        : 0;
+      const ministerioFixa = String(
+        fixa.ministerio || fixa.ministerioNome || alertaObj.ministerio || ""
+      ).trim();
+
       navigation.navigate("Registro", {
         preencherGasto: {
           tipoMovimento: "saida",
           tipo: "Fixa",
-          categoriaBem: fixa?.categoriaBem || "consumo",
-          descricao: fixa?.nome || alertaObj.label,
-          ministerio: fixa?.ministerio || "",
-          observacao: fixa?.observacao || "",
+          categoriaBem: fixa.categoriaBem || "consumo",
+          descricao: fixa.nome || alertaObj.label || "Despesa fixa",
+          ministerio: ministerioFixa,
+          ministerioId: fixa.ministerioId || "",
+          valor: valorArred,
+          valorPrevisto: valorArred,
+          observacao: fixa.observacao || "",
           data: new Date().getTime(),
         },
       });
       return;
     }
 
-    const item = alertaObj.rawItem;
+    const item = alertaObj.rawItem || {};
     if (!podeBaixarParcela(item)) {
       showAlert({
         title: "Ordem das parcelas",
@@ -595,44 +608,32 @@ export default function Home() {
       return;
     }
 
-    const fnPagamento =
-      financeiro.BaixarPagamento ||
-      financeiro.RegistrarPagamento ||
-      financeiro.PagarConta ||
-      financeiro.baixarPagamento;
+    const valorFalta = Number(
+      alertaObj.valor ?? item.falta ?? item.valorParcela ?? item.valor ?? 0
+    );
+    const valorArred = Number.isFinite(valorFalta)
+      ? Number(valorFalta.toFixed(2))
+      : 0;
+    const ministerioItem = String(
+      item.ministerio || item.ministerioNome || alertaObj.ministerio || ""
+    ).trim();
 
-    if (typeof fnPagamento === "function") {
-      showAlert({
-        title: "Confirmar pagamento",
-        message: `Deseja pagar "${
-          item.descricao || item.tipo || "Conta"
-        }" no valor de R$ ${formatoMoeda.format(Number(item.falta) || 0)}?`,
-        buttons: [
-          { text: "Cancelar", style: "cancel" },
-          {
-            text: "Pagar",
-            style: "default",
-            onPress: async () => {
-              try {
-                await fnPagamento(item);
-                await Promise.all([
-                  HistoricoMovimentos?.(),
-                  CarregarCaixinhas?.(),
-                ]);
-              } catch {
-                showAlert({
-                  title: "Erro",
-                  message: "Não foi possível concluir o pagamento.",
-                });
-              }
-            },
-          },
-        ],
-      });
-      return;
-    }
-
-    navigation.navigate("APagar", { itemSelecionado: item });
+    navigation.navigate("Registro", {
+      preencherGasto: {
+        tipoMovimento: "saida",
+        tipo: item.tipo || (item.isParcela ? "Parcelada" : "Futura"),
+        categoriaBem: item.categoriaBem || "consumo",
+        descricao: item.descricao || item.tipo || alertaObj.label || "Conta",
+        ministerio: ministerioItem,
+        ministerioId: item.ministerioId || "",
+        valor: valorArred,
+        valorPrevisto: valorArred,
+        observacao: item.observacao || "",
+        data: new Date().getTime(),
+        origemContaId: item.id || null,
+        parcelaNumero: item.parcelaNumero || null,
+      },
+    });
   }
 
   const onRefresh = async () => {
@@ -808,6 +809,7 @@ export default function Home() {
         rawItem: item,
         vencTs,
         label: item.descricao || item.tipo || "Conta a vencer",
+        ministerio: item.ministerio || item.ministerioNome || "",
         extraSub: parcelaTexto,
         valor: Number(item.falta) || 0,
       };
@@ -824,6 +826,7 @@ export default function Home() {
           rawItem: fx,
           vencTs,
           label: fx.nome || "Despesa fixa",
+          ministerio: fx.ministerio || fx.ministerioNome || "",
           extraSub: " · Fixa",
           valor: Number(fx.valorFixo) || 0,
         };
@@ -843,8 +846,10 @@ export default function Home() {
       origem: escolhido.origem,
       rawItem: escolhido.rawItem,
       label: escolhido.label,
+      ministerio: escolhido.ministerio,
       sub: `${prazoTexto}${escolhido.extraSub}`,
       value: formatarValorSemMoeda(escolhido.valor, "-"),
+      valor: escolhido.valor,
       icon: "alarm-outline",
       tint: dark ? "#2E2210" : "#FFFBEB",
       iconColor: "#D97706",
