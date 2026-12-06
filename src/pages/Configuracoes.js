@@ -39,7 +39,7 @@ import { PLAN_CONFIG } from "../constants/appConfig";
 import { useFinanceiro } from "../context/FinanceiroContext";
 import { useIgreja } from "../context/IgrejaContext";
 import { arred, parseNumero } from "../utils/financeiro";
-import { CONFIG_PIX_TESTE } from "../services/caixaService";
+import { CONFIG_PIX_TESTE } from "./Caixa/service";
 import AppText from "../componentes/AppText";
 
 const DIAS_EXCLUSAO = PLAN_CONFIG.DIAS_EXCLUSAO_IGREJA || 3;

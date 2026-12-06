@@ -52,7 +52,7 @@ import { montarItensAPagar, podeBaixarParcela } from "../services/aPagarService"
 import {
   aprovarOuRejeitarCaixaQr,
   listarCaixasPendentesAprovacaoQr,
-} from "../services/caixaService";
+} from "./Caixa/service";
 
 const PRAZO_PROXIMA_CONTA_DIAS = 7;
 const AnimatedFlatList = Animated.createAnimatedComponent(FlatList);

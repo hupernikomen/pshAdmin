@@ -15,9 +15,9 @@ import {
   updateDoc,
   where,
 } from "firebase/firestore";
-import { db } from "../firebaseConnection";
-import { tsDoDia } from "../utils/financeiro";
-import { criarQrAcesso12h } from "./qrAcessoService";
+import { db } from "../../firebaseConnection";
+import { tsDoDia } from "../../utils/financeiro";
+import { criarQrAcesso12h } from "../../services/qrAcessoService";
 
 export const CONFIG_PIX_TESTE = {
   chavePix: "saints.gestor@gmail.com",
@@ -1073,7 +1073,7 @@ export async function fecharVendaCaixaQr({
 
   return {
     caixaAtualizado,
-    mensagemConfirmacao: `Registro de ${formatarMoedaBr(total)} (${formaLabel}) adicionado ao ${nomeCaixaExibicao}.`,
+    mensagemConfirmacao: `${formatarMoedaBr(total)} (${formaLabel}).`,
   };
 }
 

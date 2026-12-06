@@ -13,10 +13,10 @@ import {
 } from "react-native";
 import Ionicons from "react-native-vector-icons/Ionicons";
 import { useNavigation, useRoute, useTheme } from "@react-navigation/native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import AppText from "../componentes/AppText";
 import AppTextInput from "../componentes/AppTextInput";
+import SwipeCard from "../componentes/SwipeCard";
 import { useAppAlert } from "../context/AlertContext";
 import { useAuth } from "../context/AuthContext";
 import { useIgreja } from "../context/IgrejaContext";
@@ -24,7 +24,14 @@ import {
   criarProdutoQr,
   excluirProdutoQr,
   listarProdutosQr,
-} from "../services/caixaService";
+} from "./Caixa/service";
+
+const CHAVES_SESSAO_QR = [
+  "@tig_sessao_qr_v1",
+  "@tig_sessao_qr",
+  "@qr_sessao",
+  "sessaoQr",
+];
 
 function useRouteSeguro() {
   try {
@@ -64,7 +71,6 @@ export default function CriarProdutosVenda(props = {}) {
   const { colors, dark } = useTheme();
   const route = useRouteSeguro();
   const navigation = useNavigationSeguro();
-  const insets = useSafeAreaInsets();
   const { showAlert } = useAppAlert();
   const auth = useAuth();
   const { igrejaAtiva, getIgrejaId } = useIgreja();
@@ -77,22 +83,26 @@ export default function CriarProdutosVenda(props = {}) {
   const [produtos, setProdutos] = useState([]);
   const [carregando, setCarregando] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [cardAbertoId, setCardAbertoId] = useState(null);
 
   const [nomeProduto, setNomeProduto] = useState("");
   const [precoTexto, setPrecoTexto] = useState("");
   const [salvandoProduto, setSalvandoProduto] = useState(false);
 
-  const principal = colors.principal || colors.primary;
-  const muted = colors.muted || (dark ? "#9aa0a6" : "#adb0b6ff");
-  const cardBg = colors.card;
+  const principal = colors.principal || colors.primary || "#65C556";
+  const text = colors.text;
+  const muted = colors.muted || (dark ? "#9aa0a6" : "#888");
+  const cardBg = colors.card || (dark ? "#1e1e1e" : "#ffffff");
   const bg = colors.background;
-  const softBg = dark ? "#2a2a2a" : "#f4f5f7";
-  const campoClaro = dark ? "#2e2e2e" : "#f7f8fa";
+  const softBg = colors.suave || (dark ? "#2a2c30" : "#f4f5f7");
+  const campoBg = dark ? "#24272c" : "#fcfdfd";
+  const borderSubtle = colors.border || (dark ? "#3a3a3a" : "#ececec");
   const placeholder = dark ? "#656565ff" : "#b7babcff";
+  const perigo = "#EF4444";
+  const textoSobreCor = "#ffffff";
 
   useEffect(() => {
-    if (!navigation?.setOptions) return;
-    navigation.setOptions({
+    navigation?.setOptions?.({
       title: "Criar Produtos",
     });
   }, [navigation]);
@@ -110,13 +120,7 @@ export default function CriarProdutosVenda(props = {}) {
     async function carregarSessao() {
       if (sessaoQr?.igrejaId) return;
       try {
-        const chaves = [
-          "@tig_sessao_qr_v1",
-          "@tig_sessao_qr",
-          "@qr_sessao",
-          "sessaoQr",
-        ];
-        for (const chave of chaves) {
+        for (const chave of CHAVES_SESSAO_QR) {
           const bruto = await AsyncStorage.getItem(chave);
           if (bruto) {
             const parsed = JSON.parse(bruto);
@@ -185,13 +189,14 @@ export default function CriarProdutosVenda(props = {}) {
 
   async function onRefresh() {
     setRefreshing(true);
+    setCardAbertoId(null);
     await carregarProdutos();
     setRefreshing(false);
   }
 
   async function handleCriarProduto() {
     if (salvandoProduto) return;
-    const precoNum = parsePrecoInput(precoTexto);
+    const precoNum = Number(parsePrecoInput(precoTexto).toFixed(2));
     if (!nomeProduto.trim()) {
       showAlert({
         title: "Nome obrigatório",
@@ -199,7 +204,7 @@ export default function CriarProdutosVenda(props = {}) {
       });
       return;
     }
-    if (precoNum <= 0) {
+    if (!Number.isFinite(precoNum) || precoNum <= 0) {
       showAlert({
         title: "Preço inválido",
         message: "Informe um valor maior que zero.",
@@ -242,6 +247,7 @@ export default function CriarProdutosVenda(props = {}) {
   }
 
   function handleExcluirProduto(produto) {
+    setCardAbertoId(null);
     showAlert({
       title: "Remover produto?",
       message: `Deseja excluir "${produto.nome}"?`,
@@ -266,17 +272,18 @@ export default function CriarProdutosVenda(props = {}) {
     });
   }
 
+  const formularioPronto =
+    Boolean(nomeProduto.trim()) && parsePrecoInput(precoTexto) > 0;
+
   return (
     <KeyboardAvoidingView
       style={[styles.container, { backgroundColor: bg }]}
-      behavior={Platform.OS === "ios" ? "padding" : "height"}
-      keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 24}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
       <ScrollView
         style={{ flex: 1, backgroundColor: bg }}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
-        automaticallyAdjustKeyboardInsets
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -285,25 +292,19 @@ export default function CriarProdutosVenda(props = {}) {
             tintColor={principal}
           />
         }
-        contentContainerStyle={[
-          styles.configScroll,
-          {
-            paddingBottom: Math.max(insets.bottom, 20) + 40,
-          },
-        ]}
+        contentContainerStyle={styles.configScroll}
       >
-        <View style={[styles.formCard, { backgroundColor: cardBg }]}>
-          <AppText
-            variant="bold"
-            style={[styles.formTitulo, { color: colors.text }]}
-          >
-            Criar produto
+        <View
+          style={[
+            styles.formCard,
+            { backgroundColor: cardBg, borderColor: borderSubtle },
+          ]}
+        >
+          <AppText variant="bold" style={[styles.formTitulo, { color: text }]}>
+            Novo produto
           </AppText>
-          <AppText
-            variant="regular"
-            style={[styles.formSub, { color: muted }]}
-          >
-            Adicione ou remova os itens disponíveis na venda.
+          <AppText variant="regular" style={[styles.formSub, { color: muted }]}>
+            Cadastre os itens que ficam disponíveis na venda rápida.
           </AppText>
 
           <AppTextInput
@@ -312,7 +313,8 @@ export default function CriarProdutosVenda(props = {}) {
             onChangeText={setNomeProduto}
             placeholder="Ex.: Água mineral, Lanche, Apostila..."
             placeholderTextColor={placeholder}
-            containerStyle={[styles.campoClaro, { backgroundColor: campoClaro }]}
+            returnKeyType="next"
+            containerStyle={[styles.campoInput, { backgroundColor: campoBg }]}
           />
 
           <AppTextInput
@@ -322,27 +324,31 @@ export default function CriarProdutosVenda(props = {}) {
             placeholder="0,00"
             placeholderTextColor={placeholder}
             keyboardType="decimal-pad"
-            containerStyle={[styles.campoClaro, { backgroundColor: campoClaro }]}
+            returnKeyType="done"
+            onSubmitEditing={handleCriarProduto}
+            containerStyle={[styles.campoInput, { backgroundColor: campoBg }]}
           />
 
           <TouchableOpacity
-            style={[styles.btnSecundario, { backgroundColor: softBg }]}
+            style={[
+              styles.btnPrincipal,
+              {
+                backgroundColor: principal,
+                opacity: salvandoProduto ? 0.8 : formularioPronto ? 1 : 0.55,
+              },
+            ]}
             onPress={handleCriarProduto}
             disabled={salvandoProduto}
             activeOpacity={0.85}
           >
             {salvandoProduto ? (
-              <ActivityIndicator color={principal} />
+              <ActivityIndicator size="small" color={textoSobreCor} />
             ) : (
               <>
-                <Ionicons
-                  name="add-circle-outline"
-                  size={18}
-                  color={principal}
-                />
+                <Ionicons name="add" size={18} color={textoSobreCor} />
                 <AppText
                   variant="bold"
-                  style={[styles.btnSecundarioTexto, { color: colors.text }]}
+                  style={[styles.btnPrincipalTexto, { color: textoSobreCor }]}
                 >
                   Adicionar produto
                 </AppText>
@@ -351,51 +357,60 @@ export default function CriarProdutosVenda(props = {}) {
           </TouchableOpacity>
         </View>
 
-        <AppText
-          variant="regular"
-          style={[styles.sectionTitle, { color: muted }]}
-        >
-          Produtos cadastrados ({produtos.length})
-        </AppText>
+        <View style={styles.sectionHeader}>
+          <AppText variant="medium" style={[styles.sectionTitle, { color: muted }]}>
+            Produtos cadastrados ({produtos.length})
+          </AppText>
+        </View>
 
         {carregando && produtos.length === 0 ? (
           <View style={styles.carregandoLista}>
             <ActivityIndicator size="large" color={principal} />
           </View>
-        ) : (
-          produtos.map((prod) => (
-            <View
-              key={prod.id}
-              style={[styles.itemListaCard, { backgroundColor: cardBg }]}
-            >
-              <View style={[styles.itemIcon, { backgroundColor: softBg }]}>
-                <Ionicons name="cube-outline" size={16} color={muted} />
-              </View>
-              <View style={styles.itemListaInfo}>
-                <AppText
-                  variant="medium"
-                  style={[styles.itemListaNome, { color: colors.text }]}
-                  numberOfLines={1}
-                >
-                  {prod.nome}
-                </AppText>
-                <AppText
-                  variant="regular"
-                  style={[styles.itemListaPreco, { color: muted }]}
-                >
-                  {formatarMoedaBr(prod.preco)}
-                </AppText>
-              </View>
-
-              <TouchableOpacity
-                onPress={() => handleExcluirProduto(prod)}
-                style={styles.btnExcluir}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              >
-                <Ionicons name="trash-outline" size={18} color={muted} />
-              </TouchableOpacity>
+        ) : produtos.length === 0 ? (
+          <View
+            style={[
+              styles.emptyCard,
+              { backgroundColor: cardBg, borderColor: borderSubtle },
+            ]}
+          >
+            <View style={[styles.emptyIconBadge, { backgroundColor: softBg }]}>
+              <Ionicons name="cube-outline" size={24} color={muted} />
             </View>
-          ))
+            <AppText variant="medium" style={[styles.emptyTitulo, { color: text }]}>
+              Nenhum produto cadastrado
+            </AppText>
+            <AppText variant="regular" style={[styles.emptySub, { color: muted }]}>
+              Use o formulário acima para adicionar itens à venda.
+            </AppText>
+          </View>
+        ) : (
+          <View style={styles.listaProdutosWrap}>
+            {produtos.map((prod) => (
+              <SwipeCard
+                key={prod.id}
+                icon="cube-outline"
+                iconColor={principal}
+                tint={dark ? "#11221c" : "#F0FDF4"}
+                title={prod.nome}
+                subtitle="Disponível na venda"
+                value={formatarMoedaBr(prod.preco)}
+                open={cardAbertoId === prod.id}
+                onOpenChange={(isOpen) =>
+                  setCardAbertoId(isOpen ? prod.id : null)
+                }
+                actions={[
+                  {
+                    key: "excluir",
+                    icon: "trash-outline",
+                    label: "Excluir",
+                    backgroundColor: perigo,
+                    onPress: () => handleExcluirProduto(prod),
+                  },
+                ]}
+              />
+            ))}
+          </View>
         )}
       </ScrollView>
     </KeyboardAvoidingView>
@@ -403,52 +418,81 @@ export default function CriarProdutosVenda(props = {}) {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, paddingHorizontal: 14 },
-  configScroll: { paddingTop: 12 },
+  container: {
+    flex: 1,
+    paddingHorizontal: 14,
+  },
+  configScroll: {
+    paddingTop: 12,
+    paddingBottom: 32,
+  },
   formCard: {
     borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
     padding: 14,
+  },
+  formTitulo: {
+    fontSize: 16,
+  },
+  formSub: {
+    fontSize: 12.5,
+    marginTop: 2,
+    marginBottom: 14,
+  },
+  campoInput: {
     marginBottom: 10,
   },
-  formTitulo: { fontSize: 16 },
-  formSub: { fontSize: 12.5, marginTop: 2, marginBottom: 14 },
-  campoClaro: {
-    marginBottom: 10,
-  },
-  btnSecundario: {
-    height: 48,
-    borderRadius: 16,
+  btnPrincipal: {
+    height: 46,
+    borderRadius: 14,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 8,
+    gap: 6,
     marginTop: 4,
   },
-  btnSecundarioTexto: { fontSize: 14 },
-  sectionTitle: {
-    fontSize: 13,
-    marginTop: 12,
-    marginBottom: 10,
-    marginLeft: 2,
+  btnPrincipalTexto: {
+    fontSize: 14,
   },
-  carregandoLista: { paddingVertical: 20, alignItems: "center" },
-  itemListaCard: {
+  sectionHeader: {
     flexDirection: "row",
     alignItems: "center",
-    borderRadius: 16,
-    padding: 12,
-    marginBottom: 8,
+    justifyContent: "space-between",
+    marginTop: 16,
+    marginBottom: 10,
+    paddingHorizontal: 2,
   },
-  itemIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: 12,
+  sectionTitle: {
+    fontSize: 13,
+  },
+  carregandoLista: {
+    paddingVertical: 28,
+    alignItems: "center",
+  },
+  emptyCard: {
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 28,
+    paddingHorizontal: 20,
+    alignItems: "center",
+  },
+  emptyIconBadge: {
+    width: 48,
+    height: 48,
+    borderRadius: 16,
     alignItems: "center",
     justifyContent: "center",
-    marginRight: 10,
+    marginBottom: 10,
   },
-  itemListaInfo: { flex: 1, marginRight: 10 },
-  itemListaNome: { fontSize: 14 },
-  itemListaPreco: { fontSize: 12, marginTop: 2 },
-  btnExcluir: { padding: 4 },
+  emptyTitulo: {
+    fontSize: 14.5,
+  },
+  emptySub: {
+    fontSize: 12.5,
+    textAlign: "center",
+    marginTop: 4,
+  },
+  listaProdutosWrap: {
+    gap: 8,
+  },
 });

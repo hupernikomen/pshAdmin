@@ -6,7 +6,7 @@
  * - Permite login temporário via leitura de QR Code para acesso a caixa/página configurada.
  * - Trata erros de autenticação do Firebase exibindo alertas amigáveis ao usuário.
  */
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   View,
   Pressable,
@@ -41,8 +41,16 @@ export default function Login({ onSessaoQrCriada }) {
   const insets = useSafeAreaInsets();
   const { colors, dark } = useTheme();
 
+  const mountedRef = useRef(true);
   const emailInputRef = useRef(null);
   const senhaInputRef = useRef(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const principal = colors.principal || colors.primary || "#65C556";
   const text = colors.text || (dark ? "#f3f4f6" : "#1f2933");
@@ -109,6 +117,7 @@ export default function Login({ onSessaoQrCriada }) {
         await loginComEmail(emailLimpo, senhaVal);
       }
     } catch (e) {
+      if (!mountedRef.current) return;
       const code = e?.code || "";
       let msg = e?.message || "Não foi possível continuar.";
 
@@ -128,7 +137,7 @@ export default function Login({ onSessaoQrCriada }) {
 
       showAlert({ title: "Erro", message: msg });
     } finally {
-      setLoadingAcao(null);
+      if (mountedRef.current) setLoadingAcao(null);
     }
   }
 
@@ -139,12 +148,13 @@ export default function Login({ onSessaoQrCriada }) {
       setLoadingAcao("google");
       await loginComGoogle();
     } catch (e) {
+      if (!mountedRef.current) return;
       showAlert({
         title: "Erro",
         message: e?.message || "Não foi possível entrar com Google.",
       });
     } finally {
-      setLoadingAcao(null);
+      if (mountedRef.current) setLoadingAcao(null);
     }
   }
 
@@ -157,12 +167,13 @@ export default function Login({ onSessaoQrCriada }) {
       await entrarComSessaoQr(sessao);
       onSessaoQrCriada?.(sessao);
     } catch (e) {
+      if (!mountedRef.current) return;
       showAlert({
         title: "QR Code inválido",
         message: e?.message || "Não foi possível validar o QR Code.",
       });
     } finally {
-      setLoadingAcao(null);
+      if (mountedRef.current) setLoadingAcao(null);
     }
   }
 
@@ -181,27 +192,26 @@ export default function Login({ onSessaoQrCriada }) {
       Keyboard.dismiss();
       setLoadingAcao("reset");
       await enviarRedefinicaoSenha(emailLimpo);
+      if (!mountedRef.current) return;
       showAlert({
         title: "E-mail enviado",
         message:
           "Se existir conta com esse e-mail, você receberá o link para redefinir a senha.",
       });
     } catch (e) {
+      if (!mountedRef.current) return;
       showAlert({
         title: "Erro",
         message: e?.message || "Não foi possível enviar o e-mail.",
       });
     } finally {
-      setLoadingAcao(null);
+      if (mountedRef.current) setLoadingAcao(null);
     }
   }
 
   return (
     <View style={[styles.root, { backgroundColor: bg }]}>
-      <StatusBar
-        barStyle={dark ? "light-content" : "dark-content"}
-        backgroundColor={bg}
-      />
+      <StatusBar barStyle={dark ? "light-content" : "dark-content"} />
 
       <KeyboardAvoidingView
         style={styles.flex}
@@ -229,10 +239,9 @@ export default function Login({ onSessaoQrCriada }) {
               variant="regular"
               style={[styles.brandHint, { color: muted }]}
             >
-              Controle financeiro para igrejas
+              Controle financeiro
             </AppText>
           </View>
-
 
           {modo === "cadastrar" && (
             <AppTextInput
@@ -315,7 +324,7 @@ export default function Login({ onSessaoQrCriada }) {
               >
                 {loadingAcao === "reset"
                   ? "Enviando link..."
-                  : "Esqueceu a senha?"}
+                  : "Esqueci a senha"}
               </AppText>
             </Pressable>
           )}
@@ -453,7 +462,7 @@ const styles = StyleSheet.create({
   },
   brandBlock: {
     marginBottom: 28,
-    alignItems:'center'
+    alignItems: "center",
   },
   brandName: {
     fontSize: 26,

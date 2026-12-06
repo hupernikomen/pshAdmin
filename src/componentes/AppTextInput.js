@@ -42,7 +42,7 @@ const AppTextInput = forwardRef(function AppTextInput(
   useImperativeHandle(ref, () => inputRef.current, []);
 
   const text = colors.text;
-  const muted = colors.muted || (dark ? "#9aa0a6" : "#adb0b6ff");
+  const muted = colors.muted || (dark ? "#9aa0a6" : "#c5c6caff");
   const card = colors.card;
   const defaultPlaceholder =
     placeholderTextColor || (dark ? "#656565ff" : "#b7babcff");
@@ -87,12 +87,12 @@ const AppTextInput = forwardRef(function AppTextInput(
 
   const labelTranslateY = animProgress.interpolate({
     inputRange: [0, 1],
-    outputRange: [6, 0],
+    outputRange: [10, 0],
   });
 
   const inputTranslateY = animProgress.interpolate({
     inputRange: [0, 1],
-    outputRange: [4, 0],
+    outputRange: [8, 0],
   });
 
   const renderInputContent = () => {
@@ -213,7 +213,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   fieldLabel: {
-    fontSize: 12,
+    fontSize: 13,
     lineHeight: 14,
     marginBottom: 2,
   },
