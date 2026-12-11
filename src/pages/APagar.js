@@ -35,20 +35,21 @@ import SwipeCard from "../componentes/SwipeCard";
 import AppText from "../componentes/AppText";
 import { useAuth } from "../context/AuthContext";
 import { useAppAlert } from "../context/AlertContext";
-import { arred, tsDoDia } from "../utils/financeiro";
+import { tsDoDia } from "../utils/financeiro";
+import { arred } from "../domain/saldoRegras";
 
 // 👈 Importando os novos hooks especializados
 import { useFinanceiro } from "../context/FinanceiroContext";
 import { useIgreja } from "../context/IgrejaContext";
 
-// 👈 Importando o serviço isolado de A Pagar
+// 👈 Importando regras puras de domínio e devolução de caixinhas
 import {
-  montarDevolucoesCaixinha,
   proximaParcelaAberta,
   podeBaixarParcela,
   temPrestacaoPaga,
   montarItensAPagar,
-} from "../services/aPagarService";
+} from "../domain/contasRegras";
+import { montarDevolucoesCaixinha } from "../services/aPagarService";
 
 function parseNumero(txt) {
   if (txt === null || txt === undefined) return 0;
@@ -66,6 +67,33 @@ function parseNumero(txt) {
   }
   const n = Number(s);
   return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
+}
+
+function formatarMetaAPagar(item, dataStr) {
+  if (item?.isParcela) {
+    return `${item.parcelaNumero}/${item.parcelaTotal} · ${dataStr}`;
+  }
+
+  const brutoTipo = String(item?.condicaoPagamento || item?.tipo || "").trim();
+  const condicao =
+    brutoTipo === "Parcelado" || brutoTipo === "Parcelada"
+      ? "Parcelado"
+      : "À vista";
+
+  const cat =
+    item?.categoriaBem ||
+    (item?.despesaFixa || brutoTipo === "Fixa" ? "fixa" : null);
+
+  const natureza =
+    cat === "consumo"
+      ? "Consumo"
+      : cat === "duravel"
+      ? "Durável"
+      : cat === "fixa"
+      ? "Fixa"
+      : null;
+
+  return [condicao, natureza, dataStr].filter(Boolean).join(" · ");
 }
 
 export default function APagar() {
@@ -367,6 +395,7 @@ export default function APagar() {
               data: dataPagTs,
               id: idPag,
               parcelaNumero: itemSel.parcelaNumero,
+              categoriaBem: itemSel.categoriaBem || null,
               origemPagamento,
               caixinhaId: origemPagamento === "caixinha" ? caixinhaId : null,
               caixinhaNome:
@@ -388,6 +417,7 @@ export default function APagar() {
               valor,
               data: dataPagTs,
               id: idPag,
+              categoriaBem: itemSel.categoriaBem || null,
               origemPagamento,
               caixinhaId: origemPagamento === "caixinha" ? caixinhaId : null,
               caixinhaNome:
@@ -485,10 +515,7 @@ export default function APagar() {
 
           const liberada = podeBaixarParcela(item);
           const jaTemPagamento = temPrestacaoPaga(item);
-
-          const meta = item.isParcela
-            ? `${item.parcelaNumero}/${item.parcelaTotal} · ${dataStr}`
-            : `${item.tipo || "Saída"} · ${dataStr}`;
+          const meta = formatarMetaAPagar(item, dataStr);
 
           const actions = [];
           if (podeEditar) {

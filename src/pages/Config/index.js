@@ -8,8 +8,6 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import {
   View,
-  TextInput,
-  StyleSheet,
   ActivityIndicator,
   ScrollView,
   TouchableOpacity,
@@ -19,7 +17,7 @@ import {
   KeyboardAvoidingView,
   Platform,
 } from "react-native";
-import { useTheme, useFocusEffect } from "@react-navigation/native";
+import { useTheme, useFocusEffect, useNavigation } from "@react-navigation/native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   collection,
@@ -32,15 +30,17 @@ import {
   query,
   where,
 } from "firebase/firestore";
-import { db } from "../firebaseConnection";
-import { useAuth } from "../context/AuthContext";
-import { useAppAlert } from "../context/AlertContext";
-import { PLAN_CONFIG } from "../constants/appConfig";
-import { useFinanceiro } from "../context/FinanceiroContext";
-import { useIgreja } from "../context/IgrejaContext";
-import { arred, parseNumero } from "../utils/financeiro";
-import { CONFIG_PIX_TESTE } from "./Caixa/service";
-import AppText from "../componentes/AppText";
+import { styles } from "./style"
+import { db } from "../../firebaseConnection";
+import { useAuth } from "../../context/AuthContext";
+import { useAppAlert } from "../../context/AlertContext";
+import { PLAN_CONFIG } from "../../constants/appConfig";
+import { useFinanceiro } from "../../context/FinanceiroContext";
+import { useIgreja } from "../../context/IgrejaContext";
+import { arred, parseNumero } from "../../utils/financeiro";
+import { CONFIG_PIX_TESTE } from "../Caixa/service";
+import AppText from "../../componentes/AppText";
+import AppTextInput from "../../componentes/AppTextInput";
 
 const DIAS_EXCLUSAO = PLAN_CONFIG.DIAS_EXCLUSAO_IGREJA || 3;
 const MS_DIAS_EXCLUSAO = DIAS_EXCLUSAO * 24 * 60 * 60 * 1000;
@@ -84,6 +84,7 @@ function diasRestantes(previstaEm) {
 
 export default function Configuracoes() {
   const { colors, dark } = useTheme();
+  const navigation = useNavigation();
   const { uid } = useAuth();
   const { showAlert } = useAppAlert();
 
@@ -115,6 +116,7 @@ export default function Configuracoes() {
     resolverPrivacidade(igrejaAtiva?.privacidade)
   );
 
+  const saldoInicialInputRef = useRef(null);
   const nomeSalvoRef = useRef("");
   const saldoSalvoRef = useRef(null);
   const saldoIdRef = useRef(null);
@@ -124,6 +126,7 @@ export default function Configuracoes() {
   const valorAtualRef = useRef("");
   const chavePixAtualRef = useRef("");
   const salvandoRef = useRef(false);
+  const salvandoSaldoRef = useRef(false);
   const privacidadeRef = useRef(privacidadeIgreja);
 
   const semIgreja = !igrejaAtiva?.id;
@@ -143,6 +146,12 @@ export default function Configuracoes() {
   const placeholder = colors.muted || (dark ? "#666" : "#bbb");
   const muted = colors.muted || placeholder;
   const surface = dark ? "#2a2a2a" : "#f4f5f7";
+
+  useEffect(() => {
+    navigation?.setOptions?.({
+      title: semIgreja ? "Criação de Igreja" : "Configurações",
+    });
+  }, [navigation, semIgreja]);
 
   useEffect(() => {
     nomeAtualRef.current = nome;
@@ -213,7 +222,7 @@ export default function Configuracoes() {
         if (brutoLocal) {
           configPadrao = JSON.parse(brutoLocal);
         }
-      } catch {}
+      } catch { }
 
       try {
         const snapConfig = await getDoc(
@@ -225,7 +234,7 @@ export default function Configuracoes() {
             ...(snapConfig.data() || {}),
           };
         }
-      } catch {}
+      } catch { }
 
       const q = query(
         collection(db, "registros"),
@@ -265,6 +274,84 @@ export default function Configuracoes() {
     }
   }
 
+  async function salvarSaldoInicialNoBanco({
+    igrejaAlvoId,
+    usuarioId,
+    textoValor,
+  }) {
+    if (!igrejaAlvoId || !usuarioId) return;
+    if (salvandoSaldoRef.current) return;
+
+    const textoLimpo = String(textoValor || "").trim();
+    if (!textoLimpo) return;
+
+    const valor = arred(parseNumero(textoLimpo));
+    if (!Number.isFinite(valor) || valor < 0) {
+      throw new Error("Informe um saldo inicial válido.");
+    }
+
+    if (
+      saldoSalvoRef.current != null &&
+      Math.abs(valor - saldoSalvoRef.current) < 0.001
+    ) {
+      return;
+    }
+
+    salvandoSaldoRef.current = true;
+    try {
+      let idAtual = saldoIdRef.current;
+
+      if (!idAtual) {
+        const qExistente = query(
+          collection(db, "registros"),
+          where("igrejaId", "==", igrejaAlvoId),
+          where("tipo", "==", "Saldo inicial")
+        );
+        const snapExistente = await getDocs(qExistente);
+        if (!snapExistente.empty) {
+          idAtual = snapExistente.docs[0].id;
+          setSaldoInicialId(idAtual);
+          saldoIdRef.current = idAtual;
+        }
+      }
+
+      if (idAtual) {
+        await updateDoc(doc(db, "registros", idAtual), {
+          valorTotal: valor,
+          valorRecebidoTotal: valor,
+          valoresRecebidos: [
+            { valor, data: Date.now(), id: Date.now().toString() },
+          ],
+          status: "quitada",
+          updatedAt: Date.now(),
+        });
+      } else {
+        const agora = Date.now();
+        const ref = await addDoc(collection(db, "registros"), {
+          igrejaId: igrejaAlvoId,
+          idUsuario: usuarioId,
+          tipoMovimento: "entrada",
+          tipo: "Saldo inicial",
+          data: agora,
+          descricao: "Saldo inicial",
+          valorTotal: valor,
+          valoresRecebidos: [{ valor, data: agora, id: String(agora) }],
+          valorRecebidoTotal: valor,
+          observacao: "",
+          status: "quitada",
+          reg: agora,
+          createdAt: agora,
+        });
+        setSaldoInicialId(ref.id);
+        saldoIdRef.current = ref.id;
+      }
+
+      saldoSalvoRef.current = valor;
+    } finally {
+      salvandoSaldoRef.current = false;
+    }
+  }
+
   async function handleCriarIgreja() {
     const limpo = String(nome || "").trim();
     if (!limpo) {
@@ -280,9 +367,37 @@ export default function Configuracoes() {
     }
     if (criando) return;
 
+    const textoSaldo = String(valorSaldo || "").trim();
+    const valorInicial = textoSaldo ? arred(parseNumero(textoSaldo)) : 0;
+    if (textoSaldo && (!Number.isFinite(valorInicial) || valorInicial < 0)) {
+      showAlert({
+        title: "Valor inválido",
+        message: "Informe um saldo inicial válido (zero ou maior).",
+      });
+      return;
+    }
+
     try {
       setCriando(true);
-      await criarIgreja(limpo);
+      const novaIgrejaId = await criarIgreja(limpo);
+
+      if (textoSaldo && uid && novaIgrejaId) {
+        try {
+          await salvarSaldoInicialNoBanco({
+            igrejaAlvoId: novaIgrejaId,
+            usuarioId: uid,
+            textoValor: textoSaldo,
+          });
+          await Promise.all([HistoricoMovimentos(), ResumoFinanceiro?.()]);
+        } catch (errSaldo) {
+          showAlert({
+            title: "Igreja criada com aviso",
+            message:
+              errSaldo?.message ||
+              "A igreja foi criada, mas não foi possível salvar o saldo inicial.",
+          });
+        }
+      }
     } catch (e) {
       showAlert({
         title: "Erro",
@@ -360,7 +475,7 @@ export default function Configuracoes() {
     if (semIgreja || !podeFinanceiro || !uid || !igrejaId) return;
 
     const valor = arred(parseNumero(textoValor));
-    if (valor < 0) return;
+    if (!Number.isFinite(valor) || valor < 0) return;
 
     if (!String(textoValor || "").trim() && saldoSalvoRef.current == null) {
       return;
@@ -373,52 +488,18 @@ export default function Configuracoes() {
       return;
     }
 
-    if (salvandoRef.current) return;
-
     try {
-      salvandoRef.current = true;
-      const idAtual = saldoIdRef.current;
-
-      if (idAtual) {
-        await updateDoc(doc(db, "registros", idAtual), {
-          valorTotal: valor,
-          valorRecebidoTotal: valor,
-          valoresRecebidos: [
-            { valor, data: Date.now(), id: Date.now().toString() },
-          ],
-          status: "quitada",
-          updatedAt: Date.now(),
-        });
-      } else {
-        const agora = Date.now();
-        const ref = await addDoc(collection(db, "registros"), {
-          igrejaId,
-          idUsuario: uid,
-          tipoMovimento: "entrada",
-          tipo: "Saldo inicial",
-          data: agora,
-          descricao: "Saldo inicial",
-          valorTotal: valor,
-          valoresRecebidos: [{ valor, data: agora, id: String(agora) }],
-          valorRecebidoTotal: valor,
-          observacao: "",
-          status: "quitada",
-          reg: agora,
-          createdAt: agora,
-        });
-        setSaldoInicialId(ref.id);
-        saldoIdRef.current = ref.id;
-      }
-
-      saldoSalvoRef.current = valor;
+      await salvarSaldoInicialNoBanco({
+        igrejaAlvoId: igrejaId,
+        usuarioId: uid,
+        textoValor,
+      });
       await Promise.all([HistoricoMovimentos(), ResumoFinanceiro?.()]);
     } catch (e) {
       showAlert({
         title: "Erro",
         message: e?.message || "Não foi possível salvar o saldo inicial.",
       });
-    } finally {
-      salvandoRef.current = false;
     }
   }
 
@@ -434,9 +515,9 @@ export default function Configuracoes() {
       const baseAtual = configPixBaseRef.current || {};
       const recebedorLimpo = String(
         baseAtual.nomeRecebedor ||
-          igrejaAtiva?.nome ||
-          CONFIG_PIX_TESTE.nomeRecebedor ||
-          ""
+        igrejaAtiva?.nome ||
+        CONFIG_PIX_TESTE.nomeRecebedor ||
+        ""
       ).trim();
 
       const payloadPadrao = {
@@ -456,7 +537,7 @@ export default function Configuracoes() {
           `${CHAVE_CONFIG_CAIXA_QR}_${igrejaId}`,
           JSON.stringify(payloadPadrao)
         );
-      } catch {}
+      } catch { }
 
       await setDoc(doc(db, "configuracoesCaixaQr", igrejaId), payloadPadrao, {
         merge: true,
@@ -469,7 +550,7 @@ export default function Configuracoes() {
             nomeRecebedor: payloadPadrao.nomeRecebedor,
             atualizadoEm: Date.now(),
           });
-        } catch {}
+        } catch { }
       }
 
       chavePixSalvaRef.current = chaveLimpa;
@@ -648,26 +729,43 @@ export default function Configuracoes() {
         keyboardShouldPersistTaps="handled"
       >
         <View style={[styles.card, { backgroundColor: colors.card }]}>
-          <View style={styles.row}>
-            <AppText
-              variant="light"
-              style={[styles.rowLabel, { color: colors.text }]}
-            >
-              Nome da igreja
-            </AppText>
-            <TextInput
-              style={[styles.rowInput, { color: colors.text }]}
-              value={nome}
-              maxLength={25}
-              onChangeText={setNome}
-              placeholder="Ex.: Igreja Central"
-              placeholderTextColor={placeholder}
-              autoCapitalize="words"
-              textAlign="right"
-              returnKeyType="done"
-              onSubmitEditing={handleCriarIgreja}
-            />
-          </View>
+          <AppTextInput
+            label="Nome da igreja"
+            value={nome}
+            maxLength={25}
+            onChangeText={setNome}
+            placeholder="Ex.: Igreja Central"
+            placeholderTextColor={placeholder}
+            autoCapitalize="words"
+            returnKeyType="next"
+            onSubmitEditing={() => saldoInicialInputRef.current?.focus()}
+            containerStyle={[styles.appInput, { backgroundColor: surface }]}
+          />
+
+          <AppTextInput
+            ref={saldoInicialInputRef}
+            label="Saldo inicial"
+            value={valorSaldo}
+            onChangeText={setValorSaldo}
+            placeholder="0,00"
+            placeholderTextColor={placeholder}
+            keyboardType="decimal-pad"
+            returnKeyType="done"
+            onSubmitEditing={handleCriarIgreja}
+            containerStyle={[
+              styles.appInput,
+              styles.appInputLast,
+              { backgroundColor: surface },
+            ]}
+            rightElement={
+              <AppText
+                variant="regular"
+                style={[styles.prefixo, { color: muted }]}
+              >
+                R$
+              </AppText>
+            }
+          />
         </View>
 
         <TouchableOpacity
@@ -739,100 +837,69 @@ export default function Configuracoes() {
           INFORMAÇÕES DA IGREJA
         </AppText>
         <View style={[styles.card, { backgroundColor: colors.card }]}>
-          <View style={styles.row}>
-            <AppText
-              variant="light"
-              style={[styles.rowLabel, { color: colors.text }]}
-            >
-              Nome da igreja
-            </AppText>
-            <TextInput
-              style={[
-                styles.rowInput,
-                { color: colors.text },
-                (!isAdmin || exclusaoAgendada) && styles.inputDisabled,
-              ]}
-              value={nome}
-              maxLength={25}
-              onChangeText={setNome}
-              placeholder="—"
-              placeholderTextColor={placeholder}
-              editable={isAdmin && !exclusaoAgendada}
-              autoCapitalize="words"
-              textAlign="right"
-              onBlur={() => persistirNome(nome)}
-              returnKeyType="done"
-              onSubmitEditing={() => persistirNome(nome)}
-            />
-          </View>
-
-          <View
-            style={[styles.separator, { backgroundColor: colors.border }]}
+          <AppTextInput
+            label="Nome da igreja"
+            value={nome}
+            maxLength={25}
+            onChangeText={setNome}
+            placeholder="—"
+            placeholderTextColor={placeholder}
+            editable={isAdmin && !exclusaoAgendada}
+            autoCapitalize="words"
+            onBlur={() => persistirNome(nome)}
+            returnKeyType="done"
+            onSubmitEditing={() => persistirNome(nome)}
+            containerStyle={[
+              styles.appInput,
+              { backgroundColor: surface },
+              (!isAdmin || exclusaoAgendada) && styles.inputDisabled,
+            ]}
           />
 
-          <View style={styles.row}>
-            <AppText
-              variant="light"
-              style={[styles.rowLabel, { color: colors.text }]}
-            >
-              Saldo inicial
-            </AppText>
-            <View style={styles.valorWrap}>
+          <AppTextInput
+            label="Saldo inicial"
+            value={valorSaldo}
+            onChangeText={setValorSaldo}
+            placeholder="0,00"
+            placeholderTextColor={placeholder}
+            keyboardType="decimal-pad"
+            editable={podeFinanceiro && !exclusaoAgendada}
+            onBlur={() => persistirSaldo(valorSaldo)}
+            returnKeyType="done"
+            onSubmitEditing={() => persistirSaldo(valorSaldo)}
+            containerStyle={[
+              styles.appInput,
+              { backgroundColor: surface },
+              (!podeFinanceiro || exclusaoAgendada) && styles.inputDisabled,
+            ]}
+            rightElement={
               <AppText
                 variant="regular"
                 style={[styles.prefixo, { color: muted }]}
               >
                 R$
               </AppText>
-              <TextInput
-                style={[
-                  styles.rowInput,
-                  { color: colors.text },
-                  (!podeFinanceiro || exclusaoAgendada) && styles.inputDisabled,
-                ]}
-                value={valorSaldo}
-                onChangeText={setValorSaldo}
-                placeholder="0,00"
-                placeholderTextColor={placeholder}
-                keyboardType="decimal-pad"
-                editable={podeFinanceiro && !exclusaoAgendada}
-                textAlign="right"
-                onBlur={() => persistirSaldo(valorSaldo)}
-                returnKeyType="done"
-                onSubmitEditing={() => persistirSaldo(valorSaldo)}
-              />
-            </View>
-          </View>
-
-          <View
-            style={[styles.separator, { backgroundColor: colors.border }]}
+            }
           />
 
-          <View style={styles.row}>
-            <AppText
-              variant="light"
-              style={[styles.rowLabel, { color: colors.text }]}
-            >
-              Chave Pix
-            </AppText>
-            <TextInput
-              style={[
-                styles.rowInput,
-                { color: colors.text },
-                (!podeFinanceiro || exclusaoAgendada) && styles.inputDisabled,
-              ]}
-              value={chavePix}
-              onChangeText={setChavePix}
-              placeholder="Para uso em 'Caixa Venda'"
-              placeholderTextColor={placeholder}
-              autoCapitalize="none"
-              editable={podeFinanceiro && !exclusaoAgendada}
-              textAlign="right"
-              onBlur={() => persistirChavePix(chavePix)}
-              returnKeyType="done"
-              onSubmitEditing={() => persistirChavePix(chavePix)}
-            />
-          </View>
+          <AppTextInput
+            label="Chave Pix"
+            value={chavePix}
+            onChangeText={setChavePix}
+            placeholder="Para uso em 'Caixa Venda'"
+            placeholderTextColor={placeholder}
+            autoCapitalize="none"
+            editable={podeFinanceiro && !exclusaoAgendada}
+            onBlur={() => persistirChavePix(chavePix)}
+            returnKeyType="done"
+            onSubmitEditing={() => persistirChavePix(chavePix)}
+            containerStyle={[
+              styles.appInput,
+              styles.appInputLast,
+              { backgroundColor: surface },
+              (!podeFinanceiro || exclusaoAgendada) && styles.inputDisabled,
+            ]}
+          />
         </View>
 
         {podeFinanceiro && (
@@ -1050,7 +1117,7 @@ export default function Configuracoes() {
           >
             <Pressable
               style={[styles.modalCard, { backgroundColor: colors.card }]}
-              onPress={() => {}}
+              onPress={() => { }}
             >
               <AppText
                 variant="bold"
@@ -1067,22 +1134,8 @@ export default function Configuracoes() {
                 previsto.
               </AppText>
 
-              <AppText
-                variant="regular"
-                style={[styles.modalLabel, { color: muted }]}
-              >
-                Nome da igreja
-              </AppText>
-
-              <TextInput
-                style={[
-                  styles.modalInput,
-                  {
-                    backgroundColor: surface,
-                    color: colors.text,
-                    borderColor: colors.border || (dark ? "#333" : "#ececec"),
-                  },
-                ]}
+              <AppTextInput
+                label="Nome da igreja"
                 value={nomeNovaIgreja}
                 maxLength={25}
                 onChangeText={setNomeNovaIgreja}
@@ -1092,6 +1145,10 @@ export default function Configuracoes() {
                 editable={!criandoNovaIgreja}
                 returnKeyType="done"
                 onSubmitEditing={handleConfirmarNovaIgreja}
+                containerStyle={[
+                  styles.modalAppInput,
+                  { backgroundColor: surface },
+                ]}
               />
 
               <View style={styles.modalActions}>
@@ -1134,204 +1191,3 @@ export default function Configuracoes() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    paddingHorizontal: 14,
-  },
-  content: {
-    paddingVertical: 16,
-    paddingBottom: 40,
-  },
-  loadingBox: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  warningBanner: {
-    borderRadius: 14,
-    padding: 14,
-    marginBottom: 14,
-  },
-  warningTitle: {
-    fontSize: 14,
-    marginBottom: 4,
-  },
-  warningText: {
-    fontSize: 13,
-    lineHeight: 18,
-  },
-  sectionHeader: {
-    fontSize: 11,
-    marginBottom: 8,
-    paddingHorizontal: 4,
-    letterSpacing: 0.5,
-  },
-  card: {
-    borderRadius: 16,
-    paddingHorizontal: 16,
-    overflow: "hidden",
-  },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    minHeight: 52,
-    paddingVertical: 10,
-    gap: 12,
-  },
-  rowSwitch: {
-    flexDirection: "row",
-    alignItems: "center",
-    minHeight: 56,
-    paddingVertical: 12,
-    gap: 12,
-  },
-  switchTextWrap: {
-    flex: 1,
-    paddingRight: 8,
-  },
-  rowLabel: {
-    fontSize: 14,
-    flexShrink: 0,
-  },
-  rowInput: {
-    flex: 1,
-    fontSize: 15,
-    fontFamily: "Roboto-Medium",
-    paddingVertical: 0,
-    paddingHorizontal: 0,
-    minWidth: 80,
-  },
-  valorWrap: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "flex-end",
-    gap: 4,
-  },
-  prefixo: {
-    fontSize: 14,
-  },
-  inputDisabled: {
-    opacity: 0.55,
-  },
-  separator: {
-    height: StyleSheet.hairlineWidth,
-  },
-  createBtn: {
-    marginTop: 16,
-    height: 50,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  createBtnText: {
-    color: "#fff",
-    fontSize: 15,
-  },
-  hint: {
-    marginTop: 12,
-    paddingHorizontal: 4,
-    fontSize: 12,
-    lineHeight: 18,
-  },
-  dangerZone: {
-    marginTop: 32,
-    paddingTop: 8,
-  },
-  deleteBtn: {
-    height: 50,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 1,
-  },
-  deleteBtnText: {
-    fontSize: 15,
-  },
-  cancelDeleteBtn: {
-    height: 50,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 1.5,
-  },
-  cancelDeleteBtnText: {
-    fontSize: 15,
-  },
-  newChurchBtn: {
-    marginTop: 10,
-    height: 50,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  newChurchBtnText: {
-    color: "#fff",
-    fontSize: 15,
-  },
-  deleteHint: {
-    marginTop: 10,
-    paddingHorizontal: 4,
-    fontSize: 12,
-    lineHeight: 18,
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.55)",
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 20,
-  },
-  modalCard: {
-    width: "100%",
-    maxWidth: 400,
-    borderRadius: 20,
-    padding: 18,
-  },
-  modalTitle: {
-    fontSize: 17,
-    marginBottom: 6,
-  },
-  modalSub: {
-    fontSize: 13,
-    lineHeight: 18,
-    marginBottom: 14,
-  },
-  modalLabel: {
-    fontSize: 12,
-    marginBottom: 6,
-  },
-  modalInput: {
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 15,
-    fontFamily: "Roboto-Regular",
-    marginBottom: 16,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  modalActions: {
-    flexDirection: "row",
-    gap: 10,
-  },
-  modalBtnCancel: {
-    flex: 1,
-    paddingVertical: 12,
-    borderRadius: 12,
-    alignItems: "center",
-  },
-  modalBtnCancelText: {
-    fontSize: 14,
-  },
-  modalBtnOk: {
-    flex: 1,
-    paddingVertical: 12,
-    borderRadius: 12,
-    alignItems: "center",
-  },
-  modalBtnOkText: {
-    color: "#fff",
-    fontSize: 14,
-  },
-});

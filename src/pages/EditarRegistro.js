@@ -1,9 +1,9 @@
-
 /**
  * RESPONSABILIDADE DESTE ARQUIVO (Page):
  * Tela de Edição e Exclusão de Registros Financeiros.
- * - Permite editar tipo, natureza (Consumo/Durável em saídas), data, ministério,
- *   descrição, valor total, recibo (em saídas) e observações dentro da janela de 24h.
+ * - Permite editar condição de pagamento (À vista/Parcelado) ou tipo (entradas),
+ *   natureza da despesa (Consumo/Durável/Fixa em saídas), data, ministério,
+ *   descrição, valor total, recibo (em saídas) e observações dentro da janela permitida.
  * - Trata o recálculo automático de parcelas e alinhamento de datas em pagamentos parciais.
  * - Gerencia a exclusão segura do registro, incluindo estorno de valores para caixinhas e remoção de recibos na nuvem.
  */
@@ -39,7 +39,6 @@ import Load from "../componentes/Load";
 import AppText from "../componentes/AppText";
 import { LIMITE_MS } from "../utils/registroEdit";
 import { MINISTERIOS } from "../constants/ministerios";
-import { verificarStatusAssinatura } from "../utils/assinatura";
 
 // 👈 Importando os hooks especializados
 import { useFinanceiro } from "../context/FinanceiroContext";
@@ -68,13 +67,20 @@ const TIPOS_ENTRADA = [
   { id: "Outros", exemplo: "Doações, etc." },
 ];
 
-const TIPOS_SAIDA = [
-  { id: "Fixa", exemplo: "Energia, internet, aluguel, prebenda, etc." },
-  { id: "Avulsa", exemplo: "Manutenção, material de limpeza, serviços, etc." },
-  { id: "Parcelada", exemplo: "Compras no cartão ou acordadas." },
+const CONDICOES_PAGAMENTO = [
+  {
+    id: "À vista",
+    label: "À vista",
+    exemplo: "Pagamento único realizado na data do lançamento.",
+  },
+  {
+    id: "Parcelado",
+    label: "Parcelado",
+    exemplo: "Compras no cartão ou acordos divididos em parcelas.",
+  },
 ];
 
-const CATEGORIAS_BEM = [
+const NATUREZAS_DESPESA = [
   {
     id: "consumo",
     label: "Consumo",
@@ -85,7 +91,32 @@ const CATEGORIAS_BEM = [
     label: "Durável",
     descricao: "Bens que duram anos; não entram na base de consumo da projeção.",
   },
+  {
+    id: "fixa",
+    label: "Fixa",
+    descricao:
+      "Despesa mensal contínua (energia, água, internet, aluguel, prebenda).",
+  },
 ];
+
+function normalizarCondicaoSaidaParaTela(tipoBanco) {
+  if (tipoBanco === "Parcelado" || tipoBanco === "Parcelada") {
+    return "Parcelado";
+  }
+  return "À vista";
+}
+
+function normalizarNaturezaBanco(docData) {
+  if (docData?.categoriaBem === "duravel") return "duravel";
+  if (
+    docData?.categoriaBem === "fixa" ||
+    docData?.tipo === "Fixa" ||
+    docData?.despesaFixa
+  ) {
+    return "fixa";
+  }
+  return "consumo";
+}
 
 export default function EditarRegistro() {
   const { id } = useRoute().params || {};
@@ -98,6 +129,7 @@ export default function EditarRegistro() {
   const {
     HistoricoMovimentos,
     ResumoFinanceiro,
+    CarregarDespesasFixas,
     formatoMoeda,
     CarregarCaixinhas,
     DepositarNaCaixinha,
@@ -194,8 +226,12 @@ export default function EditarRegistro() {
       }
 
       setItem(dataDoc);
-      setTipo(dataDoc.tipo || "");
-      setCategoriaBem(dataDoc.categoriaBem === "duravel" ? "duravel" : "consumo");
+      setTipo(
+        dataDoc.tipoMovimento === "saida"
+          ? normalizarCondicaoSaidaParaTela(dataDoc.tipo)
+          : dataDoc.tipo || ""
+      );
+      setCategoriaBem(normalizarNaturezaBanco(dataDoc));
       setMinisterio(dataDoc.ministerio || "");
       setDescricao(dataDoc.descricao || "");
       setObservacao(dataDoc.observacao || "");
@@ -236,17 +272,6 @@ export default function EditarRegistro() {
   }
 
   async function escolherDaGaleria() {
-    const statusAssinatura = verificarStatusAssinatura(igrejaAtiva);
-    if (!statusAssinatura.isPremium) {
-      showAlert({
-        title: "Recurso liberado no plano ativo",
-        message:
-          "A inserção de recibos e comprovantes está disponível nos Recursos Liberados. Todos os outros recursos do app são gratuitos.",
-      });
-      navigation.navigate("Paywall");
-      return;
-    }
-
     try {
       const result = await launchImageLibrary({
         mediaType: "photo",
@@ -298,7 +323,13 @@ export default function EditarRegistro() {
 
     const novoTotal = parseNumero(valorTotal);
     if (!tipo.trim()) {
-      showAlert({ title: "Atenção", message: "Selecione o tipo." });
+      showAlert({
+        title: "Atenção",
+        message:
+          item.tipoMovimento === "saida"
+            ? "Selecione a condição de pagamento."
+            : "Selecione o tipo.",
+      });
       return;
     }
     if (!descricao.trim()) {
@@ -327,17 +358,6 @@ export default function EditarRegistro() {
         });
         return;
       }
-    }
-
-    const statusAssinatura = verificarStatusAssinatura(igrejaAtiva);
-    if (novoReciboUri && !statusAssinatura.isPremium) {
-      showAlert({
-        title: "Recurso liberado no plano ativo",
-        message:
-          "A inserção de recibos nos registros está bloqueada no momento. Todos os outros recursos do app são gratuitos.",
-      });
-      navigation.navigate("Paywall");
-      return;
     }
 
     const valorAnterior = Number(item.valorTotal || 0) || 0;
@@ -383,7 +403,10 @@ export default function EditarRegistro() {
       const dataAntiga = Number(item.data || 0);
       const dataNova = data.getTime();
       const status = novoTotal <= novoValorEfetivo ? "quitada" : "aberta";
-      const categoriaFinal = categoriaBem === "duravel" ? "duravel" : "consumo";
+      const categoriaFinal = ["duravel", "fixa"].includes(categoriaBem)
+        ? categoriaBem
+        : "consumo";
+      const ehDespesaFixa = categoriaFinal === "fixa";
 
       let reciboUrlFinal = reciboAtualUrl || null;
       if (novoReciboUri) {
@@ -422,7 +445,12 @@ export default function EditarRegistro() {
         }
         patch.valorRecebidoTotal = novoTotal;
       } else if (item.tipoMovimento === "saida") {
+        const condicaoFinal =
+          tipo.trim() === "Parcelado" ? "Parcelado" : "À vista";
+        patch.tipo = condicaoFinal;
+        patch.condicaoPagamento = condicaoFinal;
         patch.categoriaBem = categoriaFinal;
+        patch.despesaFixa = ehDespesaFixa;
         patch.ministerio = ministerio || null;
         patch.reciboUrl = reciboUrlFinal;
 
@@ -482,7 +510,11 @@ export default function EditarRegistro() {
         }
       }
 
-      await Promise.all([HistoricoMovimentos(), ResumoFinanceiro?.()]);
+      const listaAtualizada = await HistoricoMovimentos();
+      await Promise.all([
+        ResumoFinanceiro?.(),
+        CarregarDespesasFixas?.(listaAtualizada),
+      ]);
       navigation.goBack();
     } catch (e) {
       showAlert({
@@ -558,9 +590,10 @@ export default function EditarRegistro() {
 
       await deleteDoc(doc(db, "registros", item.id));
 
+      const listaAtualizada = await HistoricoMovimentos();
       await Promise.all([
-        HistoricoMovimentos(),
         ResumoFinanceiro?.(),
+        CarregarDespesasFixas?.(listaAtualizada),
         CarregarCaixinhas?.(),
       ]);
 
@@ -584,9 +617,10 @@ export default function EditarRegistro() {
 
   const ocupado = salvando || excluindo;
   const isSaida = item?.tipoMovimento === "saida";
-  const listaTipos = isSaida ? TIPOS_SAIDA : TIPOS_ENTRADA;
+  const listaTipos = isSaida ? CONDICOES_PAGAMENTO : TIPOS_ENTRADA;
   const categoriaAtualInfo =
-    CATEGORIAS_BEM.find((c) => c.id === categoriaBem) || CATEGORIAS_BEM[0];
+    NATUREZAS_DESPESA.find((c) => c.id === categoriaBem) ||
+    NATUREZAS_DESPESA[0];
   const fotoExibida =
     novoReciboUri || (!removerReciboMarcado ? reciboAtualUrl : null);
 
@@ -610,10 +644,17 @@ export default function EditarRegistro() {
           activeOpacity={0.8}
           disabled={ocupado}
         >
-          <Text style={[styles.label, { color: muted }]}>Tipo</Text>
+          <Text style={[styles.label, { color: muted }]}>
+            {isSaida ? "Condição de pagamento" : "Tipo"}
+          </Text>
           <View style={styles.fieldRow}>
-            <Text style={[styles.input, { color: tipo ? text : muted, flex: 1 }]}>
-              {tipo || "Selecione o tipo"}
+            <Text
+              style={[styles.input, { color: tipo ? text : muted, flex: 1 }]}
+            >
+              {tipo ||
+                (isSaida
+                  ? "Selecione À vista ou Parcelado"
+                  : "Selecione o tipo")}
             </Text>
             <Ionicons name="chevron-down" size={18} color={muted} />
           </View>
@@ -622,7 +663,7 @@ export default function EditarRegistro() {
         {isSaida && (
           <View style={[styles.field, { backgroundColor: card }]}>
             <Text style={[styles.label, { color: muted }]}>
-              Natureza do item
+              Natureza da despesa
             </Text>
             <View
               style={[
@@ -630,7 +671,7 @@ export default function EditarRegistro() {
                 { backgroundColor: surface, marginTop: 2, marginBottom: 8 },
               ]}
             >
-              {CATEGORIAS_BEM.map((cat) => {
+              {NATUREZAS_DESPESA.map((cat) => {
                 const ativo = categoriaBem === cat.id;
                 return (
                   <TouchableOpacity
@@ -883,7 +924,7 @@ export default function EditarRegistro() {
               variant="bold"
               style={[styles.modalTitle, { color: text }]}
             >
-              Tipo
+              {isSaida ? "Condição de pagamento" : "Tipo"}
             </AppText>
             <ScrollView
               style={styles.modalList}
@@ -915,7 +956,7 @@ export default function EditarRegistro() {
                         variant="medium"
                         style={[styles.modalItemText, { color: text }]}
                       >
-                        {itemTipo.id}
+                        {itemTipo.label || itemTipo.id}
                       </AppText>
                       {!!itemTipo.exemplo && (
                         <AppText

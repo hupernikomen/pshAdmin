@@ -322,7 +322,7 @@ export default AppPicker;
 const styles = StyleSheet.create({
   field: {
     borderRadius: 16,
-    paddingHorizontal: 21,
+    paddingHorizontal: 14,
     marginBottom: 10,
     justifyContent: "center",
     height: 56,
@@ -333,9 +333,9 @@ const styles = StyleSheet.create({
     opacity: 0.6,
   },
   fieldLabel: {
-    fontSize: 12,
-    lineHeight: 14,
-    marginBottom: 2,
+    fontSize: 13,
+    lineHeight: 15,
+    marginBottom: 4,
   },
   valueWrapper: {
     justifyContent: "center",

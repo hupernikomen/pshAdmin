@@ -1,43 +1,29 @@
-/**
- * RESPONSABILIDADE DESTE ARQUIVO (Page):
- * Tela de Relatórios e Exportação PDF.
- * - Permite selecionar o mês e ano para filtragem de dados financeiros.
- * - Calcula o resumo do período (entradas, saídas, dízimos, saldos e projeções).
- * - Processa a série temporal para gráficos e histórico de movimentações.
- * - Integra-se com o serviço de PDF para exportar relatórios completos (verificando acesso a Recursos Liberados).
- */
 import { useMemo, useState } from "react";
 import {
   View,
   ScrollView,
-  StyleSheet,
   TouchableOpacity,
   ActivityIndicator,
-  Modal,
-  Pressable,
 } from "react-native";
+
 import { useTheme } from "@react-navigation/native";
+import { styles } from "./style";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Ionicons from "react-native-vector-icons/Ionicons";
-import { useAuth } from "../context/AuthContext";
-import { useAppAlert } from "../context/AlertContext";
-import Load from "../componentes/Load";
-import SeletorMesAno from "../componentes/SeletorMesAno";
-import AppText from "../componentes/AppText";
-import { exportarRelatorioPDF } from "../utils/relatorioPdf";
-import { isDizimo } from "../services/dizimosService";
-import { verificarStatusAssinatura } from "../utils/assinatura";
-import {
-  arred,
-  fimDoDiaTs,
-  dataDoItem,
-  valorAReceberAte,
-  valorAPagarAte,
-} from "../utils/financeiro";
-
-import { useFinanceiro } from "../context/FinanceiroContext";
-import { useIgreja } from "../context/IgrejaContext";
-import { usePreferencias } from "../context/PreferenciasContext";
+import { useAuth } from "../../context/AuthContext";
+import { useAppAlert } from "../../context/AlertContext";
+import Load from "../../componentes/Load";
+import SeletorMesAno from "../../componentes/SeletorMesAno";
+import AppText from "../../componentes/AppText";
+import { exportarRelatorioPDF } from "../../utils/relatorioPdf";
+import { isDizimo } from "../../services/dizimosService";
+import { fimDoDiaTs, dataDoItem } from "../../utils/financeiro";
+import { arred } from "../../domain/saldoRegras";
+import { calcularCaixinhasAteData } from "../../domain/caixinhasRegras";
+import { avaliarStatusRelatorioIgreja } from "../../domain/planoRegras";
+import { useFinanceiro } from "../../context/FinanceiroContext";
+import { useIgreja } from "../../context/IgrejaContext";
+import { usePreferencias } from "../../context/PreferenciasContext";
 
 const MESES = [
   "Janeiro",
@@ -54,27 +40,18 @@ const MESES = [
   "Dezembro",
 ];
 
-const MESES_CURTO = [
-  "Jan",
-  "Fev",
-  "Mar",
-  "Abr",
-  "Mai",
-  "Jun",
-  "Jul",
-  "Ago",
-  "Set",
-  "Out",
-  "Nov",
-  "Dez",
-];
-
-function tsItem(item) {
-  return dataDoItem(item);
-}
-
-function hojeFimTs() {
-  return fimDoDiaTs();
+function paraTs(val) {
+  if (!val) return 0;
+  if (typeof val === "number") return Number.isFinite(val) ? val : 0;
+  if (val instanceof Date) return Number.isNaN(val.getTime()) ? 0 : val.getTime();
+  if (typeof val === "object") {
+    if (typeof val.toMillis === "function") return Number(val.toMillis()) || 0;
+    if (typeof val.seconds === "number") {
+      return val.seconds * 1000 + Math.floor((val.nanoseconds || 0) / 1e6);
+    }
+  }
+  const n = Number(val);
+  return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
 function seedSaldoInicial(lista, igreja) {
@@ -93,7 +70,7 @@ function nomeMinisterio(item) {
 }
 
 function realizadoNoIntervalo(lista, iniTs, fimTs) {
-  const teto = Math.min(fimTs, hojeFimTs());
+  const teto = Math.min(fimTs, fimDoDiaTs());
   let entradas = 0;
   let saidas = 0;
   let dizimos = 0;
@@ -121,7 +98,7 @@ function realizadoNoIntervalo(lista, iniTs, fimTs) {
 
       if (recebidos.length > 0) {
         recebidos.forEach((r) => {
-          const ts = Number(r.data || 0);
+          const ts = paraTs(r.data);
           if (!ts || ts < iniTs || ts > teto) return;
           const v = Number(r.valor) || 0;
           entradas += v;
@@ -132,7 +109,7 @@ function realizadoNoIntervalo(lista, iniTs, fimTs) {
         return;
       }
 
-      const ts = tsItem(item);
+      const ts = paraTs(item.data) || dataDoItem(item);
       if (!ts || ts < iniTs || ts > teto) return;
       const v = Number(item.valorRecebidoTotal) || 0;
       entradas += v;
@@ -147,7 +124,7 @@ function realizadoNoIntervalo(lista, iniTs, fimTs) {
     const pagos = Array.isArray(item.valoresPagos) ? item.valoresPagos : [];
     if (pagos.length > 0) {
       pagos.forEach((p) => {
-        const ts = Number(p.data || 0);
+        const ts = paraTs(p.data);
         if (!ts || ts < iniTs || ts > teto) return;
         const v = Number(p.valor) || 0;
         addSaida(item, tipo, v);
@@ -161,7 +138,7 @@ function realizadoNoIntervalo(lista, iniTs, fimTs) {
     );
     if (pagas.length > 0) {
       pagas.forEach((p) => {
-        const ts = Number(p.dataPagamento || p.pagoEm || p.data || 0);
+        const ts = paraTs(p.dataPagamento || p.pagoEm || p.data);
         if (!ts || ts < iniTs || ts > teto) return;
         const v = Number(p.valor) || 0;
         addSaida(item, tipo, v);
@@ -169,7 +146,7 @@ function realizadoNoIntervalo(lista, iniTs, fimTs) {
       return;
     }
 
-    const ts = tsItem(item);
+    const ts = paraTs(item.data) || dataDoItem(item);
     if (!ts || ts < iniTs || ts > teto) return;
     const v = Number(item.valorPagoTotal) || 0;
     addSaida(item, tipo, v);
@@ -193,7 +170,7 @@ function acumuladoAte(lista, seed, ateTs) {
 }
 
 function montarHistoricoPeriodo(lista, iniTs, fimTs) {
-  const teto = Math.min(fimTs, hojeFimTs());
+  const teto = Math.min(fimTs, fimDoDiaTs());
   const rows = [];
 
   (lista || []).forEach((item) => {
@@ -201,6 +178,10 @@ function montarHistoricoPeriodo(lista, iniTs, fimTs) {
     const baseDesc = item.descricao || item.tipo || "Movimento";
     const tipo = item.tipo || "Outros";
     const categoriaBem = item.categoriaBem || "";
+    const despesaFixa = Boolean(item.despesaFixa);
+    const valorTotal = Number(item.valorTotal) || 0;
+    const status = item.status || "";
+    const parcelasOriginais = Array.isArray(item.parcelas) ? item.parcelas : [];
 
     if (item.tipoMovimento === "entrada") {
       const recebidos = Array.isArray(item.valoresRecebidos)
@@ -208,30 +189,34 @@ function montarHistoricoPeriodo(lista, iniTs, fimTs) {
         : [];
       if (recebidos.length > 0) {
         recebidos.forEach((r, idx) => {
-          const ts = Number(r.data || 0);
+          const ts = paraTs(r.data);
           if (!ts || ts < iniTs || ts > teto) return;
           rows.push({
             id: `${item.id}_r_${idx}`,
             tipoMovimento: "entrada",
             tipo,
             categoriaBem,
+            despesaFixa: false,
             descricao: baseDesc,
             data: ts,
+            valorTotal,
             valorRecebidoTotal: Number(r.valor) || 0,
             valorPagoTotal: 0,
           });
         });
         return;
       }
-      const ts = tsItem(item);
+      const ts = paraTs(item.data) || dataDoItem(item);
       if (!ts || ts < iniTs || ts > teto) return;
       rows.push({
         id: item.id,
         tipoMovimento: "entrada",
         tipo,
         categoriaBem,
+        despesaFixa: false,
         descricao: baseDesc,
         data: ts,
+        valorTotal,
         valorRecebidoTotal: Number(item.valorRecebidoTotal) || 0,
         valorPagoTotal: 0,
       });
@@ -243,7 +228,7 @@ function montarHistoricoPeriodo(lista, iniTs, fimTs) {
     const pagos = Array.isArray(item.valoresPagos) ? item.valoresPagos : [];
     if (pagos.length > 0) {
       pagos.forEach((p, idx) => {
-        const ts = Number(p.data || 0);
+        const ts = paraTs(p.data);
         if (!ts || ts < iniTs || ts > teto) return;
         const parc =
           p.parcelaNumero != null ? ` (${p.parcelaNumero}ª parc.)` : "";
@@ -252,8 +237,12 @@ function montarHistoricoPeriodo(lista, iniTs, fimTs) {
           tipoMovimento: "saida",
           tipo,
           categoriaBem,
+          despesaFixa,
           descricao: `${baseDesc}${parc}`,
           data: ts,
+          valorTotal,
+          status,
+          parcelas: parcelasOriginais,
           valorRecebidoTotal: 0,
           valorPagoTotal: Number(p.valor) || 0,
         });
@@ -267,15 +256,19 @@ function montarHistoricoPeriodo(lista, iniTs, fimTs) {
     );
     if (pagas.length > 0) {
       pagas.forEach((p, idx) => {
-        const ts = Number(p.dataPagamento || p.pagoEm || p.data || 0);
+        const ts = paraTs(p.dataPagamento || p.pagoEm || p.data);
         if (!ts || ts < iniTs || ts > teto) return;
         rows.push({
           id: `${item.id}_parc_${p.numero || idx}`,
           tipoMovimento: "saida",
           tipo,
           categoriaBem,
+          despesaFixa,
           descricao: `${baseDesc} (${p.numero || "?"}ª parc.)`,
           data: ts,
+          valorTotal,
+          status,
+          parcelas: parcelasOriginais,
           valorRecebidoTotal: 0,
           valorPagoTotal: Number(p.valor) || 0,
         });
@@ -283,15 +276,19 @@ function montarHistoricoPeriodo(lista, iniTs, fimTs) {
       return;
     }
 
-    const ts = tsItem(item);
+    const ts = paraTs(item.data) || dataDoItem(item);
     if (!ts || ts < iniTs || ts > teto) return;
     rows.push({
       id: item.id,
       tipoMovimento: "saida",
       tipo,
       categoriaBem,
+      despesaFixa,
       descricao: baseDesc,
       data: ts,
+      valorTotal,
+      status,
+      parcelas: parcelasOriginais,
       valorRecebidoTotal: 0,
       valorPagoTotal: Number(item.valorPagoTotal) || 0,
     });
@@ -300,11 +297,17 @@ function montarHistoricoPeriodo(lista, iniTs, fimTs) {
   return rows.sort((a, b) => (a.data || 0) - (b.data || 0));
 }
 
-function CabecalhoRelatorio({
-  titulo = "Relatórios",
-  paddingTop,
-  colors,
-}) {
+function formatarMensagemStatusRelatorio(statusRelatorio) {
+  if (!statusRelatorio) return "";
+  if (statusRelatorio.modo === "VITALICIO") return "Acesso vitalício";
+  if (statusRelatorio.liberado) {
+    const dias = Number(statusRelatorio.diasRestantes || 0);
+    return `${dias} ${dias === 1 ? "dia restante" : "dias restantes"} de liberação de relatórios.`;
+  }
+  return "Prazo encerrado. Toque em Liberar Relatório para liberar 15 dias por R$ 1,00 via Pix.";
+}
+
+function CabecalhoRelatorio({ titulo = "Relatórios", paddingTop, colors }) {
   return (
     <View style={[styles.topoCustom, { paddingTop }]}>
       <View style={styles.topoCentro}>
@@ -334,18 +337,29 @@ export default function Relatorio({ navigation }) {
   const agora = new Date();
   const [mesSelecionado, setMesSelecionado] = useState(agora.getMonth());
   const [anoSelecionado, setAnoSelecionado] = useState(agora.getFullYear());
-  const [menuMesAberto, setMenuMesAberto] = useState(false);
   const [gerando, setGerando] = useState(false);
 
   const principal = colors.principal || colors.primary || "#65C556";
-  const text = colors.text;
+  const bloqueadoCorBotao = "#E5A91C";
   const muted = colors.muted || (dark ? "#9aa0a6" : "#888");
   const card = colors.card || (dark ? "#1e1e1e" : "#ffffff");
   const bg = colors.background;
   const border = colors.border || (dark ? "#333" : "#ececec");
-  const borderSubtle = colors.suave || (dark ? "#2b2b2b" : "#e8ecef");
 
-  const statusAssinatura = verificarStatusAssinatura(igrejaAtiva);
+  const statusRelatorio = useMemo(
+    () => avaliarStatusRelatorioIgreja(igrejaAtiva),
+    [igrejaAtiva]
+  );
+  const relatorioBloqueado = !statusRelatorio.liberado;
+  const corBotao = relatorioBloqueado ? bloqueadoCorBotao : principal;
+  const rotuloBotao = relatorioBloqueado
+    ? "Liberar Relatório"
+    : "Gerar relatório";
+
+  const mensagemStatus = useMemo(
+    () => formatarMensagemStatusRelatorio(statusRelatorio),
+    [statusRelatorio]
+  );
 
   const ocultarDizimistasNoRelatorio = useMemo(() => {
     const flagIgreja = igrejaAtiva?.privacidade?.ocultarNomesDoadores;
@@ -375,6 +389,16 @@ export default function Relatorio({ navigation }) {
     [dadosFinancas, intervalo]
   );
 
+  const caixinhasNoPeriodo = useMemo(
+    () =>
+      calcularCaixinhasAteData(
+        caixinhas || [],
+        dadosFinancas || [],
+        intervalo.fim
+      ),
+    [caixinhas, dadosFinancas, intervalo.fim]
+  );
+
   const resumo = useMemo(() => {
     const lista = dadosFinancas || [];
     const seed = seedSaldoInicial(lista, igrejaAtiva);
@@ -394,7 +418,7 @@ export default function Relatorio({ navigation }) {
   }, [mesSelecionado, anoSelecionado]);
 
   async function onExportar() {
-    if (!statusAssinatura.isPremium) {
+    if (!statusRelatorio.liberado) {
       navigation.navigate("Paywall");
       return;
     }
@@ -407,7 +431,7 @@ export default function Relatorio({ navigation }) {
         resumo,
         historicoPeriodo,
         dadosFinancas,
-        caixinhasList: caixinhas,
+        caixinhasList: caixinhasNoPeriodo,
         formatoMoeda,
         nomeTesoureiro: user?.displayName || user?.email || "Tesoureiro",
         ocultarNomesDoadores: ocultarDizimistasNoRelatorio,
@@ -467,7 +491,7 @@ export default function Relatorio({ navigation }) {
           <TouchableOpacity
             style={[
               styles.pdfBtn,
-              { backgroundColor: principal },
+              { backgroundColor: corBotao },
               gerando && { opacity: 0.75 },
             ]}
             onPress={onExportar}
@@ -478,13 +502,34 @@ export default function Relatorio({ navigation }) {
               <ActivityIndicator color="#fff" />
             ) : (
               <>
-                <Ionicons name="document-text-outline" size={20} color="#fff" />
+                <Ionicons
+                  name={
+                    relatorioBloqueado
+                      ? "lock-open-outline"
+                      : "document-text-outline"
+                  }
+                  size={20}
+                  color="#fff"
+                />
                 <AppText variant="bold" style={styles.pdfBtnText}>
-                  Gerar relatório
+                  {rotuloBotao}
                 </AppText>
               </>
             )}
           </TouchableOpacity>
+
+          <AppText
+            variant="regular"
+            style={{
+              fontSize: 13,
+              lineHeight: 18,
+              color: muted,
+              marginTop: 14,
+              textAlign: "center",
+            }}
+          >
+            {mensagemStatus}
+          </AppText>
         </View>
 
         <View style={styles.containerChamativo}>
@@ -498,194 +543,6 @@ export default function Relatorio({ navigation }) {
           </AppText>
         </View>
       </ScrollView>
-
-      <Modal
-        visible={menuMesAberto}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setMenuMesAberto(false)}
-      >
-        <Pressable
-          style={styles.menuBackdrop}
-          onPress={() => setMenuMesAberto(false)}
-        >
-          <View
-            style={[
-              styles.menuMesBox,
-              {
-                backgroundColor: card,
-                borderColor: borderSubtle,
-                top: topPaddingHeader + 46,
-              },
-            ]}
-          >
-            <AppText
-              variant="medium"
-              style={[styles.menuMesTitulo, { color: muted }]}
-            >
-              Mês do relatório
-            </AppText>
-
-            <ScrollView
-              style={styles.menuMesScroll}
-              showsVerticalScrollIndicator={false}
-            >
-              {MESES.map((nomeMes, idx) => {
-                const selecionada = mesSelecionado === idx;
-                return (
-                  <View key={nomeMes}>
-                    {idx > 0 && (
-                      <View
-                        style={[
-                          styles.menuDivider,
-                          { backgroundColor: borderSubtle },
-                        ]}
-                      />
-                    )}
-                    <TouchableOpacity
-                      style={[
-                        styles.menuMesItem,
-                        selecionada && {
-                          backgroundColor: dark ? "#142618" : "#F0FDF4",
-                        },
-                      ]}
-                      onPress={() => {
-                        setMesSelecionado(idx);
-                        setMenuMesAberto(false);
-                      }}
-                      activeOpacity={0.75}
-                    >
-                      <AppText
-                        variant={selecionada ? "bold" : "medium"}
-                        style={[
-                          styles.menuMesTexto,
-                          { color: selecionada ? principal : text },
-                        ]}
-                      >
-                        {nomeMes}
-                      </AppText>
-                      {selecionada && (
-                        <Ionicons
-                          name="checkmark"
-                          size={18}
-                          color={principal}
-                        />
-                      )}
-                    </TouchableOpacity>
-                  </View>
-                );
-              })}
-            </ScrollView>
-          </View>
-        </Pressable>
-      </Modal>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1 },
-  content: {
-    paddingBottom: 100,
-    paddingHorizontal: 14,
-  },
-  topoCustom: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    marginBottom: 14,
-  },
-  topoCentro: {
-    flex: 1,
-    minWidth: 0,
-  },
-  topoTitulo: {
-    fontSize: 19,
-    letterSpacing: -0.2,
-  },
-  menuBackdrop: {
-    flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.35)",
-  },
-  menuMesBox: {
-    position: "absolute",
-    right: 14,
-    width: 185,
-    maxHeight: 320,
-    borderRadius: 16,
-    borderWidth: 1,
-    paddingVertical: 6,
-    elevation: 8,
-  },
-  menuMesScroll: {
-    maxHeight: 270,
-  },
-  menuMesTitulo: {
-    fontSize: 11.5,
-    paddingHorizontal: 14,
-    paddingTop: 6,
-    paddingBottom: 4,
-  },
-  menuMesItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    marginHorizontal: 4,
-    borderRadius: 11,
-  },
-  menuMesTexto: {
-    fontSize: 14,
-  },
-  menuDivider: {
-    height: StyleSheet.hairlineWidth,
-    marginHorizontal: 10,
-  },
-  block: {
-    borderRadius: 18,
-    padding: 14,
-    marginBottom: 14,
-  },
-  filtroAtivo: {
-    marginTop: 14,
-    paddingTop: 12,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  filtroAtivoText: {
-    flex: 1,
-    fontSize: 13,
-  },
-  filtroQtd: {
-    fontSize: 12,
-  },
-  pdfBtn: {
-    marginTop: 16,
-    height: 52,
-    borderRadius: 14,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-  },
-  pdfBtnText: {
-    color: "#fff",
-    fontSize: 16,
-  },
-  containerChamativo: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    marginTop: 4,
-  },
-  textoChamativo: {
-    flex: 1,
-    fontSize: 13,
-    lineHeight: 18,
-  },
-});

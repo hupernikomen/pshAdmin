@@ -1,97 +1,92 @@
 // src/services/mercadoPagoService.js
+import { PLAN_CONFIG } from "../constants/appConfig";
 
-// Em produção, o ideal é executar chamadas sensíveis ao Mercado Pago via backend/Cloud Functions
-// para não expor credenciais no aplicativo.
+// Defina a URL do seu backend/Cloud Function (ex.: via env/config) para manter o access token seguro no servidor.
+const BACKEND_PAGAMENTO_URL =
+  process.env.EXPO_PUBLIC_MP_BACKEND_URL ||
+  process.env.MP_BACKEND_URL ||
+  "";
+
 export async function gerarPagamentoPix({
-  plano,
-  valor,
+  plano = "RELATORIO_15_DIAS",
+  valor = PLAN_CONFIG.VALOR_RELATORIO_PIX,
   emailUsuario,
   nomeIgreja,
   igrejaId,
-  accessToken = "",
 }) {
-  if (!accessToken) {
+  if (!BACKEND_PAGAMENTO_URL) {
     return {
       sucesso: false,
-      erro: "Token de integração do Mercado Pago não configurado.",
+      erro: "Serviço de pagamento não configurado no servidor.",
     };
   }
 
-  const dadosPagamento = {
-    transaction_amount: Number(valor),
-    description: `Assinatura TIG - Plano ${plano} (${nomeIgreja || "Igreja"})`,
-    payment_method_id: "pix",
-    payer: {
-      email: emailUsuario || "tesoureiro@apptig.com",
-    },
-    // Identificação crucial para o Webhook saber quem pagou, mesmo com o app fechado:
-    external_reference: igrejaId || "",
-    metadata: {
-      igreja_id: igrejaId || "",
-      plano: plano || "MENSAL",
-    },
-  };
+  const endpointCriarPix = `${BACKEND_PAGAMENTO_URL.replace(/\/+$/, "")}/criar-pix`;
 
   try {
-    const response = await fetch("https://api.mercadopago.com/v1/payments", {
+    const response = await fetch(endpointCriarPix, {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${accessToken}`,
         "Content-Type": "application/json",
-        "X-Idempotency-Key": `${Date.now()}`,
       },
-      body: JSON.stringify(dadosPagamento),
+      body: JSON.stringify({
+        transaction_amount: Number(valor),
+        description: `Relatórios (15 dias) - ${nomeIgreja || "Igreja"}`,
+        email: emailUsuario || "tesoureiro@apptig.com",
+        external_reference: igrejaId || "",
+        metadata: {
+          igreja_id: igrejaId || "",
+          plano,
+          dias_liberados: PLAN_CONFIG.DIAS_LIBERACAO_RELATORIO,
+        },
+      }),
     });
 
     const data = await response.json();
 
-    if (data.status && data.point_of_interaction) {
+    if (response.ok && data?.paymentId && data?.qrCode) {
       return {
         sucesso: true,
-        paymentId: data.id,
-        qrCode: data.point_of_interaction.transaction_data.qr_code,
-        qrCodeBase64: data.point_of_interaction.transaction_data.qr_code_base64,
-        status: data.status,
+        paymentId: data.paymentId,
+        qrCode: data.qrCode,
+        qrCodeBase64: data.qrCodeBase64 || null,
+        status: data.status || "pending",
       };
     }
 
     return {
       sucesso: false,
-      erro:
-        data.message ||
-        data.cause?.[0]?.description ||
-        "Erro ao gerar cobrança Pix.",
+      erro: data?.erro || data?.message || "Erro ao gerar cobrança Pix.",
     };
   } catch (error) {
-    console.error("Erro na requisição Pix Mercado Pago:", error);
+    console.error("Erro na requisição Pix ao backend:", error);
     return {
       sucesso: false,
-      erro: "Não foi possível conectar ao Mercado Pago.",
+      erro: "Não foi possível conectar ao serviço de pagamento.",
     };
   }
 }
 
-export async function verificarStatusPagamento(paymentId, accessToken = "") {
-  if (!accessToken) {
+export async function verificarStatusPagamento(paymentId) {
+  if (!BACKEND_PAGAMENTO_URL || !paymentId) {
     return { aprovado: false, status: "unconfigured" };
   }
 
+  const endpointStatus = `${BACKEND_PAGAMENTO_URL.replace(
+    /\/+$/,
+    ""
+  )}/status-pix/${encodeURIComponent(paymentId)}`;
+
   try {
-    const response = await fetch(
-      `https://api.mercadopago.com/v1/payments/${paymentId}`,
-      {
-        method: "GET",
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-        },
-      }
-    );
+    const response = await fetch(endpointStatus, {
+      method: "GET",
+    });
 
     const data = await response.json();
 
     return {
-      status: data.status, // "approved", "pending", "rejected", etc.
-      aprovado: data.status === "approved",
+      status: data?.status || "pending",
+      aprovado: Boolean(data?.aprovado) || data?.status === "approved",
     };
   } catch (error) {
     console.error("Erro ao verificar status do pagamento:", error);

@@ -63,6 +63,13 @@ function normalizarEmail(email) {
 
 function montarIgrejaAtiva(item, dadosFirestore = {}) {
   if (!item) return null;
+  const relatorioExpiraEm =
+    dadosFirestore.relatorioExpiraEm ??
+    item.relatorioExpiraEm ??
+    dadosFirestore.dataExpiracaoPremium ??
+    item.dataExpiracaoPremium ??
+    null;
+
   return {
     id: item.igrejaId,
     nome: dadosFirestore.nome || item.nome,
@@ -76,6 +83,7 @@ function montarIgrejaAtiva(item, dadosFirestore = {}) {
     isPremium: dadosFirestore.isPremium ?? item.isPremium ?? false,
     dataExpiracaoPremium:
       dadosFirestore.dataExpiracaoPremium ?? item.dataExpiracaoPremium ?? null,
+    relatorioExpiraEm,
     privacidade: resolverPrivacidade(
       dadosFirestore.privacidade ?? item.privacidade
     ),
@@ -127,8 +135,8 @@ export function IgrejaProvider({ children }) {
       ...dadosAtualizados,
     }));
   }
-  
-useEffect(() => {
+
+  useEffect(() => {
     if (!igrejaAtiva?.id) return;
 
     const unsubscribe = onSnapshot(
@@ -143,6 +151,10 @@ useEffect(() => {
               isPremium: dadosFirestore.isPremium ?? prev.isPremium,
               dataExpiracaoPremium:
                 dadosFirestore.dataExpiracaoPremium ?? prev.dataExpiracaoPremium,
+              relatorioExpiraEm:
+                dadosFirestore.relatorioExpiraEm !== undefined
+                  ? dadosFirestore.relatorioExpiraEm
+                  : prev.relatorioExpiraEm,
               nome: dadosFirestore.nome ?? prev.nome,
               exclusaoAgendadaEm:
                 dadosFirestore.exclusaoAgendadaEm !== undefined
@@ -173,17 +185,16 @@ useEffect(() => {
     (async () => {
       try {
         await agendarNotificacaoDoSistema("LEMBRETE_CULTO");
-        if (igrejaAtiva?.dataExpiracaoPremium) {
-          await agendarNotificacaoDoSistema(
-            "AVISO_VENCIMENTO_PLANO",
-            igrejaAtiva.dataExpiracaoPremium
-          );
+        const dataAviso =
+          igrejaAtiva?.relatorioExpiraEm || igrejaAtiva?.dataExpiracaoPremium;
+        if (dataAviso) {
+          await agendarNotificacaoDoSistema("AVISO_VENCIMENTO_PLANO", dataAviso);
         }
       } catch (err) {
         console.log("Erro ao configurar notificações em segundo plano:", err);
       }
     })();
-  }, [authPronto, uid, igrejaAtiva?.dataExpiracaoPremium]);
+  }, [authPronto, uid, igrejaAtiva?.relatorioExpiraEm, igrejaAtiva?.dataExpiracaoPremium]);
 
   useEffect(() => {
     if (!authPronto) return;
@@ -298,6 +309,8 @@ useEffect(() => {
             exclusaoPrevistaEm: exclusaoPrevistaEm || null,
             isPremium: data.isPremium || false,
             dataExpiracaoPremium: data.dataExpiracaoPremium || null,
+            relatorioExpiraEm:
+              data.relatorioExpiraEm ?? data.dataExpiracaoPremium ?? null,
             privacidade: resolverPrivacidade(data.privacidade),
           });
         } catch (e) {
@@ -372,19 +385,23 @@ useEffect(() => {
     }
 
     const agora = Date.now();
-    const diasTrial = PLAN_CONFIG.DIAS_TRIAL_GRATUITO;
-
-    const temTrial = diasTrial > 0;
-    const trialEmMs = temTrial ? diasTrial * 24 * 60 * 60 * 1000 : 0;
-    const dataExpiracaoTeste = temTrial ? agora + trialEmMs : null;
+    const diasGratis = Number(PLAN_CONFIG.DIAS_GRATIS_INICIAIS ?? 90);
+    const msPorDia = 24 * 60 * 60 * 1000;
+    const relatorioExpiraEm =
+      typeof PLAN_CONFIG.calcularVencimentoInicialRelatorioMs === "function"
+        ? PLAN_CONFIG.calcularVencimentoInicialRelatorioMs(agora)
+        : diasGratis > 0
+        ? agora + diasGratis * msPorDia
+        : null;
     const privacidadeInicial = { ...PRIVACIDADE_PADRAO };
 
     const igrejaRef = await addDoc(collection(db, "igrejas"), {
       nome: nomeLimpo,
       createdAt: agora,
       createdBy: userId,
-      isPremium: temTrial,
-      dataExpiracaoPremium: dataExpiracaoTeste,
+      isPremium: false,
+      dataExpiracaoPremium: null,
+      relatorioExpiraEm,
       privacidade: privacidadeInicial,
     });
 
@@ -419,8 +436,9 @@ useEffect(() => {
       createdAt: agora,
       exclusaoAgendadaEm: null,
       exclusaoPrevistaEm: null,
-      isPremium: temTrial,
-      dataExpiracaoPremium: dataExpiracaoTeste,
+      isPremium: false,
+      dataExpiracaoPremium: null,
+      relatorioExpiraEm,
       privacidade: privacidadeInicial,
     };
 

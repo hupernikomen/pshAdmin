@@ -214,8 +214,8 @@ const styles = StyleSheet.create({
   },
   fieldLabel: {
     fontSize: 13,
-    lineHeight: 14,
-    marginBottom: 2,
+    lineHeight: 15,
+    marginBottom: 4,
   },
   inputWrapper: {
     justifyContent: "center",

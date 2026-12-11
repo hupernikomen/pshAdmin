@@ -1,13 +1,18 @@
 /**
  * RESPONSABILIDADE DESTE SERVIÇO:
  * Calcula a viabilidade de gastos futuros com base em Caixa Livre e comportamento
- * histórico por janela de dias de cada mês anterior:
+ * histórico por janela de dias de cada mês anterior, excluindo apenas bens duráveis
+ * e considerando o restante das contas (incluindo despesas fixas no ciclo alvo):
  * - Ritmo de saídas do dia 1 até hoje vs. média histórica do mesmo recorte.
  * - Média histórica de entradas do dia selecionado até o fim daquele mês.
- * - Média histórica de saídas do dia selecionado até o fim daquele mês.
+ * - Saídas esperadas do dia selecionado até o fim daquele mês (histórico não durável + fixas pendentes do ciclo).
  * - Diagnóstico de viabilidade (Saudável, Apertado ou Inviável) com detalhamento explícito.
  */
 import { arred, dataDoItem, parseNumero } from "../utils/financeiro";
+import {
+  enriquecerDespesaFixa,
+  despesaFixaJaPagaNoCiclo,
+} from "./despesasFixasService";
 
 export { parseNumero };
 
@@ -21,8 +26,25 @@ export function ultimoDiaDoMes(ano, mes) {
   return new Date(ano, mes + 1, 0).getDate();
 }
 
+export function isBemDuravel(item) {
+  return item?.categoriaBem === "duravel";
+}
+
+export function filtrarSemBensDuraveis(dados) {
+  if (!Array.isArray(dados)) return [];
+  return dados.filter((reg) => {
+    const ehSaida = reg?.tipoMovimento === "saida" || reg?.tipo === "saida";
+    if (!ehSaida) return true;
+    return !isBemDuravel(reg);
+  });
+}
+
 function getLancamentosEntrada(item) {
-  if (!item || item.tipoMovimento !== "entrada" || item.tipo === "Saldo inicial") {
+  if (
+    !item ||
+    item.tipoMovimento !== "entrada" ||
+    item.tipo === "Saldo inicial"
+  ) {
     return [];
   }
   const recebidos = Array.isArray(item.valoresRecebidos)
@@ -45,7 +67,12 @@ function getLancamentosEntrada(item) {
 }
 
 function getLancamentosSaida(item) {
-  if (!item || item.tipoMovimento !== "saida" || item.tipo === "Saldo inicial") {
+  if (
+    !item ||
+    item.tipoMovimento !== "saida" ||
+    item.tipo === "Saldo inicial" ||
+    isBemDuravel(item)
+  ) {
     return [];
   }
   const pagos = Array.isArray(item.valoresPagos) ? item.valoresPagos : [];
@@ -101,7 +128,7 @@ function listarMesesAnteriores(dadosFinancas, igrejaAtiva, anoRef, mesRef) {
 
   if (igrejaAtiva?.createdAt) {
     const criado = new Date(Number(igrejaAtiva.createdAt));
-    if (!isNaN(criado.getTime())) {
+    if (!Number.isNaN(criado.getTime())) {
       let a = criado.getFullYear();
       let m = criado.getMonth();
       while (a < anoRef || (a === anoRef && m < mesRef)) {
@@ -165,19 +192,74 @@ function somaEntradasNoIntervalo(dadosFinancas, ano, mes, diaIni, diaFim) {
   return arred(total);
 }
 
+function calcularFixasPendentesNaJanela({
+  despesasFixas,
+  dadosFinancas,
+  anoAlvo,
+  mesAlvo,
+  diaInicioJanela,
+  diaFimJanela,
+}) {
+  if (!Array.isArray(despesasFixas) || despesasFixas.length === 0) {
+    return 0;
+  }
+
+  const ultimoDia = ultimoDiaDoMes(anoAlvo, mesAlvo);
+  const ini = Math.max(1, Math.min(diaInicioJanela, ultimoDia));
+  const fim = Math.max(ini, Math.min(diaFimJanela, ultimoDia));
+
+  let totalFixas = 0;
+
+  despesasFixas.forEach((fx) => {
+    if (!fx || fx.ativo === false || isBemDuravel(fx)) return;
+    const enriquecida = enriquecerDespesaFixa(
+      fx,
+      new Date(anoAlvo, mesAlvo, ini),
+      dadosFinancas || []
+    );
+    const diaFixa = enriquecida.diaVencimento;
+    if (diaFixa < ini || diaFixa > fim) return;
+
+    const dataCandidataNoMesAlvo = new Date(
+      anoAlvo,
+      mesAlvo,
+      Math.min(diaFixa, ultimoDia)
+    );
+    const jaPaga = despesaFixaJaPagaNoCiclo(
+      enriquecida,
+      dataCandidataNoMesAlvo,
+      dadosFinancas || []
+    );
+    if (jaPaga) return;
+
+    const valorFixa = Number(enriquecida.valorFixo) || 0;
+    if (valorFixa > 0) {
+      totalFixas += valorFixa;
+    }
+  });
+
+  return arred(totalFixas);
+}
+
 export function analisarViabilidadeGasto({
   dadosFinancas,
+  despesasFixas = [],
   caixaLivre,
   igrejaAtiva,
   dataAlvo,
   valorGastoPlanejado = 0,
 }) {
+  const dadosSemDuraveis = filtrarSemBensDuraveis(dadosFinancas);
+
   const agora = new Date();
   const anoAtual = agora.getFullYear();
   const mesAtual = agora.getMonth();
   const diaHoje = agora.getDate();
 
-  const alvo = dataAlvo instanceof Date && !isNaN(dataAlvo.getTime()) ? dataAlvo : agora;
+  const alvo =
+    dataAlvo instanceof Date && !Number.isNaN(dataAlvo.getTime())
+      ? dataAlvo
+      : agora;
   const anoAlvo = alvo.getFullYear();
   const mesAlvo = alvo.getMonth();
   const diaAlvo = alvo.getDate();
@@ -185,21 +267,19 @@ export function analisarViabilidadeGasto({
   const mesmoMesAtual = anoAlvo === anoAtual && mesAlvo === mesAtual;
   const ultimoDiaAlvo = ultimoDiaDoMes(anoAlvo, mesAlvo);
 
-  // Para meses futuros, avalia do início do mês até o último dia; no mês atual, do dia alvo até o fim do mês
   const diaInicioJanelaRestante = mesmoMesAtual ? diaAlvo : 1;
   const diaFimJanelaRestante = ultimoDiaAlvo;
 
   const mesesHistoricos = listarMesesAnteriores(
-    dadosFinancas,
+    dadosSemDuraveis,
     igrejaAtiva,
     anoAlvo,
     mesAlvo
   );
   const qtdMesesBase = mesesHistoricos.length;
 
-  // 1. Ritmo de gastos do dia 1 até hoje (média histórica vs. gasto real do mês atual)
   const gastoAtualAteHoje = somaSaidasNoIntervalo(
-    dadosFinancas,
+    dadosSemDuraveis,
     anoAtual,
     mesAtual,
     1,
@@ -212,21 +292,21 @@ export function analisarViabilidadeGasto({
 
   mesesHistoricos.forEach(({ ano, mes }) => {
     somaHistoricaAteHoje += somaSaidasNoIntervalo(
-      dadosFinancas,
+      dadosSemDuraveis,
       ano,
       mes,
       1,
       diaHoje
     );
     somaHistoricaEntradasRestantes += somaEntradasNoIntervalo(
-      dadosFinancas,
+      dadosSemDuraveis,
       ano,
       mes,
       diaInicioJanelaRestante,
       diaFimJanelaRestante
     );
     somaHistoricaSaidasRestantes += somaSaidasNoIntervalo(
-      dadosFinancas,
+      dadosSemDuraveis,
       ano,
       mes,
       diaInicioJanelaRestante,
@@ -238,11 +318,25 @@ export function analisarViabilidadeGasto({
     qtdMesesBase > 0 ? arred(somaHistoricaAteHoje / qtdMesesBase) : 0;
   const mediaEntradasRestantes =
     qtdMesesBase > 0 ? arred(somaHistoricaEntradasRestantes / qtdMesesBase) : 0;
-  const mediaSaidasRestantes =
+  const mediaSaidasHistoricasRestantes =
     qtdMesesBase > 0 ? arred(somaHistoricaSaidasRestantes / qtdMesesBase) : 0;
 
+  const despesasFixasPendentesRestantes = calcularFixasPendentesNaJanela({
+    despesasFixas,
+    dadosFinancas: dadosSemDuraveis,
+    anoAlvo,
+    mesAlvo,
+    diaInicioJanela: diaInicioJanelaRestante,
+    diaFimJanela: diaFimJanelaRestante,
+  });
+
+  const mediaSaidasRestantes = arred(
+    mediaSaidasHistoricasRestantes + despesasFixasPendentesRestantes
+  );
+
   const diferencaRitmoAteHoje = arred(mediaGastosAteHoje - gastoAtualAteHoje);
-  const ritmoAcelerado = gastoAtualAteHoje > mediaGastosAteHoje && qtdMesesBase > 0;
+  const ritmoAcelerado =
+    gastoAtualAteHoje > mediaGastosAteHoje && qtdMesesBase > 0;
 
   const caixaLivreBase = arred(Number(caixaLivre) || 0);
   const gastoPlanejado = arred(Math.max(0, Number(valorGastoPlanejado) || 0));
@@ -287,6 +381,8 @@ export function analisarViabilidadeGasto({
     diferencaRitmoAteHoje,
     ritmoAcelerado,
     mediaEntradasRestantes,
+    mediaSaidasHistoricasRestantes,
+    despesasFixasPendentesRestantes,
     mediaSaidasRestantes,
     gastoPlanejado,
     saldoSemNovoGasto,

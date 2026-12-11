@@ -13,15 +13,12 @@ import APagar from "../pages/APagar";
 import AReceber from "../pages/AReceber";
 import EditarRegistro from "../pages/EditarRegistro";
 import Membros from "../pages/Membros";
-import Configuracoes from "../pages/Configuracoes";
+import Configuracoes from "../pages/Config";
 import Dizimos from "../pages/Dizimos";
 import Projecao from "../pages/ProjecaoGastos";
 import Menu from "../pages/Menu";
 import TrocarIgreja from "../pages/TrocarIgreja";
 import PaywallScreen from "../pages/PaywallScreen";
-import StatusPlanoScreen from "../pages/StatusPlanoScreen";
-import EscolherPlanoScreen from "../pages/EscolherPlanoScreen";
-import DetalhePlanoScreen from "../pages/DetalhePlanoScreen";
 import PagamentoPixScreen from "../pages/PagamentoPixScreen";
 import Caixa from "../pages/Caixa";
 import CriarProdutosVenda from "../pages/CriarProdutosVenda";
@@ -160,21 +157,6 @@ export default function Rotas() {
               name="Paywall"
               component={PaywallScreen}
               options={{ title: "Assinatura" }}
-            />
-            <Stack.Screen
-              name="StatusPlano"
-              component={StatusPlanoScreen}
-              options={{ title: "Status" }}
-            />
-            <Stack.Screen
-              name="EscolherPlano"
-              component={EscolherPlanoScreen}
-              options={{ title: "Preços" }}
-            />
-            <Stack.Screen
-              name="DetalhePlano"
-              component={DetalhePlanoScreen}
-              options={{ title: "Detalhamento" }}
             />
             <Stack.Screen
               name="PagamentoPix"

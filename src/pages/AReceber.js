@@ -34,18 +34,15 @@ import SwipeCard from "../componentes/SwipeCard";
 import AppText from "../componentes/AppText";
 import { useAuth } from "../context/AuthContext";
 import { useAppAlert } from "../context/AlertContext";
-import {
-  arred,
-  fimDoDiaTs,
-  tsDoDia,
-} from "../utils/financeiro";
+import { fimDoDiaTs, tsDoDia } from "../utils/financeiro";
+import { arred } from "../domain/saldoRegras";
 
 // 👈 Importando os novos hooks especializados
 import { useFinanceiro } from "../context/FinanceiroContext";
 import { useIgreja } from "../context/IgrejaContext";
 
-// 👈 Importando o serviço isolado de A Receber
-import { montarItensAReceber } from "../services/aReceberService";
+// 👈 Importando regras puras de domínio de A Receber
+import { montarItensAReceber } from "../domain/contasRegras";
 
 function parseNumero(txt) {
   if (txt === null || txt === undefined) return 0;

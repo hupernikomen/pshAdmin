@@ -1,5 +1,5 @@
 // src/services/homeService.js
-import { dataDoItem, valorAReceberItem, valorAPagarItem } from "../utils/financeiro";
+import { dataDoItem, valorAReceberItem, valorAPagarItem } from "../../utils/financeiro";
 
 export function noMes(ts, mes, ano) {
   if (!ts) return false;

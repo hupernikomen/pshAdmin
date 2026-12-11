@@ -4,7 +4,8 @@
  * - Permite selecionar mês e ano de referência via SeletorMesAno.
  * - Exibe Caixa livre atual com botão '+' à direita para incluir gasto previsto.
  * - Mostra os dados essenciais para decisão: status, projeção até o fim do mês,
- *   ritmo atual vs. média histórica e lista de gastos previstos no mês (foco em consumo).
+ *   ritmo atual vs. média histórica e lista de gastos previstos no mês
+ *   (excluindo apenas bens duráveis e considerando o restante das contas).
  */
 import { useEffect, useMemo, useState, useCallback } from "react";
 import {
@@ -50,6 +51,8 @@ import {
   parseNumero,
   maisUmMes,
   ultimoDiaDoMes,
+  isBemDuravel,
+  filtrarSemBensDuraveis,
   analisarViabilidadeGasto,
 } from "../services/projecaoService";
 
@@ -73,19 +76,6 @@ const TIPOS_SAIDA = [
   { id: "Avulsa", exemplo: "Manutenção, material de limpeza, serviços, etc." },
   { id: "Parcelada", exemplo: "Compras no cartão ou acordadas." },
 ];
-
-function isBemDuravel(item) {
-  return item?.categoriaBem === "duravel";
-}
-
-function filtrarSemBensDuraveis(dados) {
-  if (!Array.isArray(dados)) return dados;
-  return dados.filter((reg) => {
-    const ehSaida = reg?.tipoMovimento === "saida" || reg?.tipo === "saida";
-    if (!ehSaida) return true;
-    return !isBemDuravel(reg);
-  });
-}
 
 function valorGastoNoMes(item, anoAlvo, mesAlvo) {
   if (!item || isBemDuravel(item)) return 0;
@@ -126,11 +116,15 @@ export default function ProjecaoGastos() {
 
   const {
     dadosFinancas,
+    despesasFixas,
     caixaGeral,
+    saldoDisponivel,
     saldo,
     emCaixinhas,
+    totalReservado,
     load,
     HistoricoMovimentos,
+    CarregarDespesasFixas,
     formatoMoeda,
     CarregarCaixinhas,
   } = useFinanceiro();
@@ -155,8 +149,13 @@ export default function ProjecaoGastos() {
 
   const caixaLivreDisponivel = useMemo(() => {
     if (typeof caixaGeral === "number") return arred(caixaGeral);
-    return arred((Number(saldo) || 0) - (Number(emCaixinhas) || 0));
-  }, [caixaGeral, saldo, emCaixinhas]);
+    if (typeof saldoDisponivel === "number") return arred(saldoDisponivel);
+    const reservado =
+      typeof emCaixinhas === "number"
+        ? emCaixinhas
+        : Number(totalReservado) || 0;
+    return arred((Number(saldo) || 0) - reservado);
+  }, [caixaGeral, saldoDisponivel, saldo, emCaixinhas, totalReservado]);
 
   const [refreshing, setRefreshing] = useState(false);
   const [lista, setLista] = useState([]);
@@ -178,9 +177,14 @@ export default function ProjecaoGastos() {
   const [modalTipo, setModalTipo] = useState(false);
   const [modalMinisterio, setModalMinisterio] = useState(false);
 
-  const dadosFinancasConsumo = useMemo(
+  const dadosFinancasSemDuraveis = useMemo(
     () => filtrarSemBensDuraveis(dadosFinancas),
     [dadosFinancas]
+  );
+
+  const despesasFixasSemDuraveis = useMemo(
+    () => (Array.isArray(despesasFixas) ? despesasFixas : []).filter((fx) => !isBemDuravel(fx)),
+    [despesasFixas]
   );
 
   const dataReferenciaPeriodo = useMemo(() => {
@@ -252,14 +256,16 @@ export default function ProjecaoGastos() {
   const analiseModal = useMemo(
     () =>
       analisarViabilidadeGasto({
-        dadosFinancas: dadosFinancasConsumo,
+        dadosFinancas: dadosFinancasSemDuraveis,
+        despesasFixas: despesasFixasSemDuraveis,
         caixaLivre: caixaLivreDisponivel,
         igrejaAtiva,
         dataAlvo: dataReferenciaSimulacao,
         valorGastoPlanejado: valorSimuladoNoModal,
       }),
     [
-      dadosFinancasConsumo,
+      dadosFinancasSemDuraveis,
+      despesasFixasSemDuraveis,
       caixaLivreDisponivel,
       igrejaAtiva,
       dataReferenciaSimulacao,
@@ -270,14 +276,16 @@ export default function ProjecaoGastos() {
   const analisePeriodo = useMemo(
     () =>
       analisarViabilidadeGasto({
-        dadosFinancas: dadosFinancasConsumo,
+        dadosFinancas: dadosFinancasSemDuraveis,
+        despesasFixas: despesasFixasSemDuraveis,
         caixaLivre: caixaLivreDisponivel,
         igrejaAtiva,
         dataAlvo: dataReferenciaPeriodo,
         valorGastoPlanejado: totalPrevistoNoMes,
       }),
     [
-      dadosFinancasConsumo,
+      dadosFinancasSemDuraveis,
+      despesasFixasSemDuraveis,
       caixaLivreDisponivel,
       igrejaAtiva,
       dataReferenciaPeriodo,
@@ -324,11 +332,19 @@ export default function ProjecaoGastos() {
     carregar();
   }, [carregar]);
 
+  useEffect(() => {
+    const unsubscribe = navigation.addListener("focus", () => {
+      carregar().catch(() => {});
+    });
+    return unsubscribe;
+  }, [navigation, carregar]);
+
   const onRefresh = async () => {
     setRefreshing(true);
+    const listaAtual = await HistoricoMovimentos?.();
     await Promise.all([
-      HistoricoMovimentos?.(),
       CarregarCaixinhas?.(),
+      CarregarDespesasFixas?.(listaAtual),
       carregar(),
     ]);
     setRefreshing(false);
@@ -422,13 +438,15 @@ export default function ProjecaoGastos() {
     if (!igrejaId) return;
     try {
       setSalvando(true);
+      const categoriaItem = tipo === "Fixa" ? "fixa" : "consumo";
       const payload = {
         igrejaId,
         idUsuario: uid || null,
         descricao: descricao.trim(),
         valor: arred(valor),
         tipo,
-        categoriaBem: "consumo",
+        categoriaBem: categoriaItem,
+        despesaFixa: tipo === "Fixa",
         data:
           tipo === "Parcelada" ? dataPrimeira.getTime() : dataPag.getTime(),
         dataPrimeiraParcela:
@@ -468,11 +486,19 @@ export default function ProjecaoGastos() {
       return;
     }
     setOpenId(null);
+    const categoriaItem =
+      item.categoriaBem === "duravel"
+        ? "duravel"
+        : item.categoriaBem === "fixa" || item.tipo === "Fixa" || item.despesaFixa
+        ? "fixa"
+        : "consumo";
+
     navigation.navigate("Registro", {
       preencherGasto: {
         tipoMovimento: "saida",
         tipo: item.tipo || "Avulsa",
-        categoriaBem: item.categoriaBem === "duravel" ? "duravel" : "consumo",
+        categoriaBem: categoriaItem,
+        despesaFixa: categoriaItem === "fixa",
         descricao: item.descricao || "",
         ministerio: item.ministerio || "",
         observacao: item.observacao || "",
@@ -528,19 +554,6 @@ export default function ProjecaoGastos() {
           : "#EF6C00"
         : danger;
 
-    const fundoBadge =
-      analise.status === "saudavel"
-        ? dark
-          ? "#1B3D2F"
-          : "#E8F5E9"
-        : analise.status === "apertado"
-        ? dark
-          ? "#3D2E1A"
-          : "#FFF3E0"
-        : dark
-        ? "#3D1B1B"
-        : "#FFEBEE";
-
     const corSaldo =
       analise.saldoEstimadoFimMes < 0
         ? danger
@@ -565,7 +578,6 @@ export default function ProjecaoGastos() {
           </View>
 
           <View style={styles.decisaoHeaderRight}>
-
             <Ionicons
               name={resumoAberto ? "chevron-up" : "chevron-down"}
               size={18}
@@ -582,7 +594,7 @@ export default function ProjecaoGastos() {
                 style={[styles.baseMesesTxt, { color: muted }]}
               >
                 {analise.qtdMesesBase > 0
-                  ? `Consumo · ${analise.qtdMesesBase} ${
+                  ? `Contas (exceto bens duráveis) · ${analise.qtdMesesBase} ${
                       analise.qtdMesesBase === 1 ? "mês" : "meses"
                     }`
                   : "Sem histórico"}
@@ -621,7 +633,7 @@ export default function ProjecaoGastos() {
                 variant="regular"
                 style={[styles.detalheLabel, { color: muted }]}
               >
-                Saídas médias de consumo ({janelaLabel})
+                Saídas esperadas ({janelaLabel})
               </AppText>
               <AppText
                 variant="medium"
@@ -630,6 +642,23 @@ export default function ProjecaoGastos() {
                 - {fmtMoeda(analise.mediaSaidasRestantes)}
               </AppText>
             </View>
+
+            {analise.despesasFixasPendentesRestantes > 0 && (
+              <View style={styles.linhaDetalhe}>
+                <AppText
+                  variant="regular"
+                  style={[styles.detalheLabel, { color: muted }]}
+                >
+                  Despesas fixas no período
+                </AppText>
+                <AppText
+                  variant="medium"
+                  style={[styles.detalheValor, { color: danger }]}
+                >
+                  - {fmtMoeda(analise.despesasFixasPendentesRestantes)}
+                </AppText>
+              </View>
+            )}
 
             {analise.gastoPlanejado > 0 && (
               <View style={styles.linhaDetalhe}>
@@ -662,7 +691,7 @@ export default function ProjecaoGastos() {
                   variant="regular"
                   style={[styles.subNota, { color: muted }]}
                 >
-                  Baseado em itens de consumo (bens duráveis excluídos)
+                  Considera demais contas e fixas; exclui apenas bens duráveis
                 </AppText>
               </View>
               <AppText
@@ -735,7 +764,6 @@ export default function ProjecaoGastos() {
                 activeOpacity={0.75}
               >
                 <View style={styles.periodoTitleRow}>
- 
                   <AppText
                     variant="medium"
                     style={[styles.periodoLabel, { color: text }]}

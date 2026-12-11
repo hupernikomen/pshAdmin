@@ -4,6 +4,14 @@ import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import RNFS from "react-native-fs";
 import Share from "react-native-share";
 import { isDizimo } from "../services/dizimosService";
+import { isMovimentoDizimo } from "../domain/dizimosRegras";
+import { agruparParcelamentosPorMeses } from "../domain/despesasFuturasRegras";
+import {
+  classificarGrupoEntrada,
+  classificarCategoriaSaida,
+  calcularCaixaLivreRelatorio,
+  mapearDizimosPorMeses,
+} from "../domain/relatorioRegras";
 
 // Paleta inteiramente em Preto e Branco / Tons de Cinza
 const C = {
@@ -15,8 +23,18 @@ const C = {
 };
 
 const MESES_CURTO = [
-  "Jan", "Fev", "Mar", "Abr", "Mai", "Jun",
-  "Jul", "Ago", "Set", "Out", "Nov", "Dez",
+  "Jan",
+  "Fev",
+  "Mar",
+  "Abr",
+  "Mai",
+  "Jun",
+  "Jul",
+  "Ago",
+  "Set",
+  "Out",
+  "Nov",
+  "Dez",
 ];
 
 function safe(t) {
@@ -27,47 +45,11 @@ function safe(t) {
     .replace(/\u2026/g, "...");
 }
 
-function normalizarTexto(v) {
-  return String(v ?? "")
+function normalizarBuscaMes(texto) {
+  return String(texto || "")
+    .toLowerCase()
     .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .trim()
-    .toLowerCase();
-}
-
-function isOferta(item) {
-  const t = normalizarTexto(item.tipo);
-  return t.includes("oferta");
-}
-
-function isCampanha(item) {
-  const t = normalizarTexto(item.tipo);
-  return t.includes("campanha");
-}
-
-function isVenda(item) {
-  const t = normalizarTexto(item.tipo);
-  return t.includes("venda");
-}
-
-function classificarReceitaPrincipal(item) {
-  if (isDizimo(item)) return "dizimos";
-  if (isOferta(item)) return "ofertas";
-  if (isCampanha(item)) return "campanhas";
-  if (isVenda(item)) return "vendas";
-  return "outros";
-}
-
-function normalizarCategoriaBem(item) {
-  return normalizarTexto(item.categoriaBem);
-}
-
-function isConsumo(item) {
-  return normalizarCategoriaBem(item) === "consumo";
-}
-
-function isDuravel(item) {
-  return normalizarCategoriaBem(item) === "duravel";
+    .replace(/[\u0300-\u036f]/g, "");
 }
 
 function valorEntrada(item) {
@@ -113,31 +95,58 @@ function valSemCifrao(fmt, v) {
 
 function obterDataInicialDoPeriodo(labelPeriodo) {
   const agora = new Date();
-  if (!labelPeriodo) return { ano: agora.getFullYear(), mes: agora.getMonth() };
+  const matchAno = String(labelPeriodo || "").match(/\b(19|20)\d{2}\b/);
+  const ano = matchAno ? parseInt(matchAno[0], 10) : agora.getFullYear();
 
-  const texto = String(labelPeriodo).toLowerCase();
-  let mesIndex = -1;
+  if (!labelPeriodo) {
+    return { ano, mes: agora.getMonth() };
+  }
 
-  const mesesMap = {
-    jan: 0, fev: 1, mar: 2, abr: 3, mai: 4, jun: 5,
-    jul: 6, ago: 7, set: 8, out: 9, nov: 10, dez: 11,
-  };
+  const texto = normalizarBuscaMes(labelPeriodo);
 
-  for (const [k, v] of Object.entries(mesesMap)) {
-    if (texto.includes(k)) {
-      mesIndex = v;
-      break;
+  const mesesPorExtenso = [
+    { indice: 0, padrao: /\bjaneiro\b/ },
+    { indice: 1, padrao: /\bfevereiro\b/ },
+    { indice: 2, padrao: /\bmarco\b/ },
+    { indice: 3, padrao: /\babril\b/ },
+    { indice: 4, padrao: /\bmaio\b/ },
+    { indice: 5, padrao: /\bjunho\b/ },
+    { indice: 6, padrao: /\bjulho\b/ },
+    { indice: 7, padrao: /\bagosto\b/ },
+    { indice: 8, padrao: /\bsetembro\b/ },
+    { indice: 9, padrao: /\boutubro\b/ },
+    { indice: 10, padrao: /\bnovembro\b/ },
+    { indice: 11, padrao: /\bdezembro\b/ },
+  ];
+
+  for (const item of mesesPorExtenso) {
+    if (item.padrao.test(texto)) {
+      return { ano, mes: item.indice };
     }
   }
 
-  const matchAno = texto.match(/20\d{2}/);
-  const ano = matchAno ? parseInt(matchAno[0], 10) : agora.getFullYear();
+  const mesesAbreviados = [
+    { indice: 0, padrao: /\bjan\b/ },
+    { indice: 1, padrao: /\bfev\b/ },
+    { indice: 2, padrao: /\bmar\b/ },
+    { indice: 3, padrao: /\babr\b/ },
+    { indice: 4, padrao: /\bmai\b/ },
+    { indice: 5, padrao: /\bjun\b/ },
+    { indice: 6, padrao: /\bjul\b/ },
+    { indice: 7, padrao: /\bago\b/ },
+    { indice: 8, padrao: /\bset\b/ },
+    { indice: 9, padrao: /\bout\b/ },
+    { indice: 10, padrao: /\bnov\b/ },
+    { indice: 11, padrao: /\bdez\b/ },
+  ];
 
-  if (mesIndex !== -1) {
-    return { ano, mes: mesIndex };
+  for (const item of mesesAbreviados) {
+    if (item.padrao.test(texto)) {
+      return { ano, mes: item.indice };
+    }
   }
 
-  return { ano: agora.getFullYear(), mes: agora.getMonth() };
+  return { ano, mes: agora.getMonth() };
 }
 
 function base64ToUint8Array(base64) {
@@ -203,6 +212,15 @@ async function carregarFontes(pdfDoc) {
   } catch (e) {}
 
   return { font, fontMedium, fontBold };
+}
+
+function usuarioCancelouShare(err) {
+  const msg = String(err?.message || err || "").toLowerCase();
+  return (
+    err?.userCancelled === true ||
+    msg.includes("cancel") ||
+    msg.includes("dismiss")
+  );
 }
 
 export async function exportarRelatorioPDF({
@@ -464,7 +482,10 @@ export async function exportarRelatorioPDF({
 
     const saldoAnt = Number(resumo.saldoAnterior) || 0;
     const saldoAtualBruto = Number(resumo.saldoAtual) || 0;
-    const caixaLivreAtual = saldoAtualBruto - totalReservas;
+    const caixaLivreAtual = calcularCaixaLivreRelatorio(
+      saldoAtualBruto,
+      totalReservas
+    );
 
     const itens = [
       [
@@ -564,7 +585,7 @@ export async function exportarRelatorioPDF({
   (historicoPeriodo || []).forEach((item) => {
     if (item.tipoMovimento !== "entrada") return;
     const val = valorEntrada(item);
-    const grupo = classificarReceitaPrincipal(item);
+    const grupo = classificarGrupoEntrada(item);
     if (grupo === "dizimos") {
       somaClassificadaHistorico += val;
     } else {
@@ -686,29 +707,24 @@ export async function exportarRelatorioPDF({
   // 2.1 Tabela de Dízimos Totais (6 meses anteriores terminando no mês selecionado - 100% distribuído)
   sectionLeft("Dízimos Totais (Histórico 6 Meses)");
   {
-    const { ano: anoSelecionado, mes: mesSelecionado } = obterDataInicialDoPeriodo(labelPeriodo);
+    const { ano: anoSelecionado, mes: mesSelecionado } =
+      obterDataInicialDoPeriodo(labelPeriodo);
     const listaMesesDizimos = [];
 
     for (let i = -5; i <= 0; i++) {
       const dAux = new Date(anoSelecionado, mesSelecionado + i, 1);
-      const key = `${dAux.getFullYear()}-${String(dAux.getMonth()).padStart(2, "0")}`;
+      const key = `${dAux.getFullYear()}-${String(dAux.getMonth()).padStart(
+        2,
+        "0"
+      )}`;
       listaMesesDizimos.push(key);
     }
 
-    const mapaDizimosMes = {};
     const listaHistoricoGeral = dadosFinancas || historicoPeriodo || [];
-
-    listaHistoricoGeral.forEach((item) => {
-      if (item.tipoMovimento !== "entrada") return;
-      if (!isDizimo(item)) return;
-
-      const ts = Number(item.data || Date.now());
-      const dt = new Date(ts);
-      if (!isNaN(dt.getTime())) {
-        const keyMes = `${dt.getFullYear()}-${String(dt.getMonth()).padStart(2, "0")}`;
-        mapaDizimosMes[keyMes] = (mapaDizimosMes[keyMes] || 0) + valorEntrada(item);
-      }
-    });
+    const mapaDizimosMes = mapearDizimosPorMeses(
+      listaHistoricoGeral,
+      listaMesesDizimos
+    );
 
     const colWidthVal = colLeftW / 6;
 
@@ -763,9 +779,9 @@ export async function exportarRelatorioPDF({
   let totalConsumo = 0;
   let totalDuravel = 0;
   (historicoPeriodo || []).forEach((item) => {
-    if (item.tipoMovimento !== "saida") return;
-    if (isConsumo(item)) totalConsumo += valorSaida(item);
-    if (isDuravel(item)) totalDuravel += valorSaida(item);
+    const cat = classificarCategoriaSaida(item);
+    if (cat === "consumo") totalConsumo += valorSaida(item);
+    if (cat === "duravel") totalDuravel += valorSaida(item);
   });
 
   listaTipo(
@@ -780,17 +796,11 @@ export async function exportarRelatorioPDF({
   // 3. Despesas fixas
   let totalDespesasFixas = 0;
   (historicoPeriodo || []).forEach((item) => {
-    if (item.tipoMovimento !== "saida") return;
-    const t = String(item.tipo || "").toLowerCase();
-    if (!t.includes("fixa")) return;
+    if (classificarCategoriaSaida(item) !== "fixa") return;
     totalDespesasFixas += valorSaida(item);
   });
 
-  listaTipo(
-    "Fixas",
-    [["Total de saídas fixas", totalDespesasFixas]],
-    "neg"
-  );
+  listaTipo("Fixas", [["Total de saídas fixas", totalDespesasFixas]], "neg");
 
   // 4. Despesas por ministérios
   const porMinisterio =
@@ -805,65 +815,24 @@ export async function exportarRelatorioPDF({
   );
 
   // 5. Parcelamentos (Mapeia a partir do mês selecionado)
-  const mapaDescricaoMes = {};
   const listaCompleta = dadosFinancas || historicoPeriodo || [];
-
-  const { ano: anoInicial, mes: mesInicial } = obterDataInicialDoPeriodo(labelPeriodo);
+  const { ano: anoInicial, mes: mesInicial } =
+    obterDataInicialDoPeriodo(labelPeriodo);
   const listaMesesChaves = [];
 
   for (let i = 0; i < 3; i++) {
     const dAux = new Date(anoInicial, mesInicial + i, 1);
-    const key = `${dAux.getFullYear()}-${String(dAux.getMonth()).padStart(2, "0")}`;
+    const key = `${dAux.getFullYear()}-${String(dAux.getMonth()).padStart(
+      2,
+      "0"
+    )}`;
     listaMesesChaves.push(key);
   }
 
-  listaCompleta.forEach((item) => {
-    if (item.tipoMovimento !== "saida") return;
-    const desc = String(item.descricao || item.tipo || "Despesa").trim();
-    const parcelas = Array.isArray(item.parcelas) ? item.parcelas : [];
-
-    if (parcelas.length > 0) {
-      parcelas.forEach((p) => {
-        if (p.status === "aberta" || !p.status) {
-          const ts = Number(p.vencimento || p.data || 0);
-          if (!ts) return;
-          const dt = new Date(ts);
-          if (isNaN(dt.getTime())) return;
-
-          const keyMes = `${dt.getFullYear()}-${String(dt.getMonth()).padStart(2, "0")}`;
-          if (!mapaDescricaoMes[desc]) {
-            mapaDescricaoMes[desc] = { meses: {}, maisValor: 0 };
-          }
-
-          if (listaMesesChaves.includes(keyMes)) {
-            mapaDescricaoMes[desc].meses[keyMes] = (mapaDescricaoMes[desc].meses[keyMes] || 0) + (Number(p.valor) || 0);
-          } else if (keyMes > listaMesesChaves[2]) {
-            mapaDescricaoMes[desc].maisValor += (Number(p.valor) || 0);
-          }
-        }
-      });
-    } else {
-      const total = Number(item.valorTotal) || 0;
-      const pago = Number(item.valorPagoTotal) || 0;
-      const pendente = total - pago;
-      if (pendente > 0 && item.status !== "quitada") {
-        const ts = Number(item.data || Date.now());
-        const dt = new Date(ts);
-        if (!isNaN(dt.getTime())) {
-          const keyMes = `${dt.getFullYear()}-${String(dt.getMonth()).padStart(2, "0")}`;
-          if (!mapaDescricaoMes[desc]) {
-            mapaDescricaoMes[desc] = { meses: {}, maisValor: 0 };
-          }
-
-          if (listaMesesChaves.includes(keyMes)) {
-            mapaDescricaoMes[desc].meses[keyMes] = (mapaDescricaoMes[desc].meses[keyMes] || 0) + pendente;
-          } else if (keyMes > listaMesesChaves[2]) {
-            mapaDescricaoMes[desc].maisValor += pendente;
-          }
-        }
-      }
-    }
-  });
+  const mapaDescricaoMes = agruparParcelamentosPorMeses(
+    listaCompleta,
+    listaMesesChaves
+  );
 
   sectionLeft("Parcelamentos");
   {
@@ -961,7 +930,8 @@ export async function exportarRelatorioPDF({
 
         const maisObj = mapaDescricaoMes[desc];
         const maisVal = maisObj.maisValor || 0;
-        const maisTxt = maisVal > 0 ? `- ${valSemCifrao(formatoMoeda, maisVal)}` : "-";
+        const maisTxt =
+          maisVal > 0 ? `- ${valSemCifrao(formatoMoeda, maisVal)}` : "-";
         const vwMais = fontMedium.widthOfTextAtSize(maisTxt, 8);
         page.drawText(maisTxt, {
           x: posMaisX + colWidthMais - vwMais,
@@ -1003,7 +973,12 @@ export async function exportarRelatorioPDF({
 
   const hist = (historicoPeriodo || []).filter((item) => {
     if (valorMovimento(item) <= 0) return false;
-    if (ocultarNomesDoadores && isDizimo(item)) return false;
+    if (
+      ocultarNomesDoadores &&
+      (isDizimo(item) || isMovimentoDizimo(item))
+    ) {
+      return false;
+    }
     return true;
   });
 
@@ -1022,7 +997,11 @@ export async function exportarRelatorioPDF({
       const lab = labelMovimento(item);
       const valor = valorMovimento(item);
       const isEnt = item.tipoMovimento === "entrada";
-      const valorTxt = moneyComSinal(formatoMoeda, valor, isEnt ? "pos" : "neg");
+      const valorTxt = moneyComSinal(
+        formatoMoeda,
+        valor,
+        isEnt ? "pos" : "neg"
+      );
 
       if (yRight - 16 < margin + 22) {
         const all = pagesRef();
@@ -1085,7 +1064,9 @@ export async function exportarRelatorioPDF({
   const base64 = await pdfDoc.saveAsBase64();
   if (!base64) throw new Error("Falha ao gerar o conteúdo do PDF.");
 
-  const palavrasIgreja = String(nomeIgreja || "Igreja").trim().split(/\s+/);
+  const palavrasIgreja = String(nomeIgreja || "Igreja")
+    .trim()
+    .split(/\s+/);
   const ultimaPalavra = palavrasIgreja[palavrasIgreja.length - 1] || "Igreja";
 
   const igrejaSanitizada = String(ultimaPalavra)
@@ -1110,10 +1091,20 @@ export async function exportarRelatorioPDF({
       url: fileUrl,
       type: "application/pdf",
       showAppsToView: true,
-      failOnCancel: false,
+      failOnCancel: true,
     });
-  } catch {
-    await RNFS.copyFile(cachePath, `${RNFS.DownloadDirectoryPath}/${fileName}`);
+  } catch (err) {
+    if (usuarioCancelouShare(err)) {
+      return fileName;
+    }
+
+    if (RNFS.DownloadDirectoryPath) {
+      const downloadPath = `${RNFS.DownloadDirectoryPath}/${fileName}`;
+      await RNFS.copyFile(cachePath, downloadPath);
+      return fileName;
+    }
+
+    throw err;
   }
 
   return fileName;

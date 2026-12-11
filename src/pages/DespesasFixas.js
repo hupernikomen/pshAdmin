@@ -1,12 +1,10 @@
-// src/pages/DespesasFixas.js
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   View,
   ScrollView,
   StyleSheet,
   TouchableOpacity,
   Modal,
-  Pressable,
   KeyboardAvoidingView,
   Platform,
   RefreshControl,
@@ -16,6 +14,7 @@ import Ionicons from "react-native-vector-icons/Ionicons";
 
 import AppText from "../componentes/AppText";
 import AppTextInput from "../componentes/AppTextInput";
+import AppPicker from "../componentes/AppPicker";
 import SwipeCard from "../componentes/SwipeCard";
 import Load from "../componentes/Load";
 
@@ -29,14 +28,20 @@ import {
   criarDespesaFixa,
   atualizarDespesaFixa,
   excluirDespesaFixa,
+  enriquecerDespesaFixa,
   parseValorFixo,
   normalizarDiaVencimento,
 } from "../services/despesasFixasService";
 
-const CATEGORIAS_BEM = [
-  { id: "consumo", label: "Consumo" },
-  { id: "duravel", label: "Durável" },
+const OPCOES_TIPO_VALOR = [
+  { label: "Valor fixo", value: "fixo" },
+  { label: "Valor variável", value: "variavel" },
 ];
+
+const OPCOES_MINISTERIO = (MINISTERIOS || []).map((m) => ({
+  label: m,
+  value: m,
+}));
 
 function formatarDiasTexto(dias) {
   if (dias === 0) return "Vence hoje";
@@ -53,6 +58,7 @@ export default function DespesasFixas() {
   const { getIgrejaId, podeEditarFinanceiro, igrejaAtiva } = useIgreja();
   const {
     despesasFixas: itens,
+    dadosFinancas,
     CarregarDespesasFixas,
     financasProntas,
   } = useFinanceiro();
@@ -63,7 +69,6 @@ export default function DespesasFixas() {
   const card = colors.card || (dark ? "#1e1e1e" : "#ffffff");
   const bg = colors.background;
   const placeholder = dark ? "#656565ff" : "#b7babcff";
-  const separator = dark ? "#3a3a3a" : "#ececec";
   const danger = colors.negativo || colors.saida || "#DC2626";
   const iconFixa = "#F59E0B";
   const tintFixa = dark ? "#281D10" : "#FFFBEB";
@@ -78,24 +83,32 @@ export default function DespesasFixas() {
   const [modalAberto, setModalAberto] = useState(false);
   const [editandoId, setEditandoId] = useState(null);
   const [nome, setNome] = useState("");
+  const [tipoValor, setTipoValor] = useState("fixo");
   const [valorFixo, setValorFixo] = useState("");
   const [diaVencimento, setDiaVencimento] = useState("10");
-  const [categoriaBem, setCategoriaBem] = useState("consumo");
   const [ministerio, setMinisterio] = useState("");
   const [observacao, setObservacao] = useState("");
-  const [modalMinisterio, setModalMinisterio] = useState(false);
+
+  const ehVariavel = tipoValor === "variavel";
 
   const recarregarContexto = useCallback(async () => {
     if (!igrejaId) return;
     try {
-      await CarregarDespesasFixas?.();
+      await CarregarDespesasFixas?.(dadosFinancas);
     } catch (e) {
       showAlert({
         title: "Erro",
         message: e?.message || "Não foi possível carregar as despesas fixas.",
       });
     }
-  }, [igrejaId, CarregarDespesasFixas, showAlert]);
+  }, [igrejaId, CarregarDespesasFixas, dadosFinancas, showAlert]);
+
+  useEffect(() => {
+    const unsubscribe = navigation.addListener("focus", () => {
+      recarregarContexto().catch(() => {});
+    });
+    return unsubscribe;
+  }, [navigation, recarregarContexto]);
 
   async function onRefresh() {
     setRefreshing(true);
@@ -113,9 +126,9 @@ export default function DespesasFixas() {
     }
     setEditandoId(null);
     setNome("");
+    setTipoValor("fixo");
     setValorFixo("");
     setDiaVencimento("10");
-    setCategoriaBem("consumo");
     setMinisterio("");
     setObservacao("");
     setModalAberto(true);
@@ -129,16 +142,28 @@ export default function DespesasFixas() {
       });
       return;
     }
+    const isVariavel = Boolean(item.valorVariavel);
+
     setEditandoId(item.id);
     setNome(item.nome || "");
+    setTipoValor(isVariavel ? "variavel" : "fixo");
     setValorFixo(
-      item.valorFixo != null ? String(item.valorFixo).replace(".", ",") : ""
+      !isVariavel && item.valorFixo != null
+        ? String(item.valorFixo).replace(".", ",")
+        : ""
     );
     setDiaVencimento(String(item.diaVencimento || 10));
-    setCategoriaBem(item.categoriaBem === "duravel" ? "duravel" : "consumo");
     setMinisterio(item.ministerio || "");
     setObservacao(item.observacao || "");
     setModalAberto(true);
+  }
+
+  function handleSelecionarTipoValor(novoTipo) {
+    if (!novoTipo) return;
+    setTipoValor(novoTipo);
+    if (novoTipo === "variavel") {
+      setValorFixo("");
+    }
   }
 
   async function handleSalvar() {
@@ -147,7 +172,7 @@ export default function DespesasFixas() {
       return;
     }
     const nomeLimpo = nome.trim();
-    const valorNum = parseValorFixo(valorFixo);
+    const valorNum = ehVariavel ? 0 : parseValorFixo(valorFixo);
     const diaNum = parseInt(diaVencimento, 10);
 
     if (!nomeLimpo) {
@@ -157,10 +182,11 @@ export default function DespesasFixas() {
       });
       return;
     }
-    if (!(valorNum > 0)) {
+    if (!ehVariavel && !(valorNum > 0)) {
       showAlert({
         title: "Atenção",
-        message: "Informe um valor fixo maior que zero.",
+        message:
+          "Informe um valor fixo maior que zero ou selecione Valor variável.",
       });
       return;
     }
@@ -178,9 +204,11 @@ export default function DespesasFixas() {
         igrejaId,
         idUsuario: uid,
         nome: nomeLimpo,
+        valorVariavel: ehVariavel,
         valorFixo: valorNum,
         diaVencimento: normalizarDiaVencimento(diaNum),
-        categoriaBem,
+        categoriaBem: "fixa",
+        despesaFixa: true,
         ministerio,
         observacao,
       };
@@ -230,14 +258,22 @@ export default function DespesasFixas() {
   }
 
   function handleRegistrarPagamento(item) {
-    const valorNum = parseValorFixo(item?.valorFixo ?? item?.valor ?? 0);
+    const isVariavel = Boolean(item?.valorVariavel);
+    const valorNum = isVariavel
+      ? 0
+      : parseValorFixo(item?.valorFixo ?? item?.valor ?? 0);
+
     setAbertoId(null);
 
     navigation.navigate("Registro", {
       preencherGasto: {
         tipoMovimento: "saida",
-        tipo: "Fixa",
-        categoriaBem: item?.categoriaBem === "duravel" ? "duravel" : "consumo",
+        tipo: "À vista",
+        condicaoPagamento: "À vista",
+        valorVariavel: isVariavel,
+        categoriaBem: "fixa",
+        despesaFixa: true,
+        despesaFixaId: item?.id || null,
         descricao: item?.nome || "Despesa fixa",
         ministerio: item?.ministerio || "",
         valor: valorNum,
@@ -251,7 +287,10 @@ export default function DespesasFixas() {
   if (!financasProntas && !refreshing) return <Load />;
 
   const bottomPadding = 12;
-  const listaItens = itens || [];
+  const agora = new Date();
+  const listaItens = (itens || []).map((item) =>
+    enriquecerDespesaFixa(item, agora, dadosFinancas || [])
+  );
 
   return (
     <View style={[styles.container, { backgroundColor: bg }]}>
@@ -287,11 +326,14 @@ export default function DespesasFixas() {
               variant="regular"
               style={[styles.emptySub, { color: muted }]}
             >
-              Cadastre despesas recorrentes com valor fixo e dia de vencimento.
+              Cadastre despesas recorrentes com valor fixo ou variável e dia de
+              vencimento.
             </AppText>
           </View>
         ) : (
           listaItens.map((item) => {
+            const isVariavel = Boolean(item.valorVariavel);
+
             const vencStr = item.proximoVencimentoDate
               ? new Date(item.proximoVencimentoDate).toLocaleDateString("pt-BR")
               : `Dia ${item.diaVencimento}`;
@@ -302,6 +344,7 @@ export default function DespesasFixas() {
 
             const subtitulo = [
               statusTexto,
+              isVariavel ? "Valor variável" : null,
               item.observacao ? String(item.observacao).trim() : null,
             ]
               .filter(Boolean)
@@ -342,8 +385,8 @@ export default function DespesasFixas() {
                 tint={tintFixa}
                 title={item.nome}
                 subtitle={subtitulo}
-                value={Number(item.valorFixo) || 0}
-                valueVariant="moeda"
+                value={isVariavel ? "Variável" : Number(item.valorFixo) || 0}
+                valueVariant={isVariavel ? "texto" : "moeda"}
                 actions={actions}
                 open={abertoId === item.id}
                 onOpenChange={(isOpen) =>
@@ -381,7 +424,6 @@ export default function DespesasFixas() {
         </View>
       )}
 
-      {/* Modal de Cadastro / Edição */}
       <Modal
         visible={modalAberto}
         transparent
@@ -411,21 +453,33 @@ export default function DespesasFixas() {
               showsVerticalScrollIndicator={false}
             >
               <AppTextInput
-                label="Nome padrão da despesa"
+                label="Despesa"
                 value={nome}
                 onChangeText={setNome}
                 placeholder="Ex.: Aluguel, Internet, Energia"
                 placeholderTextColor={placeholder}
+                containerStyle={styles.semMargemInferior}
               />
 
-              <AppTextInput
-                label="Valor fixo"
-                value={valorFixo}
-                onChangeText={setValorFixo}
-                keyboardType="decimal-pad"
-                placeholder="0,00"
-                placeholderTextColor={placeholder}
+              <AppPicker
+                label="Tipo de valor"
+                value={tipoValor}
+                options={OPCOES_TIPO_VALOR}
+                onChange={handleSelecionarTipoValor}
+                containerStyle={styles.semMargemInferior}
               />
+
+              {!ehVariavel && (
+                <AppTextInput
+                  label="Valor"
+                  value={valorFixo}
+                  onChangeText={setValorFixo}
+                  keyboardType="decimal-pad"
+                  placeholder="0,00"
+                  placeholderTextColor={placeholder}
+                  containerStyle={styles.semMargemInferior}
+                />
+              )}
 
               <AppTextInput
                 label="Dia de vencimento (1 a 31)"
@@ -434,58 +488,17 @@ export default function DespesasFixas() {
                 keyboardType="number-pad"
                 placeholder="10"
                 placeholderTextColor={placeholder}
+                containerStyle={styles.semMargemInferior}
               />
 
-              <View style={[styles.segment, { backgroundColor: card }]}>
-                {CATEGORIAS_BEM.map((cat) => {
-                  const ativo = categoriaBem === cat.id;
-                  return (
-                    <TouchableOpacity
-                      key={cat.id}
-                      style={[
-                        styles.segmentBtn,
-                        ativo && { backgroundColor: principal },
-                      ]}
-                      onPress={() => setCategoriaBem(cat.id)}
-                    >
-                      <AppText
-                        variant="medium"
-                        style={[
-                          styles.segmentText,
-                          { color: ativo ? "#fff" : muted },
-                        ]}
-                      >
-                        {cat.label}
-                      </AppText>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-
-              <TouchableOpacity
-                style={[styles.selectField, { backgroundColor: card }]}
-                onPress={() => setModalMinisterio(true)}
-                activeOpacity={0.8}
-              >
-                <AppText
-                  variant="regular"
-                  style={[styles.selectLabel, { color: muted }]}
-                >
-                  Ministério (opcional)
-                </AppText>
-                <View style={styles.selectRow}>
-                  <AppText
-                    variant="medium"
-                    style={[
-                      styles.selectValue,
-                      { color: ministerio ? text : muted },
-                    ]}
-                  >
-                    {ministerio || "Nenhum"}
-                  </AppText>
-                  <Ionicons name="chevron-down" size={18} color={muted} />
-                </View>
-              </TouchableOpacity>
+              <AppPicker
+                label="Ministério (opcional)"
+                value={ministerio || null}
+                options={OPCOES_MINISTERIO}
+                clearLabel="Nenhum"
+                onChange={(val) => setMinisterio(val || "")}
+                containerStyle={styles.semMargemInferior}
+              />
 
               <AppTextInput
                 label="Observação (opcional)"
@@ -494,6 +507,7 @@ export default function DespesasFixas() {
                 multiline
                 placeholder="Ex.: Referente ao templo sede"
                 placeholderTextColor={placeholder}
+                containerStyle={styles.semMargemInferior}
               />
 
               <TouchableOpacity
@@ -509,87 +523,6 @@ export default function DespesasFixas() {
             </ScrollView>
           </View>
         </KeyboardAvoidingView>
-      </Modal>
-
-      {/* Modal de Seleção de Ministério */}
-      <Modal
-        visible={modalMinisterio}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setModalMinisterio(false)}
-      >
-        <Pressable
-          style={styles.centerOverlay}
-          onPress={() => setModalMinisterio(false)}
-        >
-          <Pressable
-            style={[styles.minModalCard, { backgroundColor: card }]}
-            onPress={() => {}}
-          >
-            <AppText
-              variant="bold"
-              style={[styles.minModalTitle, { color: text }]}
-            >
-              Ministério
-            </AppText>
-            <ScrollView style={{ maxHeight: 340 }}>
-              <TouchableOpacity
-                style={[
-                  styles.minItem,
-                  {
-                    borderBottomWidth: StyleSheet.hairlineWidth,
-                    borderBottomColor: separator,
-                  },
-                ]}
-                onPress={() => {
-                  setMinisterio("");
-                  setModalMinisterio(false);
-                }}
-              >
-                <AppText
-                  variant="medium"
-                  style={{ color: muted, fontSize: 15 }}
-                >
-                  Nenhum
-                </AppText>
-                {!ministerio && (
-                  <Ionicons name="checkmark" size={18} color={principal} />
-                )}
-              </TouchableOpacity>
-
-              {(MINISTERIOS || []).map((m, idx) => {
-                const ativo = ministerio === m;
-                const ultimo = idx === (MINISTERIOS || []).length - 1;
-                return (
-                  <TouchableOpacity
-                    key={m}
-                    style={[
-                      styles.minItem,
-                      !ultimo && {
-                        borderBottomWidth: StyleSheet.hairlineWidth,
-                        borderBottomColor: separator,
-                      },
-                    ]}
-                    onPress={() => {
-                      setMinisterio(m);
-                      setModalMinisterio(false);
-                    }}
-                  >
-                    <AppText
-                      variant="medium"
-                      style={{ color: text, fontSize: 15 }}
-                    >
-                      {m}
-                    </AppText>
-                    {ativo && (
-                      <Ionicons name="checkmark" size={18} color={principal} />
-                    )}
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          </Pressable>
-        </Pressable>
       </Modal>
     </View>
   );
@@ -650,30 +583,7 @@ const styles = StyleSheet.create({
   },
   modalTitulo: { fontSize: 17 },
   modalForm: { gap: 10, paddingBottom: 32 },
-  segment: {
-    flexDirection: "row",
-    borderRadius: 14,
-    padding: 4,
-  },
-  segmentBtn: {
-    flex: 1,
-    paddingVertical: 10,
-    borderRadius: 10,
-    alignItems: "center",
-  },
-  segmentText: { fontSize: 13 },
-  selectField: {
-    borderRadius: 16,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-  },
-  selectLabel: { fontSize: 11, marginBottom: 4 },
-  selectRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  selectValue: { fontSize: 15 },
+  semMargemInferior: { marginBottom: 0 },
   salvarBtn: {
     height: 50,
     borderRadius: 16,
@@ -682,24 +592,4 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   salvarText: { color: "#fff", fontSize: 15 },
-  centerOverlay: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.55)",
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 20,
-  },
-  minModalCard: {
-    width: "100%",
-    maxWidth: 400,
-    borderRadius: 20,
-    padding: 16,
-  },
-  minModalTitle: { fontSize: 17, marginBottom: 8 },
-  minItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingVertical: 13,
-  },
 });

@@ -1,5 +1,5 @@
 // App.js
-import { useEffect, useContext, useState } from "react";
+import { useEffect, useContext } from "react";
 import {
   StatusBar,
   View,
@@ -10,7 +10,6 @@ import {
 } from "react-native";
 import { NavigationContainer } from "@react-navigation/native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import changeNavigationBarColor from "react-native-navigation-bar-color";
 import Ionicons from "react-native-vector-icons/Ionicons";
 
 import AppAlert from "./src/componentes/AppAlert";
@@ -124,23 +123,9 @@ function AppNavigator() {
   const { tema, ready } = useAppTheme();
   const { colors } = tema;
 
-  const [estabilizado, setEstabilizado] = useState(false);
-
   useEffect(() => {
     verificarAtualizacaoApp();
   }, []);
-
-  useEffect(() => {
-    const barColor = tema.dark ? "#131313" : "#f4f5f7";
-    const lightIcons = !tema.dark;
-
-    try {
-      const result = changeNavigationBarColor(barColor, lightIcons);
-      if (result != null && typeof result.then === "function") {
-        result.catch(() => {});
-      }
-    } catch (e) {}
-  }, [tema.dark]);
 
   const estaCarregandoDados =
     !isSessaoQrAtiva &&
@@ -152,18 +137,7 @@ function AppNavigator() {
   const estaPronto =
     ready && authPronto && sessaoQrPronta && !estaCarregandoDados;
 
-  useEffect(() => {
-    if (estaPronto) {
-      const timer = setTimeout(() => {
-        setEstabilizado(true);
-      }, 150);
-      return () => clearTimeout(timer);
-    } else {
-      setEstabilizado(false);
-    }
-  }, [estaPronto]);
-
-  if (!estaPronto || !estabilizado) {
+  if (!estaPronto) {
     return <Load />;
   }
 

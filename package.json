@@ -32,7 +32,6 @@
     "react-native-fs": "^2.20.0",
     "react-native-image-picker": "^8.2.1",
     "react-native-in-app-review": "^4.4.2",
-    "react-native-navigation-bar-color": "^2.0.2",
     "react-native-pager-view": "^10.0.0",
     "react-native-qrcode-svg": "^6.3.56",
     "react-native-safe-area-context": "^5.9.1",

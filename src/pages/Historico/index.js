@@ -89,11 +89,46 @@ function dentroDoPrazoDeEdicao(item, horasMaximas = PRAZO_MAXIMO_EDICAO_HORAS) {
   return decorridoHoras >= 0 && decorridoHoras < horasMaximas;
 }
 
-function formatarCategoriaBem(item) {
-  const cat = item?.categoriaBem;
+function formatarCondicaoPagamento(item, temParcelaDetalhada = false) {
+  if (item?.tipoMovimento === "entrada") {
+    return item?.tipo || null;
+  }
+
+  const bruto = String(
+    item?.condicaoPagamento || item?.tipo || item?.raw?.condicaoPagamento || item?.raw?.tipo || ""
+  ).trim();
+
+  if (bruto === "Parcelado" || bruto === "Parcelada" || Number(item?.quantidadeParcelas) > 1) {
+    return temParcelaDetalhada ? null : "Parcelado";
+  }
+
+  if (bruto === "À vista" || bruto === "Avulsa" || bruto === "Fixa" || bruto) {
+    return "À vista";
+  }
+
+  return null;
+}
+
+function formatarNaturezaDespesa(item) {
+  if (item?.tipoMovimento !== "saida") return null;
+
+  const cat =
+    item?.categoriaBem ||
+    item?.raw?.categoriaBem ||
+    (item?.despesaFixa || item?.raw?.despesaFixa || item?.tipo === "Fixa" || item?.raw?.tipo === "Fixa"
+      ? "fixa"
+      : null);
+
   if (cat === "consumo") return "Consumo";
   if (cat === "duravel") return "Durável";
+  if (cat === "fixa") return "Fixa";
   return null;
+}
+
+function formatarFormaRecebimento(item) {
+  if (item?.tipoMovimento !== "entrada") return null;
+  const forma = String(item?.formaRecebimento || item?.raw?.formaRecebimento || "").trim();
+  return forma || null;
 }
 
 function obterNomeResponsavelRegistro(item, contextoUsuario = {}) {
@@ -235,8 +270,10 @@ function formatarSubtituloHistorico(item, formatoMoeda, contextoUsuario = {}) {
       ? `Parcela ${item.parcelaNumero}/${item.parcelaTotal}`
       : null;
 
+  const condicaoLabel = formatarCondicaoPagamento(item, Boolean(textoParcela));
+  const naturezaLabel = formatarNaturezaDespesa(item);
+  const formaRecebimentoLabel = formatarFormaRecebimento(item);
   const origem = textoOrigem(item);
-  const categoriaLabel = formatarCategoriaBem(item);
 
   const temSaldoRegistrado =
     !item.ocultarDizimista &&
@@ -254,9 +291,10 @@ function formatarSubtituloHistorico(item, formatoMoeda, contextoUsuario = {}) {
 
   return [
     dataStr,
-    item.tipo,
-    categoriaLabel,
+    condicaoLabel,
+    naturezaLabel,
     textoParcela,
+    formaRecebimentoLabel ? `Via ${formaRecebimentoLabel}` : null,
     origem ? `Pago: ${origem}` : null,
     textoSaldoMomento,
     textoResponsavel,
@@ -850,4 +888,3 @@ export default function Historico() {
     </View>
   );
 }
-

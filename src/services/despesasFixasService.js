@@ -1,4 +1,3 @@
-// src/services/despesasFixasService.js
 import { db } from "../firebaseConnection";
 import {
   collection,
@@ -39,27 +38,133 @@ export function inicioDoDiaMs(data = new Date()) {
   return d.getTime();
 }
 
-/**
- * Calcula a próxima data de vencimento a partir de hoje (ou de uma data de referência)
- * com base no dia fixo do mês (1 a 31). Se o dia já passou neste mês, usa o próximo mês.
- */
-export function calcularProximoVencimento(diaVencimento, referencia = new Date()) {
+function normalizarTexto(texto) {
+  return String(texto || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase();
+}
+
+function extrairDatasPagamentosSaida(item) {
+  if (!item || item.tipoMovimento !== "saida") return [];
+
+  const datas = [];
+  const pagosArr = Array.isArray(item.valoresPagos) ? item.valoresPagos : [];
+  for (const p of pagosArr) {
+    const val = Number(p?.valor) || 0;
+    const ts = Number(p?.data || p?.pagoEm || p?.dataPagamento || 0);
+    if (val > 0 && ts > 0) datas.push(ts);
+  }
+
+  if (datas.length > 0) return datas;
+
+  const pagoTotal =
+    Number(item.valorPagoTotal) ||
+    (item.status === "quitada" || item.status === "paga"
+      ? Number(item.valorTotal || item.valor || 0)
+      : 0);
+
+  const fallbackTs = Number(
+    item.data || item.ultimoPagamentoEm || item.createdAt || item.reg || 0
+  );
+
+  if (pagoTotal > 0 && fallbackTs > 0) {
+    datas.push(fallbackTs);
+  }
+
+  return datas;
+}
+
+export function despesaFixaJaPagaNoCiclo(
+  docItem,
+  vencimentoAlvo,
+  dadosFinancas = []
+) {
+  if (!docItem || !vencimentoAlvo || !Array.isArray(dadosFinancas)) {
+    return false;
+  }
+
+  const alvoDate = new Date(vencimentoAlvo);
+  if (Number.isNaN(alvoDate.getTime())) return false;
+
+  const alvoAno = alvoDate.getFullYear();
+  const alvoMes = alvoDate.getMonth();
+  const nomeFixaNorm = normalizarTexto(docItem.nome);
+  const fixaId = docItem.id ? String(docItem.id) : null;
+
+  return dadosFinancas.some((lancamento) => {
+    if (!lancamento || lancamento.tipoMovimento !== "saida") return false;
+
+    const batePorId =
+      Boolean(fixaId) &&
+      (String(lancamento.despesaFixaId || "") === fixaId ||
+        String(lancamento.origemContaId || "") === fixaId);
+
+    const descLancNorm = normalizarTexto(
+      lancamento.descricao || lancamento.nome || ""
+    );
+    const batePorDescricao =
+      Boolean(nomeFixaNorm) &&
+      descLancNorm.length > 0 &&
+      descLancNorm === nomeFixaNorm;
+
+    if (!batePorId && !batePorDescricao) return false;
+
+    const datasPag = extrairDatasPagamentosSaida(lancamento);
+    if (datasPag.length === 0) return false;
+
+    return datasPag.some((ts) => {
+      const dtPag = new Date(Number(ts));
+      if (Number.isNaN(dtPag.getTime())) return false;
+      return (
+        dtPag.getFullYear() === alvoAno && dtPag.getMonth() === alvoMes
+      );
+    });
+  });
+}
+
+function criarDataNoMes(ano, mesIndice, diaDesejado) {
+  const dt = new Date(ano, mesIndice, 1);
+  const ultimoDiaDoMes = new Date(
+    dt.getFullYear(),
+    dt.getMonth() + 1,
+    0
+  ).getDate();
+  const diaEfetivo = Math.min(diaDesejado, ultimoDiaDoMes);
+  const resultado = new Date(dt.getFullYear(), dt.getMonth(), diaEfetivo);
+  resultado.setHours(0, 0, 0, 0);
+  return resultado;
+}
+
+export function calcularProximoVencimento(
+  diaVencimento,
+  referencia = new Date(),
+  docItem = null,
+  dadosFinancas = []
+) {
   const diaDesejado = normalizarDiaVencimento(diaVencimento);
   const base = new Date(referencia);
   base.setHours(0, 0, 0, 0);
 
-  const criarDataNoMes = (ano, mesIndice) => {
-    const ultimoDiaDoMes = new Date(ano, mesIndice + 1, 0).getDate();
-    const diaEfetivo = Math.min(diaDesejado, ultimoDiaDoMes);
-    const dt = new Date(ano, mesIndice, diaEfetivo);
-    dt.setHours(0, 0, 0, 0);
-    return dt;
-  };
+  const anoBase = base.getFullYear();
+  const mesBase = base.getMonth();
 
-  let alvo = criarDataNoMes(base.getFullYear(), base.getMonth());
+  // Dia menor que hoje -> já passou neste mês, vai para o mês seguinte.
+  // Dia maior ou igual a hoje -> começa neste mês.
+  let offsetMes = diaDesejado < base.getDate() ? 1 : 0;
+  let alvo = criarDataNoMes(anoBase, mesBase + offsetMes, diaDesejado);
+
   if (alvo.getTime() < base.getTime()) {
-    alvo = criarDataNoMes(base.getFullYear(), base.getMonth() + 1);
+    offsetMes += 1;
+    alvo = criarDataNoMes(anoBase, mesBase + offsetMes, diaDesejado);
   }
+
+  if (docItem && despesaFixaJaPagaNoCiclo(docItem, alvo, dadosFinancas)) {
+    offsetMes += 1;
+    alvo = criarDataNoMes(anoBase, mesBase + offsetMes, diaDesejado);
+  }
+
   return alvo;
 }
 
@@ -70,23 +175,44 @@ export function calcularDiasAteVencimento(dataVencimento, referencia = new Date(
   return Math.round((alvoMs - hojeMs) / msPorDia);
 }
 
-export function enriquecerDespesaFixa(docItem, referencia = new Date()) {
+export function enriquecerDespesaFixa(
+  docItem,
+  referencia = new Date(),
+  dadosFinancas = []
+) {
   const diaVencimento = normalizarDiaVencimento(docItem?.diaVencimento);
   const proximoVencimentoDate = calcularProximoVencimento(
     diaVencimento,
-    referencia
+    referencia,
+    docItem,
+    dadosFinancas
   );
   const diasRestantes = calcularDiasAteVencimento(
     proximoVencimentoDate,
     referencia
   );
 
+  const valorNum = parseValorFixo(docItem?.valorFixo);
+  const valorVariavel =
+    typeof docItem?.valorVariavel === "boolean"
+      ? docItem.valorVariavel
+      : valorNum <= 0;
+
+  const categoriaBem =
+    docItem?.categoriaBem === "duravel"
+      ? "duravel"
+      : docItem?.categoriaBem === "fixa" || docItem?.despesaFixa
+      ? "fixa"
+      : "consumo";
+
   return {
     ...docItem,
     nome: String(docItem?.nome || "").trim(),
-    valorFixo: parseValorFixo(docItem?.valorFixo),
+    valorVariavel,
+    valorFixo: valorVariavel ? 0 : valorNum,
     diaVencimento,
-    categoriaBem: docItem?.categoriaBem === "duravel" ? "duravel" : "consumo",
+    categoriaBem,
+    despesaFixa: true,
     ministerio: docItem?.ministerio || "",
     observacao: docItem?.observacao || "",
     ativo: docItem?.ativo !== false,
@@ -99,10 +225,11 @@ export function enriquecerDespesaFixa(docItem, referencia = new Date()) {
 export function filtrarAlertasVencimento(
   itens,
   diasLimite = DIAS_ALERTA_PADRAO,
-  referencia = new Date()
+  referencia = new Date(),
+  dadosFinancas = []
 ) {
   return (itens || [])
-    .map((item) => enriquecerDespesaFixa(item, referencia))
+    .map((item) => enriquecerDespesaFixa(item, referencia, dadosFinancas))
     .filter(
       (item) =>
         item.ativo &&
@@ -112,24 +239,29 @@ export function filtrarAlertasVencimento(
     .sort((a, b) => a.diasRestantes - b.diasRestantes);
 }
 
-export async function listarDespesasFixas(igrejaId) {
+export async function listarDespesasFixas(igrejaId, dadosFinancas = []) {
   if (!igrejaId) return [];
   const q = query(collection(db, COLECAO), where("igrejaId", "==", igrejaId));
   const snap = await getDocs(q);
   return snap.docs
-    .map((d) => enriquecerDespesaFixa({ id: d.id, ...d.data() }))
+    .map((d) =>
+      enriquecerDespesaFixa({ id: d.id, ...d.data() }, new Date(), dadosFinancas)
+    )
     .sort((a, b) => a.diasRestantes - b.diasRestantes);
 }
 
 export async function criarDespesaFixa(payload) {
   const agora = Date.now();
+  const valorVariavel = Boolean(payload.valorVariavel);
   const docData = {
     igrejaId: payload.igrejaId,
     idUsuario: payload.idUsuario || null,
     nome: String(payload.nome || "").trim(),
-    valorFixo: parseValorFixo(payload.valorFixo),
+    valorVariavel,
+    valorFixo: valorVariavel ? 0 : parseValorFixo(payload.valorFixo),
     diaVencimento: normalizarDiaVencimento(payload.diaVencimento),
-    categoriaBem: payload.categoriaBem === "duravel" ? "duravel" : "consumo",
+    categoriaBem: payload.categoriaBem === "duravel" ? "duravel" : "fixa",
+    despesaFixa: true,
     ministerio: payload.ministerio || "",
     observacao: String(payload.observacao || "").trim(),
     ativo: payload.ativo !== false,
@@ -141,10 +273,14 @@ export async function criarDespesaFixa(payload) {
 }
 
 export async function atualizarDespesaFixa(id, payload) {
+  const valorVariavel =
+    payload.valorVariavel !== undefined ? Boolean(payload.valorVariavel) : undefined;
+
   const dadosAtualizados = {
     ...(payload.nome !== undefined ? { nome: String(payload.nome).trim() } : {}),
+    ...(valorVariavel !== undefined ? { valorVariavel } : {}),
     ...(payload.valorFixo !== undefined
-      ? { valorFixo: parseValorFixo(payload.valorFixo) }
+      ? { valorFixo: valorVariavel ? 0 : parseValorFixo(payload.valorFixo) }
       : {}),
     ...(payload.diaVencimento !== undefined
       ? { diaVencimento: normalizarDiaVencimento(payload.diaVencimento) }
@@ -152,7 +288,7 @@ export async function atualizarDespesaFixa(id, payload) {
     ...(payload.categoriaBem !== undefined
       ? {
           categoriaBem:
-            payload.categoriaBem === "duravel" ? "duravel" : "consumo",
+            payload.categoriaBem === "duravel" ? "duravel" : "fixa",
         }
       : {}),
     ...(payload.ministerio !== undefined

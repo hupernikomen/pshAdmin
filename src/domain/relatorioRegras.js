@@ -1,0 +1,72 @@
+/**
+ * Regras puras de Relatório Financeiro (sem React, sem RN/PDF-lib e sem dependência circular).
+ */
+import { isMovimentoDizimo } from "./dizimosRegras";
+
+export function arredRelatorio(v) {
+  return Math.round((Number(v) || 0) * 100) / 100;
+}
+
+export function normalizarTextoRelatorio(v) {
+  return String(v ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase();
+}
+
+export function classificarGrupoEntrada(item) {
+  if (!item || item.tipoMovimento !== "entrada") return "outros";
+  if (isMovimentoDizimo(item)) return "dizimos";
+
+  const t = normalizarTextoRelatorio(item.tipo);
+  if (t.includes("oferta")) return "ofertas";
+  if (t.includes("campanha")) return "campanhas";
+  if (t.includes("venda")) return "vendas";
+  return "outros";
+}
+
+export function classificarCategoriaSaida(item) {
+  if (!item || item.tipoMovimento !== "saida") return null;
+
+  const cat = normalizarTextoRelatorio(item?.categoriaBem);
+  if (cat === "consumo") return "consumo";
+  if (cat === "duravel") return "duravel";
+  if (cat === "fixa" || Boolean(item?.despesaFixa)) return "fixa";
+
+  const tipo = normalizarTextoRelatorio(item?.tipo);
+  if (tipo.includes("fixa")) return "fixa";
+  return null;
+}
+
+/**
+ * Calcula o caixa livre subtraindo o total reservado em caixinhas do saldo atual.
+ */
+export function calcularCaixaLivreRelatorio(saldoAtual, totalReservas) {
+  return arredRelatorio((Number(saldoAtual) || 0) - (Number(totalReservas) || 0));
+}
+
+/**
+ * Gera a série mensal de dízimos para `mesesChaves` (ex.: ["2026-05", ..., "2026-10"]).
+ */
+export function mapearDizimosPorMeses(lista, mesesChaves = []) {
+  const mapa = {};
+  const setMeses = new Set(mesesChaves);
+
+  (lista || []).forEach((item) => {
+    if (!isMovimentoDizimo(item)) return;
+    const ts = Number(item?.data || item?.createdAt || item?.reg || 0);
+    if (!ts) return;
+
+    const dt = new Date(ts);
+    if (Number.isNaN(dt.getTime())) return;
+
+    const keyMes = `${dt.getFullYear()}-${String(dt.getMonth()).padStart(2, "0")}`;
+    if (!setMeses.has(keyMes)) return;
+
+    const valor = Number(item?.valorRecebidoTotal) || 0;
+    mapa[keyMes] = arredRelatorio((mapa[keyMes] || 0) + valor);
+  });
+
+  return mapa;
+}

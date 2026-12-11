@@ -1,0 +1,127 @@
+/**
+ * Regras puras de cálculo de saldo (sem React, sem Firestore e sem dependência circular).
+ * Centraliza saldo realizado, saldo anterior, saldo disponível (caixa livre) e projeção.
+ */
+
+export function arred(v) {
+  return Math.round((Number(v) || 0) * 100) / 100;
+}
+
+export function fimDoDiaTs(d = new Date()) {
+  const x = new Date(d);
+  x.setHours(23, 59, 59, 999);
+  return x.getTime();
+}
+
+export function dataDoItem(item) {
+  return Number(item?.data || item?.createdAt || item?.reg || 0) || 0;
+}
+
+/**
+ * Entradas realizadas até `limiteTs` (pela data de cada recebimento ou do item).
+ * Ignora lançamentos de "Saldo inicial" quando tratados separadamente.
+ */
+export function valorRealizadoEntradaAte(item, limiteTs, { incluirSaldoInicial = true } = {}) {
+  if (item?.tipoMovimento !== "entrada") return 0;
+  if (!incluirSaldoInicial && item?.tipo === "Saldo inicial") return 0;
+
+  const recebidos = Array.isArray(item.valoresRecebidos)
+    ? item.valoresRecebidos
+    : [];
+
+  if (recebidos.length > 0) {
+    return recebidos.reduce((acc, r) => {
+      const ts = Number(r.data || 0);
+      if (ts && ts <= limiteTs) return acc + (Number(r.valor) || 0);
+      return acc;
+    }, 0);
+  }
+
+  const ts = dataDoItem(item);
+  if (ts && ts <= limiteTs) return Number(item.valorRecebidoTotal) || 0;
+  return 0;
+}
+
+/**
+ * Saídas realizadas até `limiteTs` (pela data de cada pagamento ou parcela paga).
+ */
+export function valorRealizadoSaidaAte(item, limiteTs) {
+  if (item?.tipoMovimento !== "saida") return 0;
+
+  const pagos = Array.isArray(item.valoresPagos) ? item.valoresPagos : [];
+  if (pagos.length > 0) {
+    return pagos.reduce((acc, p) => {
+      const ts = Number(p.data || 0);
+      if (ts && ts <= limiteTs) return acc + (Number(p.valor) || 0);
+      return acc;
+    }, 0);
+  }
+
+  const parcelas = Array.isArray(item.parcelas) ? item.parcelas : [];
+  const pagas = parcelas.filter(
+    (p) => p.status === "paga" || p.status === "quitada" || !!p.pago
+  );
+  if (pagas.length > 0) {
+    return pagas.reduce((acc, p) => {
+      const ts = Number(p.dataPagamento || p.pagoEm || p.data || 0);
+      if (ts && ts <= limiteTs) return acc + (Number(p.valor) || 0);
+      return acc;
+    }, 0);
+  }
+
+  const ts = dataDoItem(item);
+  if (ts && ts <= limiteTs) return Number(item.valorPagoTotal) || 0;
+  return 0;
+}
+
+/**
+ * Saldo realizado acumulado até `limiteTs` (por padrão, fim do dia de hoje).
+ */
+export function calcularSaldoRealizado(lista, limiteTs = fimDoDiaTs()) {
+  let total = 0;
+
+  (lista || []).forEach((item) => {
+    if (item?.tipoMovimento === "entrada") {
+      total += valorRealizadoEntradaAte(item, limiteTs, {
+        incluirSaldoInicial: true,
+      });
+    } else if (item?.tipoMovimento === "saida") {
+      total -= valorRealizadoSaidaAte(item, limiteTs);
+    }
+  });
+
+  return arred(total);
+}
+
+/**
+ * Saldo anterior do mês a partir do saldo atual e das entradas/saídas do mês.
+ */
+export function calcularSaldoAnteriorMes(saldoAtual, entradasMes, saidasMes) {
+  return arred(
+    (Number(saldoAtual) || 0) -
+      (Number(entradasMes) || 0) +
+      (Number(saidasMes) || 0)
+  );
+}
+
+/**
+ * Caixa livre (saldo realizado descontando o total reservado nas caixinhas).
+ */
+export function calcularSaldoDisponivel(saldoRealizado, totalReservado) {
+  return arred((Number(saldoRealizado) || 0) - (Number(totalReservado) || 0));
+}
+
+/**
+ * Saldo projetado considerando contas a receber e a pagar.
+ */
+export function calcularSaldoProjetado(
+  saldoBase,
+  totalAReceber = 0,
+  totalAPagar = 0
+) {
+  return arred(
+    (Number(saldoBase) || 0) +
+      (Number(totalAReceber) || 0) -
+      (Number(totalAPagar) || 0)
+  );
+}

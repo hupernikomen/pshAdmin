@@ -2,7 +2,10 @@
  * RESPONSABILIDADE DESTE CONTEXTO:
  * Gerencia todas as operações financeiras, saldos, reservas, despesas fixas e lixeira da igreja ativa:
  * - Busca e mantém o histórico de registros financeiros (entradas, saídas e movimentos informativos de caixinha)
- * - Calcula saldo realizado, saldo disponível (caixa livre), a receber, a pagar e projeções
+ * - Delega o cálculo de saldo realizado, disponível e projetado para src/domain/saldoRegras.js
+ * - Delega regras puras de caixinhas e reserva de emergência para src/domain/caixinhasRegras.js
+ * - Delega cálculo de pendências futuras para src/domain/despesasFuturasRegras.js
+ * - Delega avaliação de status de liberação de relatórios para src/domain/planoRegras.js
  * - Gerencia Caixinhas e Reservas (carregar, criar, depositar, retirar, excluir, configurar e autocriar reserva)
  * - Gerencia Despesas Fixas da igreja ativa
  * - Controla registros enviados para a Lixeira
@@ -14,6 +17,7 @@ import React, {
   useState,
   useContext,
   useRef,
+  useMemo,
 } from "react";
 import { db } from "../firebaseConnection";
 import {
@@ -32,8 +36,17 @@ import { IgrejaContext } from "./IgrejaContext";
 import {
   arred as arredondarMoney,
   calcularSaldoRealizado,
-  totaisPendentes,
-} from "../utils/financeiro";
+  calcularSaldoDisponivel,
+  calcularSaldoProjetado,
+} from "../domain/saldoRegras";
+import {
+  NOME_RESERVA_EMERGENCIA,
+  chaveMesCaixinha,
+  isReservaEmergencia,
+  calcularTotalReservado,
+} from "../domain/caixinhasRegras";
+import { totaisPendentesDespesas } from "../domain/despesasFuturasRegras";
+import { avaliarStatusRelatorioIgreja } from "../domain/planoRegras";
 import {
   listarDespesasFixas,
   enriquecerDespesaFixa,
@@ -41,12 +54,10 @@ import {
 
 export const FinanceiroContext = createContext({});
 
-export const NOME_RESERVA_EMERGENCIA = "Reserva de emergência";
+export { NOME_RESERVA_EMERGENCIA };
 
 export function chaveMesAtual(data = new Date()) {
-  const ano = data.getFullYear();
-  const mes = String(data.getMonth() + 1).padStart(2, "0");
-  return `${ano}-${mes}`;
+  return chaveMesCaixinha(data);
 }
 
 export function FinanceiroProvider({ children }) {
@@ -73,12 +84,17 @@ export function FinanceiroProvider({ children }) {
 
   const criandoReservaRef = useRef(false);
 
+  const statusRelatorio = useMemo(
+    () => avaliarStatusRelatorioIgreja(igrejaAtiva),
+    [igrejaAtiva]
+  );
+
   function getUserId() {
     return uid || user?.uid || null;
   }
 
   function podeGerarPdf() {
-    return true;
+    return Boolean(statusRelatorio.liberado);
   }
 
   useEffect(() => {
@@ -96,10 +112,10 @@ export function FinanceiroProvider({ children }) {
     (async () => {
       setFinancasProntas(false);
       try {
+        const listaHist = await HistoricoMovimentos();
         await Promise.all([
-          HistoricoMovimentos(),
           CarregarCaixinhas(),
-          CarregarDespesasFixas(),
+          CarregarDespesasFixas(listaHist),
         ]);
       } finally {
         if (!cancelled) setFinancasProntas(true);
@@ -111,7 +127,7 @@ export function FinanceiroProvider({ children }) {
     };
   }, [igrejaAtiva?.id]);
 
-  async function CarregarDespesasFixas() {
+  async function CarregarDespesasFixas(listaFinancas = dadosFinancas) {
     const igrejaId = getIgrejaId();
     if (!igrejaId) {
       setDespesasFixas([]);
@@ -119,9 +135,9 @@ export function FinanceiroProvider({ children }) {
     }
 
     try {
-      const lista = await listarDespesasFixas(igrejaId);
+      const lista = await listarDespesasFixas(igrejaId, listaFinancas);
       const enriquecidas = (lista || []).map((item) =>
-        enriquecerDespesaFixa(item)
+        enriquecerDespesaFixa(item, new Date(), listaFinancas)
       );
       setDespesasFixas(enriquecidas);
       return enriquecidas;
@@ -216,9 +232,7 @@ export function FinanceiroProvider({ children }) {
   }
 
   async function garantirReservaEmergencia(igrejaId, listaAtual) {
-    const jaExiste = (listaAtual || []).some(
-      (c) => c.nome === NOME_RESERVA_EMERGENCIA
-    );
+    const jaExiste = (listaAtual || []).some(isReservaEmergencia);
     if (jaExiste) return null;
 
     if (criandoReservaRef.current) return null;
@@ -292,8 +306,7 @@ export function FinanceiroProvider({ children }) {
       }
 
       setCaixinhas(lista);
-      const total = lista.reduce((acc, c) => acc + (Number(c.valor) || 0), 0);
-      setTotalReservado(arredondarMoney(total));
+      setTotalReservado(calcularTotalReservado(lista));
       return lista;
     } catch (e2) {
       console.log("Erro geral CarregarCaixinhas:", e2);
@@ -311,9 +324,7 @@ export function FinanceiroProvider({ children }) {
 
     const valor = arredondarMoney(valorInicial);
     if (valor > 0) {
-      const disponivel = arredondarMoney(
-        (Number(saldo) || 0) - (Number(totalReservado) || 0)
-      );
+      const disponivel = calcularSaldoDisponivel(saldo, totalReservado);
       if (valor > disponivel + 0.001) {
         throw new Error(
           "Valor maior que o caixa geral disponível para reservar."
@@ -352,9 +363,7 @@ export function FinanceiroProvider({ children }) {
     const v = arredondarMoney(valor);
     if (v <= 0) throw new Error("Valor inválido.");
 
-    const disponivel = arredondarMoney(
-      (Number(saldo) || 0) - (Number(totalReservado) || 0)
-    );
+    const disponivel = calcularSaldoDisponivel(saldo, totalReservado);
     if (v > disponivel + 0.001) {
       throw new Error(
         "Valor maior que o caixa geral disponível para reservar."
@@ -415,7 +424,7 @@ export function FinanceiroProvider({ children }) {
   async function ConfigurarReservaEmergencia(diaDoMes, valorMensal) {
     if (!podeEditarFinanceiro()) throw new Error("Sem permissão.");
 
-    const cx = caixinhas.find((c) => c.nome === NOME_RESERVA_EMERGENCIA);
+    const cx = caixinhas.find(isReservaEmergencia);
     if (!cx) throw new Error("Caixinha Reserva de emergência não encontrada.");
 
     const diaLimpo =
@@ -436,7 +445,7 @@ export function FinanceiroProvider({ children }) {
   async function RegistrarDecisaoReservaMes(cicloChave, acao = "reservado") {
     if (!podeEditarFinanceiro()) throw new Error("Sem permissão.");
 
-    const cx = caixinhas.find((c) => c.nome === NOME_RESERVA_EMERGENCIA);
+    const cx = caixinhas.find(isReservaEmergencia);
     if (!cx) throw new Error("Caixinha Reserva de emergência não encontrada.");
 
     await updateDoc(doc(db, "caixinhas", cx.id), {
@@ -489,13 +498,13 @@ export function FinanceiroProvider({ children }) {
     maximumFractionDigits: 2,
   });
 
-  const saldoDisponivel = arredondarMoney(
-    (Number(saldo) || 0) - (Number(totalReservado) || 0)
-  );
+  const saldoDisponivel = calcularSaldoDisponivel(saldo, totalReservado);
 
-  const { totalAReceber, totalAPagar } = totaisPendentes(dadosFinancas);
-  const saldoProjetado = arredondarMoney(
-    (Number(saldo) || 0) + totalAReceber - totalAPagar
+  const { totalAReceber, totalAPagar } = totaisPendentesDespesas(dadosFinancas);
+  const saldoProjetado = calcularSaldoProjetado(
+    saldo,
+    totalAReceber,
+    totalAPagar
   );
 
   const totalDespesasFixas = arredondarMoney(
@@ -547,6 +556,7 @@ export function FinanceiroProvider({ children }) {
         ConfigurarReservaEmergencia,
         RegistrarDecisaoReservaMes,
         podeGerarPdf,
+        statusRelatorio,
       }}
     >
       {children}

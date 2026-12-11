@@ -6,7 +6,7 @@ export async function verificarAtualizacaoApp() {
   if (Platform.OS !== "android") return;
 
   try {
-    const inAppUpdates = new SpInAppUpdates(true);
+    const inAppUpdates = new SpInAppUpdates(__DEV__);
     const result = await inAppUpdates.checkNeedsUpdate();
 
     if (!result?.shouldUpdate) return;

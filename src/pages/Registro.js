@@ -1,11 +1,10 @@
 /**
  * RESPONSABILIDADE DESTE ARQUIVO (Page):
  * Tela de Cadastro de Novos Lançamentos (Entradas e Saídas).
- * - Permite registrar dízimos, ofertas, despesas fixas, avulsas ou compras parceladas.
- * - Classifica saídas como "consumo" (padrão) ou "duravel" para análises de projeção via Picker.
+ * - Permite registrar dízimos, ofertas, despesas (À vista ou Parcelado) e classificá-las por natureza (Consumo, Durável ou Fixa).
  * - Suporta forma de recebimento (Pix ou Espécie) nas entradas, vinculação de ministérios,
  *   seleção de caixinhas elegíveis via Picker após o valor e upload de recibos.
- * - Trata preenchimento automático caso o lançamento venha de uma projeção de gastos.
+ * - Trata preenchimento automático caso o lançamento venha de uma projeção de gastos ou vencimento.
  */
 import { useState, useEffect, useMemo, useRef } from "react";
 import {
@@ -22,13 +21,19 @@ import { useTheme, useNavigation, useRoute } from "@react-navigation/native";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { launchImageLibrary } from "react-native-image-picker";
 import { db } from "../firebaseConnection";
-import { collection, addDoc, deleteDoc, doc } from "firebase/firestore";
+import {
+  collection,
+  addDoc,
+  deleteDoc,
+  doc,
+  getDoc,
+  updateDoc,
+} from "firebase/firestore";
 import Load from "../componentes/Load";
 import Ionicons from "react-native-vector-icons/Ionicons";
 import { useAuth } from "../context/AuthContext";
 import { useAppAlert } from "../context/AlertContext";
 import { MINISTERIOS } from "../constants/ministerios";
-import { verificarStatusAssinatura } from "../utils/assinatura";
 import AppText from "../componentes/AppText";
 import AppTextInput from "../componentes/AppTextInput";
 import AppPicker from "../componentes/AppPicker";
@@ -56,13 +61,18 @@ const TIPOS_ENTRADA = [
   { id: "Outros", exemplo: "Doações, etc." },
 ];
 
-const TIPOS_SAIDA = [
-  { id: "Fixa", exemplo: "Energia, internet, aluguel, prebenda, etc." },
-  { id: "Avulsa", exemplo: "Manutenção, material de limpeza, serviços, etc." },
-  { id: "Parcelada", exemplo: "Compras no cartão ou acordadas." },
+const CONDICOES_PAGAMENTO = [
+  {
+    id: "À vista",
+    exemplo: "Pagamento único realizado na data do lançamento.",
+  },
+  {
+    id: "Parcelado",
+    exemplo: "Compras no cartão ou acordos divididos em parcelas.",
+  },
 ];
 
-const CATEGORIAS_BEM = [
+const NATUREZAS_DESPESA = [
   {
     id: "consumo",
     label: "Consumo",
@@ -71,7 +81,12 @@ const CATEGORIAS_BEM = [
   {
     id: "duravel",
     label: "Durável",
-    descricao: "Bens que duram anos",
+    descricao: "Bens que duram anos; não entram na base de consumo.",
+  },
+  {
+    id: "fixa",
+    label: "Fixa",
+    descricao: "Despesa mensal contínua (energia, água, internet, aluguel, prebenda).",
   },
 ];
 
@@ -99,6 +114,27 @@ function formatarValorParaInput(valorBruto) {
   return Number(num).toFixed(2).replace(".", ",");
 }
 
+function calcularProximoVencimentoFixa(diaVencimento, dataBaseTs = Date.now()) {
+  const dia = Math.max(1, Math.min(31, Number(diaVencimento) || 10));
+  const base = new Date(Number(dataBaseTs) || Date.now());
+  const proximoMes = new Date(base.getFullYear(), base.getMonth() + 1, 1);
+  const ultimoDiaProximoMes = new Date(
+    proximoMes.getFullYear(),
+    proximoMes.getMonth() + 1,
+    0
+  ).getDate();
+  const diaAjustado = Math.min(dia, ultimoDiaProximoMes);
+  return new Date(
+    proximoMes.getFullYear(),
+    proximoMes.getMonth(),
+    diaAjustado,
+    12,
+    0,
+    0,
+    0
+  ).getTime();
+}
+
 export default function Registro() {
   const { colors, dark } = useTheme();
   const navigation = useNavigation();
@@ -112,6 +148,7 @@ export default function Registro() {
     setLoad,
     HistoricoMovimentos,
     ResumoFinanceiro,
+    CarregarDespesasFixas,
     caixinhas,
     saldoDisponivel,
     RetirarDaCaixinha,
@@ -154,14 +191,27 @@ export default function Registro() {
 
   const [veioDaProjecao, setVeioDaProjecao] = useState(false);
   const [projecaoId, setProjecaoId] = useState(null);
+  const [despesaFixaId, setDespesaFixaId] = useState(null);
+  const [origemContaId, setOrigemContaId] = useState(null);
+  const [parcelaNumeroOrigem, setParcelaNumeroOrigem] = useState(null);
 
   useEffect(() => {
     const gasto = route.params?.preencherGasto;
     if (gasto) {
       const mov = gasto.tipoMovimento || "saida";
       setTipoMovimento(mov);
-      setTipo(gasto.tipo || (mov === "saida" ? "Avulsa" : null));
-      setCategoriaBem(gasto.categoriaBem === "duravel" ? "duravel" : "consumo");
+      setTipo(
+        mov === "saida"
+          ? gasto.tipo === "Parcelado" || gasto.tipo === "Parcelada"
+            ? "Parcelado"
+            : "À vista"
+          : gasto.tipo || null
+      );
+      setCategoriaBem(
+        ["duravel", "fixa"].includes(gasto.categoriaBem)
+          ? gasto.categoriaBem
+          : "consumo"
+      );
       setDescricao(gasto.descricao || "");
       setMinisterio(normalizarMinisterioOpcao(gasto.ministerio));
       setObservacao(gasto.observacao || "");
@@ -190,10 +240,16 @@ export default function Registro() {
 
       setVeioDaProjecao(Boolean(gasto.veioDaProjecao));
       setProjecaoId(gasto.projecaoId || null);
+      setDespesaFixaId(gasto.despesaFixaId || null);
+      setOrigemContaId(gasto.origemContaId || null);
+      setParcelaNumeroOrigem(gasto.parcelaNumero ?? null);
     } else {
       setCategoriaBem("consumo");
       setVeioDaProjecao(false);
       setProjecaoId(null);
+      setDespesaFixaId(null);
+      setOrigemContaId(null);
+      setParcelaNumeroOrigem(null);
     }
   }, [route.params]);
 
@@ -211,7 +267,8 @@ export default function Registro() {
     return () => sub.remove();
   }, []);
 
-  const listaTipos = tipoMovimento === "entrada" ? TIPOS_ENTRADA : TIPOS_SAIDA;
+  const isSaida = tipoMovimento === "saida";
+  const listaTipos = isSaida ? CONDICOES_PAGAMENTO : TIPOS_ENTRADA;
   const igrejaId = getIgrejaId?.() || igrejaAtiva?.id || null;
 
   const opcoesMinisterio = useMemo(() => {
@@ -228,12 +285,12 @@ export default function Registro() {
   const qtdNum = parseInt(qtdParcelas, 10) || 0;
   const totalNum = parseNumero(valorTotal);
   const previewParcela =
-    tipo === "Parcelada" && qtdNum > 0 && totalNum > 0
+    tipo === "Parcelado" && qtdNum > 0 && totalNum > 0
       ? arred(totalNum / qtdNum)
       : 0;
 
   const valorReferenciaCaixinha = useMemo(() => {
-    if (tipo === "Parcelada") {
+    if (tipo === "Parcelado") {
       return previewParcela > 0 ? previewParcela : 0;
     }
     return totalNum > 0 ? totalNum : 0;
@@ -286,14 +343,14 @@ export default function Registro() {
 
   function escolherTipo(t) {
     setTipo(t);
-    if (t === "Parcelada") {
-      if (!qtdParcelas) setQtdParcelas("2");
+    if (t === "Parcelado") {
+      if (!qtdParcelas || qtdParcelas === "1") setQtdParcelas("2");
       setDataPrimeiraParcela(maisUmMes(data));
     }
   }
 
   function valorPagoNaCriacao(total) {
-    if (tipo === "Parcelada") return 0;
+    if (tipo === "Parcelado") return 0;
     if (isDataFutura(data)) return 0;
     return total;
   }
@@ -311,17 +368,6 @@ export default function Registro() {
   }
 
   async function escolherDaGaleria() {
-    const statusAssinatura = verificarStatusAssinatura(igrejaAtiva);
-    if (!statusAssinatura.isPremium) {
-      showAlert({
-        title: "Recurso liberado no plano ativo",
-        message:
-          "A inserção de recibos e comprovantes está disponível nos Recursos Liberados. Todos os outros recursos do app são gratuitos.",
-      });
-      navigation.navigate("Paywall");
-      return;
-    }
-
     try {
       const result = await launchImageLibrary({
         mediaType: "photo",
@@ -394,6 +440,115 @@ export default function Registro() {
     }
   }
 
+  async function baixarOrigemVinculada({
+    valorPagoAgora,
+    dataPagTs,
+    origemEfetiva,
+    caixinhaIdEfetivo,
+    caixinhaNomeEfetivo,
+  }) {
+    if (!(valorPagoAgora > 0)) return;
+
+    if (despesaFixaId) {
+      try {
+        const fixaRef = doc(db, "despesasFixas", despesaFixaId);
+        const fixaSnap = await getDoc(fixaRef);
+        if (fixaSnap.exists()) {
+          const fixaDados = fixaSnap.data() || {};
+          const proxMs = calcularProximoVencimentoFixa(
+            fixaDados.diaVencimento,
+            dataPagTs || Date.now()
+          );
+          await updateDoc(fixaRef, {
+            proximoVencimentoMs: proxMs,
+            proximoVencimentoDate: proxMs,
+            ultimoPagamentoEm: dataPagTs || Date.now(),
+            atualizadoEm: Date.now(),
+          });
+        }
+      } catch (eFixa) {
+        console.log("Erro ao avançar vencimento da despesa fixa:", eFixa);
+      }
+    }
+
+    if (origemContaId) {
+      try {
+        const regRef = doc(db, "registros", origemContaId);
+        const regSnap = await getDoc(regRef);
+        if (regSnap.exists()) {
+          const regDados = regSnap.data() || {};
+          const parcelas = Array.isArray(regDados.parcelas)
+            ? regDados.parcelas
+            : [];
+          const pagamentosAtuais = Array.isArray(regDados.valoresPagos)
+            ? regDados.valoresPagos
+            : [];
+          const novoTotalPago = arred(
+            (Number(regDados.valorPagoTotal) || 0) + valorPagoAgora
+          );
+          const totalRegistro = Number(regDados.valorTotal) || 0;
+
+          if (parcelas.length > 0 && parcelaNumeroOrigem != null) {
+            const parcelasAtualizadas = parcelas.map((p) => {
+              if (Number(p.numero) !== Number(parcelaNumeroOrigem)) return p;
+              return {
+                ...p,
+                status: "paga",
+                pagoEm: dataPagTs,
+                dataPagamento: dataPagTs,
+                origemPagamento: origemEfetiva,
+                caixinhaId: caixinhaIdEfetivo,
+                caixinhaNome: caixinhaNomeEfetivo,
+              };
+            });
+            const todasPagas = parcelasAtualizadas.every(
+              (p) => p.status === "paga" || p.status === "quitada"
+            );
+
+            await updateDoc(regRef, {
+              parcelas: parcelasAtualizadas,
+              valoresPagos: [
+                ...pagamentosAtuais,
+                {
+                  valor: valorPagoAgora,
+                  data: dataPagTs,
+                  id: `${dataPagTs}_${Date.now()}`,
+                  parcelaNumero: parcelaNumeroOrigem,
+                  origemPagamento: origemEfetiva,
+                  caixinhaId: caixinhaIdEfetivo,
+                  caixinhaNome: caixinhaNomeEfetivo,
+                },
+              ],
+              valorPagoTotal: novoTotalPago,
+              status: todasPagas ? "quitada" : "aberta",
+              updatedAt: Date.now(),
+            });
+          } else {
+            await updateDoc(regRef, {
+              valoresPagos: [
+                ...pagamentosAtuais,
+                {
+                  valor: valorPagoAgora,
+                  data: dataPagTs,
+                  id: `${dataPagTs}_${Date.now()}`,
+                  origemPagamento: origemEfetiva,
+                  caixinhaId: caixinhaIdEfetivo,
+                  caixinhaNome: caixinhaNomeEfetivo,
+                },
+              ],
+              valorPagoTotal: novoTotalPago,
+              status:
+                novoTotalPago >= totalRegistro - 0.001 ? "quitada" : "aberta",
+              updatedAt: Date.now(),
+            });
+          }
+        }
+      } catch (eConta) {
+        console.log("Erro ao dar baixa na conta de origem:", eConta);
+      }
+    }
+  }
+
   async function salvar() {
     if (!uid) {
       showAlert({ title: "Atenção", message: "Faça login novamente." });
@@ -432,17 +587,6 @@ export default function Registro() {
       return;
     }
 
-    const statusAssinatura = verificarStatusAssinatura(igrejaAtiva);
-    if (reciboUri && !statusAssinatura.isPremium) {
-      showAlert({
-        title: "Recurso liberado no plano ativo",
-        message:
-          "A inserção de recibos nos registros está bloqueada no momento. Todos os outros recursos do app são gratuitos.",
-      });
-      navigation.navigate("Paywall");
-      return;
-    }
-
     const caixinhaSel = caixinhasElegiveis.find((c) => c.id === caixinhaId);
     const origemEfetiva = caixinhaSel ? "caixinha" : "geral";
     const caixinhaIdEfetivo = caixinhaSel ? caixinhaSel.id : null;
@@ -456,9 +600,12 @@ export default function Registro() {
     }
 
     const parcial = valorPagoNaCriacao(valor);
-    const categoriaFinal = categoriaBem === "duravel" ? "duravel" : "consumo";
+    const categoriaFinal = ["duravel", "fixa"].includes(categoriaBem)
+      ? categoriaBem
+      : "consumo";
+    const ehDespesaFixa = categoriaFinal === "fixa";
 
-    if (tipo === "Parcelada") {
+    if (tipo === "Parcelado") {
       const qtd = parseInt(qtdParcelas, 10) || 1;
       if (qtd < 1) {
         showAlert({
@@ -501,8 +648,12 @@ export default function Registro() {
           igrejaId,
           idUsuario: uid,
           tipoMovimento: "saida",
-          tipo: "Parcelada",
+          tipo: "Parcelado",
+          condicaoPagamento: "Parcelado",
           categoriaBem: categoriaFinal,
+          despesaFixa: ehDespesaFixa,
+          despesaFixaId: despesaFixaId || null,
+          origemContaId: origemContaId || null,
           data: inicioDoDia(data),
           dataPrimeiraParcela: inicioDoDia(dataPrimeiraParcela),
           descricao: descricao.trim(),
@@ -526,11 +677,19 @@ export default function Registro() {
         });
 
         await debitarOrigemSeSaida(montado.valorPagoTotal);
+        await baixarOrigemVinculada({
+          valorPagoAgora: montado.valorPagoTotal,
+          dataPagTs: inicioDoDia(data),
+          origemEfetiva,
+          caixinhaIdEfetivo,
+          caixinhaNomeEfetivo,
+        });
         await removerProjecaoVinculada();
 
+        const listaAtualizada = await HistoricoMovimentos();
         await Promise.all([
-          HistoricoMovimentos(),
           ResumoFinanceiro(),
+          CarregarDespesasFixas?.(listaAtualizada),
           CarregarCaixinhas?.(),
         ]);
 
@@ -595,7 +754,11 @@ export default function Registro() {
             : [];
         base.valorRecebidoTotal = parcial;
       } else {
+        base.condicaoPagamento = "À vista";
         base.categoriaBem = categoriaFinal;
+        base.despesaFixa = ehDespesaFixa;
+        base.despesaFixaId = despesaFixaId || null;
+        base.origemContaId = origemContaId || null;
         base.valoresPagos =
           parcial > 0
             ? [
@@ -619,11 +782,19 @@ export default function Registro() {
 
       await addDoc(collection(db, "registros"), base);
       await debitarOrigemSeSaida(parcial);
+      await baixarOrigemVinculada({
+        valorPagoAgora: parcial,
+        dataPagTs: inicioDoDia(data),
+        origemEfetiva,
+        caixinhaIdEfetivo,
+        caixinhaNomeEfetivo,
+      });
       await removerProjecaoVinculada();
 
+      const listaAtualizada = await HistoricoMovimentos();
       await Promise.all([
-        HistoricoMovimentos(),
         ResumoFinanceiro(),
+        CarregarDespesasFixas?.(listaAtualizada),
         CarregarCaixinhas?.(),
       ]);
 
@@ -671,7 +842,7 @@ export default function Registro() {
                 onPress={() => {
                   if (desativado) return;
                   setTipoMovimento(item);
-                  setTipo(null);
+                  setTipo(item === "saida" ? "À vista" : null);
                 }}
               >
                 <AppText
@@ -693,9 +864,11 @@ export default function Registro() {
           <>
             <View style={styles.section}>
               <AppPicker
-                label="Tipo"
+                label={isSaida ? "Condição de pagamento" : "Tipo"}
                 value={tipo}
-                placeholder="Selecione o tipo"
+                placeholder={
+                  isSaida ? "Selecione À vista ou Parcelado" : "Selecione o tipo"
+                }
                 options={listaTipos.map((item) => ({
                   label: item.id,
                   value: item.id,
@@ -719,11 +892,11 @@ export default function Registro() {
                 />
               )}
 
-              {tipoMovimento === "saida" && (
+              {isSaida && (
                 <AppPicker
-                  label="Natureza do item"
+                  label="Natureza da despesa"
                   value={categoriaBem}
-                  options={CATEGORIAS_BEM.map((cat) => ({
+                  options={NATUREZAS_DESPESA.map((cat) => ({
                     label: cat.label,
                     value: cat.id,
                     description: cat.descricao,
@@ -732,7 +905,7 @@ export default function Registro() {
                 />
               )}
 
-              {tipo !== "Parcelada" && (
+              {tipo !== "Parcelado" && (
                 <TouchableOpacity
                   style={[styles.field, { backgroundColor: card }]}
                   onPress={() => setShowDatePicker(true)}
@@ -776,7 +949,7 @@ export default function Registro() {
                 />
               )}
 
-              {tipoMovimento === "saida" && (
+              {isSaida && (
                 <AppPicker
                   label="Ministério (opcional)"
                   value={ministerio || null}
@@ -809,7 +982,7 @@ export default function Registro() {
                 }}
               />
 
-              {tipo === "Parcelada" && (
+              {tipo === "Parcelado" && (
                 <>
                   <AppTextInput
                     label="Quantidade de parcelas"
@@ -847,19 +1020,10 @@ export default function Registro() {
                     <DateTimePicker
                       value={dataPrimeiraParcela}
                       mode="date"
-                      maximumDate={new Date()}
                       display="default"
                       onChange={(e, selected) => {
                         setShowDatePrimeira(false);
                         if (selected) {
-                          if (isDataFutura(selected)) {
-                            showAlert({
-                              title: "Data inválida",
-                              message:
-                                "Não é permitido escolher uma data superior a hoje.",
-                            });
-                            return;
-                          }
                           setDataPrimeiraParcela(selected);
                         }
                       }}
@@ -902,7 +1066,7 @@ export default function Registro() {
                   variant="regular"
                   style={[styles.fieldLabel, { color: muted }]}
                 >
-                  Comprovante / Recibo (opcional - Recursos Liberados)
+                  Comprovante / Recibo (opcional)
                 </AppText>
                 <View style={styles.reciboContainer}>
                   {reciboUri ? (

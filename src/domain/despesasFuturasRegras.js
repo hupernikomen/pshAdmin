@@ -1,0 +1,208 @@
+/**
+ * Regras puras de Despesas Futuras, Parcelamentos e Projeção (sem React, sem Firestore e sem ciclo).
+ */
+
+export function arredDespesa(v) {
+  return Math.round((Number(v) || 0) * 100) / 100;
+}
+
+export function dataDoItemDespesa(item) {
+  return Number(item?.data || item?.createdAt || item?.reg || 0) || 0;
+}
+
+export function fimDoDiaDespesaTs(d = new Date()) {
+  const x = new Date(d);
+  x.setHours(23, 59, 59, 999);
+  return x.getTime();
+}
+
+export function isParcelaAberta(parcela) {
+  if (!parcela) return false;
+  if (parcela.status === "paga" || parcela.status === "quitada") return false;
+  if (parcela.pago || parcela.dataPagamento || parcela.pagoEm) return false;
+  return parcela.status === "aberta" || !parcela.status;
+}
+
+/**
+ * Valor pendente a pagar de uma saída (posição de hoje).
+ */
+export function valorAPagarItem(item) {
+  if (item?.tipoMovimento !== "saida") return 0;
+  if (item?.status === "quitada") return 0;
+
+  const parcelas = Array.isArray(item.parcelas) ? item.parcelas : [];
+  if (parcelas.length > 0) {
+    return arredDespesa(
+      parcelas.reduce((acc, p) => {
+        if (isParcelaAberta(p)) {
+          return acc + (Number(p.valor) || 0);
+        }
+        return acc;
+      }, 0)
+    );
+  }
+
+  const total = Number(item.valorTotal) || 0;
+  const pago = Number(item.valorPagoTotal) || 0;
+  const falta = arredDespesa(total - pago);
+  return falta > 0 ? falta : 0;
+}
+
+/**
+ * Valor a receber de uma entrada futura (data estritamente após o limite informado).
+ */
+export function valorAReceberItem(item, limiteTs = fimDoDiaDespesaTs()) {
+  if (item?.tipoMovimento !== "entrada") return 0;
+  if (item?.tipo === "Saldo inicial") return 0;
+
+  const ts = dataDoItemDespesa(item);
+  if (!ts || ts <= limiteTs) return 0;
+
+  const total = Number(item.valorTotal) || 0;
+  const recebido = Number(item.valorRecebidoTotal) || 0;
+  const falta = arredDespesa(total - recebido);
+  return falta > 0 ? falta : 0;
+}
+
+/**
+ * Totais pendentes de hoje (Home / FinanceiroContext).
+ */
+export function totaisPendentesDespesas(lista, limiteHoje = fimDoDiaDespesaTs()) {
+  let aReceber = 0;
+  let aPagar = 0;
+
+  (lista || []).forEach((item) => {
+    aReceber += valorAReceberItem(item, limiteHoje);
+    aPagar += valorAPagarItem(item);
+  });
+
+  return {
+    totalAReceber: arredDespesa(aReceber),
+    totalAPagar: arredDespesa(aPagar),
+  };
+}
+
+/**
+ * Calcula quantos meses à frente existem pendências (a receber ou a pagar).
+ */
+export function mesesHorizonteProjecao(lista, dataRef = new Date()) {
+  const agora = dataRef instanceof Date ? dataRef : new Date(dataRef);
+  const agoraTs = agora.getTime();
+  let maxTs = 0;
+
+  for (const item of lista || []) {
+    if (item?.tipoMovimento === "entrada") {
+      const falta = valorAReceberItem(item, agoraTs);
+      if (!(falta > 0.001)) continue;
+      const ts = dataDoItemDespesa(item);
+      if (ts && ts > agoraTs) maxTs = Math.max(maxTs, ts);
+      continue;
+    }
+
+    if (item?.tipoMovimento !== "saida") continue;
+
+    const falta = valorAPagarItem(item);
+    if (!(falta > 0.001)) continue;
+
+    const parcelas = Array.isArray(item.parcelas) ? item.parcelas : [];
+    let pegouParcela = false;
+
+    for (const p of parcelas) {
+      if (!isParcelaAberta(p)) continue;
+      const ts = Number(p?.vencimento || p?.data || 0);
+      if (ts) {
+        maxTs = Math.max(maxTs, ts);
+        pegouParcela = true;
+      }
+    }
+
+    if (pegouParcela) continue;
+    if (item.tipo === "Sem Prazo" && !item.vencimento) continue;
+
+    const ts = Number(
+      item.vencimento || item.data || dataDoItemDespesa(item) || 0
+    );
+    if (ts && ts > agoraTs) maxTs = Math.max(maxTs, ts);
+  }
+
+  if (!maxTs) return 1;
+
+  const fim = new Date(maxTs);
+  const meses =
+    (fim.getFullYear() - agora.getFullYear()) * 12 +
+    (fim.getMonth() - agora.getMonth());
+
+  return Math.max(1, meses);
+}
+
+/**
+ * Agrupa parcelamentos e saídas pendentes por descrição ao longo de `mesesChaves`
+ * (ex.: ["2026-11", "2026-00", ...]) e acumula o restante após o último mês.
+ */
+export function agruparParcelamentosPorMeses(lista, mesesChaves = []) {
+  const mapaDescricaoMes = {};
+  const ultimoMesChave = mesesChaves[mesesChaves.length - 1] || "";
+
+  function garantirEntrada(desc) {
+    if (!mapaDescricaoMes[desc]) {
+      mapaDescricaoMes[desc] = { meses: {}, maisValor: 0 };
+    }
+    return mapaDescricaoMes[desc];
+  }
+
+  (lista || []).forEach((item) => {
+    if (item?.tipoMovimento !== "saida") return;
+    const desc = String(item?.descricao || item?.tipo || "Despesa").trim();
+    const parcelas = Array.isArray(item.parcelas) ? item.parcelas : [];
+
+    if (parcelas.length > 0) {
+      parcelas.forEach((p) => {
+        if (!isParcelaAberta(p)) return;
+        const ts = Number(p?.vencimento || p?.data || 0);
+        if (!ts) return;
+        const dt = new Date(ts);
+        if (Number.isNaN(dt.getTime())) return;
+
+        const keyMes = `${dt.getFullYear()}-${String(dt.getMonth()).padStart(
+          2,
+          "0"
+        )}`;
+        const entry = garantirEntrada(desc);
+        const valorParcela = Number(p?.valor) || 0;
+
+        if (mesesChaves.includes(keyMes)) {
+          entry.meses[keyMes] = arredDespesa(
+            (entry.meses[keyMes] || 0) + valorParcela
+          );
+        } else if (ultimoMesChave && keyMes > ultimoMesChave) {
+          entry.maisValor = arredDespesa(entry.maisValor + valorParcela);
+        }
+      });
+      return;
+    }
+
+    const total = Number(item?.valorTotal) || 0;
+    const pago = Number(item?.valorPagoTotal) || 0;
+    const pendente = arredDespesa(total - pago);
+    if (pendente > 0 && item?.status !== "quitada") {
+      const ts = Number(item?.data || dataDoItemDespesa(item) || 0);
+      if (!ts) return;
+      const dt = new Date(ts);
+      if (Number.isNaN(dt.getTime())) return;
+
+      const keyMes = `${dt.getFullYear()}-${String(dt.getMonth()).padStart(
+        2,
+        "0"
+      )}`;
+      const entry = garantirEntrada(desc);
+
+      if (mesesChaves.includes(keyMes)) {
+        entry.meses[keyMes] = arredDespesa((entry.meses[keyMes] || 0) + pendente);
+      } else if (ultimoMesChave && keyMes > ultimoMesChave) {
+        entry.maisValor = arredDespesa(entry.maisValor + pendente);
+      }
+    }
+  });
+
+  return mapaDescricaoMes;
+}
