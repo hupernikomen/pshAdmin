@@ -9,7 +9,6 @@ import { agruparParcelamentosPorMeses } from "../domain/despesasFuturasRegras";
 import {
   classificarGrupoEntrada,
   classificarCategoriaSaida,
-  calcularCaixaLivreRelatorio,
   mapearDizimosPorMeses,
 } from "../domain/relatorioRegras";
 
@@ -467,10 +466,6 @@ export async function exportarRelatorioPDF({
   };
 
   const caixas = Array.isArray(caixinhasList) ? caixinhasList : [];
-  const totalReservas = caixas.reduce(
-    (acc, c) => acc + (Number(c?.valor) || 0),
-    0
-  );
 
   // 1. Resultado do período
   sectionLeft("Resultado do período");
@@ -481,11 +476,11 @@ export async function exportarRelatorioPDF({
     ensureLeft(cardH + 28);
 
     const saldoAnt = Number(resumo.saldoAnterior) || 0;
+    // CORREÇÃO: o Saldo atual é o saldo total do período
+    // (saldo anterior + entradas - saídas), sem subtrair as caixinhas.
+    // Os valores reservados continuam sendo detalhados logo abaixo,
+    // na seção "Reservas", e já fazem parte deste saldo.
     const saldoAtualBruto = Number(resumo.saldoAtual) || 0;
-    const caixaLivreAtual = calcularCaixaLivreRelatorio(
-      saldoAtualBruto,
-      totalReservas
-    );
 
     const itens = [
       [
@@ -510,8 +505,8 @@ export async function exportarRelatorioPDF({
         "Saldo atual",
         moneyComSinal(
           formatoMoeda,
-          caixaLivreAtual,
-          caixaLivreAtual >= 0 ? "pos" : "neg"
+          saldoAtualBruto,
+          saldoAtualBruto >= 0 ? "pos" : "neg"
         ),
         C.black,
         true,
@@ -524,7 +519,7 @@ export async function exportarRelatorioPDF({
     yLeft -= cardH;
 
     desenharObs(
-      "Obs.: O saldo atual informado corresponde ao caixa livre (Saldo atual - Caixinhas e Reservas).",
+      "Obs.: O saldo atual inclui os valores reservados em Caixinhas e Reservas.",
       12
     );
   }
