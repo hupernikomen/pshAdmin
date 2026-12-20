@@ -15,9 +15,9 @@ import {
   updateDoc,
   where,
 } from "firebase/firestore";
-import { db } from "../../firebaseConnection";
-import { tsDoDia } from "../../utils/financeiro";
-import { criarQrAcesso12h } from "../../services/qrAcessoService";
+import { db } from "../firebaseConnection";
+import { tsDoDia } from "../utils/financeiro";
+import { criarQrAcesso12h } from "./qrAcessoService";
 
 export const CONFIG_PIX_TESTE = {
   chavePix: "saints.gestor@gmail.com",

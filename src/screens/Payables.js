@@ -49,7 +49,7 @@ import {
   temPrestacaoPaga,
   montarItensAPagar,
 } from "../domain/contasRegras";
-import { montarDevolucoesCaixinha } from "../services/aPagarService";
+import { montarDevolucoesCaixinha } from "../services/payables_srv";
 
 function parseNumero(txt) {
   if (txt === null || txt === undefined) return 0;
@@ -96,7 +96,7 @@ function formatarMetaAPagar(item, dataStr) {
   return [condicao, natureza, dataStr].filter(Boolean).join(" · ");
 }
 
-export default function APagar() {
+export default function Payables() {
   // 👈 Consumindo do FinanceiroContext
   const {
     dadosFinancas,
@@ -915,3 +915,5 @@ const styles = StyleSheet.create({
     color: "#fff",
   },
 });
+
+

@@ -1,10 +1,3 @@
-/**
- * RESPONSABILIDADE DESTE ARQUIVO (Page):
- * Tela de Configurações do App e da Igreja Ativa.
- * - Permite gerenciar o nome da igreja, definir o saldo inicial financeiro e configurar a chave Pix padrão do caixa.
- * - Controla as configurações de privacidade e ocultação de nomes de dizimistas no documento da igreja.
- * - Gerencia o fluxo de agendamento, cancelamento de exclusão definitiva e criação de nova igreja.
- */
 import { useEffect, useRef, useState, useCallback } from "react";
 import {
   View,
@@ -12,63 +5,34 @@ import {
   ScrollView,
   TouchableOpacity,
   Switch,
+  StyleSheet,
   Modal,
   Pressable,
   KeyboardAvoidingView,
   Platform,
 } from "react-native";
 import { useTheme, useFocusEffect, useNavigation } from "@react-navigation/native";
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useAuth } from "../context/AuthContext";
+import { useAppAlert } from "../context/AlertContext";
+import { PLAN_CONFIG } from "../constants/appConfig";
+import { useFinanceiro } from "../context/FinanceiroContext";
+import { useIgreja } from "../context/IgrejaContext";
+import { arred, parseNumero } from "../utils/financeiro";
 import {
-  collection,
-  addDoc,
-  doc,
-  getDoc,
-  setDoc,
-  updateDoc,
-  getDocs,
-  query,
-  where,
-} from "firebase/firestore";
-import { styles } from "./style"
-import { db } from "../../firebaseConnection";
-import { useAuth } from "../../context/AuthContext";
-import { useAppAlert } from "../../context/AlertContext";
-import { PLAN_CONFIG } from "../../constants/appConfig";
-import { useFinanceiro } from "../../context/FinanceiroContext";
-import { useIgreja } from "../../context/IgrejaContext";
-import { arred, parseNumero } from "../../utils/financeiro";
-import { CONFIG_PIX_TESTE } from "../Caixa/service";
-import AppText from "../../componentes/AppText";
-import AppTextInput from "../../componentes/AppTextInput";
+  PRIVACIDADE_PADRAO,
+  resolverPrivacidade,
+  carregarDadosConfiguracoes,
+  salvarSaldoInicialConfig,
+  salvarChavePixConfig,
+  salvarPrivacidadeIgreja,
+  agendarExclusaoIgreja,
+  cancelarExclusaoIgreja,
+} from "../services/configuracoesService";
+import AppText from "../componentes/AppText";
+import AppTextInput from "../componentes/AppTextInput";
 
 const DIAS_EXCLUSAO = PLAN_CONFIG.DIAS_EXCLUSAO_IGREJA || 3;
 const MS_DIAS_EXCLUSAO = DIAS_EXCLUSAO * 24 * 60 * 60 * 1000;
-const CHAVE_CONFIG_CAIXA_QR = "@tig_config_caixa_qr";
-
-const PRIVACIDADE_PADRAO = {
-  ocultarNomesDoadores: true,
-  ocultarNomesApp: false,
-  ocultarNomesLeitores: true,
-};
-
-function resolverPrivacidade(privacidadeSalva) {
-  const p = privacidadeSalva || {};
-  return {
-    ocultarNomesDoadores:
-      typeof p.ocultarNomesDoadores === "boolean"
-        ? p.ocultarNomesDoadores
-        : PRIVACIDADE_PADRAO.ocultarNomesDoadores,
-    ocultarNomesApp:
-      typeof p.ocultarNomesApp === "boolean"
-        ? p.ocultarNomesApp
-        : PRIVACIDADE_PADRAO.ocultarNomesApp,
-    ocultarNomesLeitores:
-      typeof p.ocultarNomesLeitores === "boolean"
-        ? p.ocultarNomesLeitores
-        : PRIVACIDADE_PADRAO.ocultarNomesLeitores,
-  };
-}
 
 function formatarData(ts) {
   if (!ts) return "—";
@@ -200,73 +164,18 @@ export default function Configuracoes() {
       nomeSalvoRef.current = n;
       nomeAtualRef.current = n;
 
-      if (!igrejaId) {
-        setSaldoInicialId(null);
-        setValorSaldo("");
-        saldoSalvoRef.current = null;
-        saldoIdRef.current = null;
-        valorAtualRef.current = "";
-        setChavePix("");
-        chavePixSalvaRef.current = "";
-        chavePixAtualRef.current = "";
-        setConfigPixBase(null);
-        configPixBaseRef.current = null;
-        return;
-      }
+      const dados = await carregarDadosConfiguracoes(igrejaId);
+      setSaldoInicialId(dados.saldoInicialId);
+      saldoIdRef.current = dados.saldoInicialId;
+      setValorSaldo(dados.valorSaldo);
+      valorAtualRef.current = dados.valorSaldo;
+      saldoSalvoRef.current = dados.saldoSalvo;
 
-      let configPadrao = null;
-      try {
-        const brutoLocal = await AsyncStorage.getItem(
-          `${CHAVE_CONFIG_CAIXA_QR}_${igrejaId}`
-        );
-        if (brutoLocal) {
-          configPadrao = JSON.parse(brutoLocal);
-        }
-      } catch { }
-
-      try {
-        const snapConfig = await getDoc(
-          doc(db, "configuracoesCaixaQr", igrejaId)
-        );
-        if (snapConfig.exists()) {
-          configPadrao = {
-            ...(configPadrao || {}),
-            ...(snapConfig.data() || {}),
-          };
-        }
-      } catch { }
-
-      const q = query(
-        collection(db, "registros"),
-        where("igrejaId", "==", igrejaId),
-        where("tipo", "==", "Saldo inicial")
-      );
-      const snap = await getDocs(q);
-      if (snap.empty) {
-        setSaldoInicialId(null);
-        setValorSaldo("");
-        saldoSalvoRef.current = null;
-        saldoIdRef.current = null;
-        valorAtualRef.current = "";
-      } else {
-        const d = snap.docs[0];
-        const data = d.data();
-        const valor =
-          Number(data.valorRecebidoTotal) || Number(data.valorTotal) || 0;
-        const txt = String(valor).replace(".", ",");
-        setSaldoInicialId(d.id);
-        setValorSaldo(txt);
-        saldoSalvoRef.current = arred(valor);
-        saldoIdRef.current = d.id;
-        valorAtualRef.current = txt;
-      }
-
-      const chaveSalva = String(configPadrao?.chavePix || "").trim();
-      setConfigPixBase(configPadrao);
-      configPixBaseRef.current = configPadrao;
-      setChavePix(chaveSalva);
-      chavePixSalvaRef.current = chaveSalva;
-      chavePixAtualRef.current = chaveSalva;
+      setConfigPixBase(dados.configPixBase);
+      configPixBaseRef.current = dados.configPixBase;
+      setChavePix(dados.chavePix);
+      chavePixSalvaRef.current = dados.chavePix;
+      chavePixAtualRef.current = dados.chavePix;
     } catch (e) {
       console.log("Erro carregar Configurações:", e);
     } finally {
@@ -299,54 +208,15 @@ export default function Configuracoes() {
 
     salvandoSaldoRef.current = true;
     try {
-      let idAtual = saldoIdRef.current;
-
-      if (!idAtual) {
-        const qExistente = query(
-          collection(db, "registros"),
-          where("igrejaId", "==", igrejaAlvoId),
-          where("tipo", "==", "Saldo inicial")
-        );
-        const snapExistente = await getDocs(qExistente);
-        if (!snapExistente.empty) {
-          idAtual = snapExistente.docs[0].id;
-          setSaldoInicialId(idAtual);
-          saldoIdRef.current = idAtual;
-        }
-      }
-
-      if (idAtual) {
-        await updateDoc(doc(db, "registros", idAtual), {
-          valorTotal: valor,
-          valorRecebidoTotal: valor,
-          valoresRecebidos: [
-            { valor, data: Date.now(), id: Date.now().toString() },
-          ],
-          status: "quitada",
-          updatedAt: Date.now(),
-        });
-      } else {
-        const agora = Date.now();
-        const ref = await addDoc(collection(db, "registros"), {
-          igrejaId: igrejaAlvoId,
-          idUsuario: usuarioId,
-          tipoMovimento: "entrada",
-          tipo: "Saldo inicial",
-          data: agora,
-          descricao: "Saldo inicial",
-          valorTotal: valor,
-          valoresRecebidos: [{ valor, data: agora, id: String(agora) }],
-          valorRecebidoTotal: valor,
-          observacao: "",
-          status: "quitada",
-          reg: agora,
-          createdAt: agora,
-        });
-        setSaldoInicialId(ref.id);
-        saldoIdRef.current = ref.id;
-      }
-
-      saldoSalvoRef.current = valor;
+      const res = await salvarSaldoInicialConfig({
+        igrejaAlvoId,
+        usuarioId,
+        textoValor: textoLimpo,
+        saldoIdAtual: saldoIdRef.current,
+      });
+      setSaldoInicialId(res.saldoInicialId);
+      saldoIdRef.current = res.saldoInicialId;
+      saldoSalvoRef.current = res.valorSalvo;
     } finally {
       salvandoSaldoRef.current = false;
     }
@@ -512,50 +382,18 @@ export default function Configuracoes() {
 
     try {
       salvandoRef.current = true;
-      const baseAtual = configPixBaseRef.current || {};
-      const recebedorLimpo = String(
-        baseAtual.nomeRecebedor ||
-        igrejaAtiva?.nome ||
-        CONFIG_PIX_TESTE.nomeRecebedor ||
-        ""
-      ).trim();
-
-      const payloadPadrao = {
-        ...baseAtual,
+      const res = await salvarChavePixConfig({
         igrejaId,
-        nomeCaixa:
-          String(baseAtual.nomeCaixa || nomeAtualRef.current || "").trim() ||
-          "Caixa Principal",
-        chavePix: chaveLimpa,
-        nomeRecebedor: recebedorLimpo || CONFIG_PIX_TESTE.nomeRecebedor,
-        caixaIdPadrao: baseAtual.caixaIdPadrao || "",
-        atualizadoEm: Date.now(),
-      };
-
-      try {
-        await AsyncStorage.setItem(
-          `${CHAVE_CONFIG_CAIXA_QR}_${igrejaId}`,
-          JSON.stringify(payloadPadrao)
-        );
-      } catch { }
-
-      await setDoc(doc(db, "configuracoesCaixaQr", igrejaId), payloadPadrao, {
-        merge: true,
+        nomeIgreja: igrejaAtiva?.nome,
+        nomeAtual: nomeAtualRef.current,
+        textoChave: chaveLimpa,
+        configPixBase: configPixBaseRef.current,
       });
-
-      if (baseAtual.caixaIdPadrao) {
-        try {
-          await updateDoc(doc(db, "caixasQr", baseAtual.caixaIdPadrao), {
-            chavePix: chaveLimpa,
-            nomeRecebedor: payloadPadrao.nomeRecebedor,
-            atualizadoEm: Date.now(),
-          });
-        } catch { }
+      if (res) {
+        chavePixSalvaRef.current = res.chavePix;
+        configPixBaseRef.current = res.configPixBase;
+        setConfigPixBase(res.configPixBase);
       }
-
-      chavePixSalvaRef.current = chaveLimpa;
-      configPixBaseRef.current = payloadPadrao;
-      setConfigPixBase(payloadPadrao);
     } catch (e) {
       showAlert({
         title: "Erro",
@@ -581,10 +419,7 @@ export default function Configuracoes() {
     setPrivacidadeIgreja(atualizado);
 
     try {
-      await updateDoc(doc(db, "igrejas", igrejaId), {
-        privacidade: atualizado,
-        updatedAt: Date.now(),
-      });
+      await salvarPrivacidadeIgreja(igrejaId, atualizado);
     } catch (e) {
       console.log("Erro ao salvar privacidade da igreja:", e);
       privacidadeRef.current = anterior;
@@ -622,13 +457,7 @@ export default function Configuracoes() {
 
     try {
       setProcessandoExclusao(true);
-      const agora = Date.now();
-      await updateDoc(doc(db, "igrejas", igrejaId), {
-        exclusaoAgendadaEm: agora,
-        exclusaoPrevistaEm: agora + MS_DIAS_EXCLUSAO,
-        exclusaoSolicitadaPor: uid || null,
-        updatedAt: agora,
-      });
+      await agendarExclusaoIgreja(igrejaId, uid);
 
       if (typeof carregarIgrejasDoUsuario === "function") {
         await carregarIgrejasDoUsuario();
@@ -637,7 +466,7 @@ export default function Configuracoes() {
       showAlert({
         title: "Exclusão agendada",
         message: `A igreja será excluída em ${formatarData(
-          agora + MS_DIAS_EXCLUSAO
+          Date.now() + MS_DIAS_EXCLUSAO
         )}. Você pode cancelar antes disso ou criar uma nova igreja aqui nesta tela.`,
       });
     } catch (e) {
@@ -673,12 +502,7 @@ export default function Configuracoes() {
 
     try {
       setProcessandoExclusao(true);
-      await updateDoc(doc(db, "igrejas", igrejaId), {
-        exclusaoAgendadaEm: null,
-        exclusaoPrevistaEm: null,
-        exclusaoSolicitadaPor: null,
-        updatedAt: Date.now(),
-      });
+      await cancelarExclusaoIgreja(igrejaId);
 
       if (typeof carregarIgrejasDoUsuario === "function") {
         await carregarIgrejasDoUsuario();
@@ -1117,7 +941,7 @@ export default function Configuracoes() {
           >
             <Pressable
               style={[styles.modalCard, { backgroundColor: colors.card }]}
-              onPress={() => { }}
+              onPress={() => {}}
             >
               <AppText
                 variant="bold"
@@ -1190,4 +1014,180 @@ export default function Configuracoes() {
     </>
   );
 }
-
+ 
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    paddingHorizontal: 14,
+  },
+  content: {
+    paddingVertical: 16,
+    paddingBottom: 40,
+  },
+  loadingBox: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  warningBanner: {
+    borderRadius: 14,
+    padding: 14,
+    marginBottom: 14,
+  },
+  warningTitle: {
+    fontSize: 14,
+    marginBottom: 4,
+  },
+  warningText: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  sectionHeader: {
+    fontSize: 11,
+    marginBottom: 8,
+    paddingHorizontal: 4,
+    letterSpacing: 0.5,
+  },
+  card: {
+    borderRadius: 16,
+    padding: 12,
+    overflow: "hidden",
+  },
+  appInput: {
+    marginBottom: 10,
+  },
+  appInputLast: {
+    marginBottom: 0,
+  },
+  rowSwitch: {
+    flexDirection: "row",
+    alignItems: "center",
+    minHeight: 56,
+    paddingVertical: 12,
+    paddingHorizontal: 4,
+    gap: 12,
+  },
+  switchTextWrap: {
+    flex: 1,
+    paddingRight: 8,
+  },
+  rowLabel: {
+    fontSize: 14,
+    flexShrink: 0,
+  },
+  prefixo: {
+    fontSize: 14,
+  },
+  inputDisabled: {
+    opacity: 0.55,
+  },
+  separator: {
+    height: StyleSheet.hairlineWidth,
+  },
+  createBtn: {
+    marginTop: 16,
+    height: 50,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  createBtnText: {
+    color: "#fff",
+    fontSize: 15,
+  },
+  hint: {
+    marginTop: 12,
+    paddingHorizontal: 4,
+    fontSize: 12,
+    lineHeight: 18,
+  },
+  dangerZone: {
+    marginTop: 32,
+    paddingTop: 8,
+  },
+  deleteBtn: {
+    height: 50,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+  },
+  deleteBtnText: {
+    fontSize: 15,
+  },
+  cancelDeleteBtn: {
+    height: 50,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1.5,
+  },
+  cancelDeleteBtnText: {
+    fontSize: 15,
+  },
+  newChurchBtn: {
+    marginTop: 10,
+    height: 50,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  newChurchBtnText: {
+    color: "#fff",
+    fontSize: 15,
+  },
+  deleteHint: {
+    marginTop: 10,
+    paddingHorizontal: 4,
+    fontSize: 12,
+    lineHeight: 18,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.55)",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 20,
+  },
+  modalCard: {
+    width: "100%",
+    maxWidth: 400,
+    borderRadius: 20,
+    padding: 18,
+  },
+  modalTitle: {
+    fontSize: 17,
+    marginBottom: 6,
+  },
+  modalSub: {
+    fontSize: 13,
+    lineHeight: 18,
+    marginBottom: 14,
+  },
+  modalAppInput: {
+    marginBottom: 16,
+  },
+  modalActions: {
+    flexDirection: "row",
+    gap: 10,
+  },
+  modalBtnCancel: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 12,
+    alignItems: "center",
+  },
+  modalBtnCancelText: {
+    fontSize: 14,
+  },
+  modalBtnOk: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 12,
+    alignItems: "center",
+  },
+  modalBtnOkText: {
+    color: "#fff",
+    fontSize: 14,
+  },
+});

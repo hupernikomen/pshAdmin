@@ -7,22 +7,22 @@ import { useAuth } from "../context/AuthContext";
 import AppText from "../componentes/AppText";
 
 import Tabs from "./tabs";
-import Registro from "../pages/Registro";
-import Caixinhas from "../pages/Caixinhas";
-import APagar from "../pages/APagar";
-import AReceber from "../pages/AReceber";
-import EditarRegistro from "../pages/EditarRegistro";
-import Membros from "../pages/Membros";
-import Configuracoes from "../pages/Config";
-import Dizimos from "../pages/Dizimos";
-import Projecao from "../pages/ProjecaoGastos";
-import Menu from "../pages/Menu";
-import TrocarIgreja from "../pages/TrocarIgreja";
-import PaywallScreen from "../pages/PaywallScreen";
-import PagamentoPixScreen from "../pages/PagamentoPixScreen";
-import Caixa from "../pages/Caixa";
-import CriarProdutosVenda from "../pages/CriarProdutosVenda";
-import DespesasFixas from "../pages/DespesasFixas"
+import Registro from "../screens/Registro";
+import Caixinhas from "../screens/Caixinhas";
+import Payables from "../screens/Payables";
+import AReceber from "../screens/AReceber";
+import EditarRegistro from "../screens/EditarRegistro";
+import Membros from "../screens/Membros";
+import Settings from "../screens/Settings";
+import Dizimos from "../screens/Dizimos";
+import Projecao from "../screens/ProjecaoGastos";
+import Menu from "../screens/Menu";
+import TrocarIgreja from "../screens/TrocarIgreja";
+import PaywallScreen from "../screens/PaywallScreen";
+import PagamentoPixScreen from "../screens/PagamentoPixScreen";
+import Sales from "../screens/Sales";
+import CriarProdutosVenda from "../screens/CriarProdutosVenda";
+import DespesasFixas from "../screens/DespesasFixas"
 
 const Stack = createNativeStackNavigator();
 
@@ -112,7 +112,7 @@ export default function Rotas() {
 
             <Stack.Screen
               name="Configuracoes"
-              component={Configuracoes}
+              component={Settings}
               options={{ title: "Configurações" }}
             />
 
@@ -123,8 +123,8 @@ export default function Rotas() {
             />
 
             <Stack.Screen
-              name="APagar"
-              component={APagar}
+              name="Payables"
+              component={Payables}
               options={{ title: "A pagar" }}
             />
 
@@ -173,7 +173,7 @@ export default function Rotas() {
 
         <Stack.Screen
           name="Caixa"
-          component={Caixa}
+          component={Sales}
           options={{
             title: isSessaoQrAtiva
               ? sessaoQr?.nomeCaixa || "Caixa Vendas"

@@ -25,6 +25,34 @@ export function parseNumero(txt) {
   return Number.isFinite(n) ? arred(n) : 0;
 }
 
+export function paraTs(val) {
+  if (!val) return 0;
+  if (typeof val === "number") return Number.isFinite(val) ? val : 0;
+  if (val instanceof Date) {
+    return Number.isNaN(val.getTime()) ? 0 : val.getTime();
+  }
+  if (typeof val === "object") {
+    if (typeof val.toMillis === "function") return Number(val.toMillis()) || 0;
+    if (typeof val.seconds === "number") {
+      return val.seconds * 1000 + Math.floor((val.nanoseconds || 0) / 1e6);
+    }
+  }
+  if (typeof val === "string") {
+    const s = val.trim();
+    const brMatch = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s);
+    if (brMatch) {
+      const dia = Number(brMatch[1]);
+      const mes = Number(brMatch[2]) - 1;
+      const ano = Number(brMatch[3]);
+      return new Date(ano, mes, dia).getTime();
+    }
+    const parsed = Date.parse(s);
+    return Number.isNaN(parsed) ? 0 : parsed;
+  }
+  const n = Number(val);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
 export function fimDoDiaTs(d = new Date()) {
   const x = new Date(d);
   x.setHours(23, 59, 59, 999);
@@ -49,7 +77,6 @@ export function valorAReceberItem(item) {
   if (item?.tipoMovimento !== "entrada") return 0;
   if (item?.tipo === "Saldo inicial") return 0;
 
-  // Garante que só considera se a data do item for estritamente futura (maior que o fim de hoje)
   const limiteHoje = fimDoDiaTs();
   const ts = dataDoItem(item);
   if (!ts || ts <= limiteHoje) return 0;
@@ -151,7 +178,7 @@ export function valorRealizadoEntradaAte(item, limiteTs) {
 
   if (recebidos.length > 0) {
     return recebidos.reduce((acc, r) => {
-      const ts = Number(r.data || 0);
+      const ts = paraTs(r.data);
       if (ts && ts <= limiteTs) return acc + (Number(r.valor) || 0);
       return acc;
     }, 0);
@@ -168,7 +195,7 @@ export function valorRealizadoSaidaAte(item, limiteTs) {
 
   if (pagos.length > 0) {
     return pagos.reduce((acc, p) => {
-      const ts = Number(p.data || 0);
+      const ts = paraTs(p.data);
       if (ts && ts <= limiteTs) return acc + (Number(p.valor) || 0);
       return acc;
     }, 0);
@@ -181,7 +208,7 @@ export function valorRealizadoSaidaAte(item, limiteTs) {
 
   if (pagas.length > 0) {
     return pagas.reduce((acc, p) => {
-      const ts = Number(p.dataPagamento || p.pagoEm || p.data || 0);
+      const ts = paraTs(p.dataPagamento || p.pagoEm || p.data);
       if (ts && ts <= limiteTs) return acc + (Number(p.valor) || 0);
       return acc;
     }, 0);

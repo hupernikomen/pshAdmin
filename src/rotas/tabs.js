@@ -2,9 +2,9 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 
 import TabBar from '../componentes/TabBar';
 
-import Home from '../pages/Home';
-import Relatorio from '../pages/Relatorio';
-import Historico from '../pages/Historico';
+import Home from '../screens/Home';
+import Reports from '../screens/Reports';
+import Transactions from '../screens/Transactions';
 import { useTheme } from '@react-navigation/native';
 
 const Tab = createBottomTabNavigator();
@@ -38,7 +38,7 @@ export default function Tabs() {
         />
       <Tab.Screen
         name="Histórico"
-        component={Historico}
+        component={Transactions}
         options={{
           tabBarIcon: 'swap-vertical',
           headerShown: false,
@@ -46,7 +46,7 @@ export default function Tabs() {
         />
       <Tab.Screen
         name="Relatório Financeiro"
-        component={Relatorio}
+        component={Reports}
         options={{
           tabBarIcon: 'reader-outline',
           headerShown: false,

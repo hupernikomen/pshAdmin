@@ -24,7 +24,7 @@ import {
   criarProdutoQr,
   excluirProdutoQr,
   listarProdutosQr,
-} from "./Caixa/service";
+} from "../services/sales_srv";
 
 const CHAVES_SESSAO_QR = [
   "@tig_sessao_qr_v1",

@@ -7,7 +7,7 @@ export const TemaClaro = {
     ...DefaultTheme.colors,
     background: "#f8f8f8ff",
     card: "#FFFFFF",
-    text: "#282828ff", 
+    text: "#282828ff",
     border: "#D1D5DB",
     suave: "#efefefff",
     principal: "#5a8bd3ff",
@@ -34,3 +34,5 @@ export const TemaEscuro = {
     entrada: "#81C784",
   },
 };
+
+export const PRINCIPAL = TemaClaro.colors.principal;

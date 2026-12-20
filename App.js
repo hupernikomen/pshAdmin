@@ -1,18 +1,10 @@
-// App.js
 import { useEffect, useContext } from "react";
-import {
-  StatusBar,
-  View,
-  ActivityIndicator,
-  Text,
-  TouchableOpacity,
-  StyleSheet,
-} from "react-native";
+import { StatusBar } from "react-native";
 import { NavigationContainer } from "@react-navigation/native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import Ionicons from "react-native-vector-icons/Ionicons";
 
 import AppAlert from "./src/componentes/AppAlert";
+import TelaSemConexao from "./src/componentes/TelaSemConexao";
 import AuthProvider, { AuthContext } from "./src/context/AuthContext";
 import { IgrejaProvider, useIgreja } from "./src/context/IgrejaContext";
 import { FinanceiroProvider, useFinanceiro } from "./src/context/FinanceiroContext";
@@ -20,94 +12,9 @@ import { PreferenciasProvider } from "./src/context/PreferenciasContext";
 import AlertProvider from "./src/context/AlertContext";
 import ThemeProvider, { useAppTheme } from "./src/context/ThemeContext";
 import Rotas from "./src/rotas";
-import Login from "./src/pages/Login";
-import { PRINCIPAL } from "./src/theme";
+import Login from "./src/screens/Login";
 import Load from "./src/componentes/Load";
-import { verificarAtualizacaoApp } from "./src/services/atualizacaoService";
-
-function TelaSemConexao({ colors, onRetry, carregando }) {
-  const principal = colors?.principal || PRINCIPAL;
-  const text = colors?.text || "#1f2933";
-  const muted = colors?.muted || "#888";
-  const bg = colors?.background || "#f4f5f7";
-  const card = colors?.card || "#fff";
-
-  return (
-    <SafeAreaView
-      style={[stylesOffline.root, { backgroundColor: bg }]}
-      edges={["top", "bottom"]}
-    >
-      <View style={[stylesOffline.iconWrap, { backgroundColor: card }]}>
-        <Ionicons name="cloud-offline-outline" size={36} color={muted} />
-      </View>
-
-      <Text style={[stylesOffline.title, { color: text }]}>
-        Sem conexão com a internet
-      </Text>
-
-      <Text style={[stylesOffline.sub, { color: muted }]}>
-        Não foi possível carregar os dados da igreja. Verifique sua conexão e
-        tente novamente.
-      </Text>
-
-      <TouchableOpacity
-        style={[stylesOffline.btn, { backgroundColor: principal }]}
-        onPress={onRetry}
-        activeOpacity={0.85}
-        disabled={carregando}
-      >
-        {carregando ? (
-          <ActivityIndicator color="#fff" />
-        ) : (
-          <Text style={stylesOffline.btnText}>Tentar novamente</Text>
-        )}
-      </TouchableOpacity>
-    </SafeAreaView>
-  );
-}
-
-const stylesOffline = StyleSheet.create({
-  root: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 32,
-  },
-  iconWrap: {
-    width: 72,
-    height: 72,
-    borderRadius: 22,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 18,
-  },
-  title: {
-    fontSize: 18,
-    fontFamily: "Roboto-Bold",
-    textAlign: "center",
-    marginBottom: 10,
-  },
-  sub: {
-    fontSize: 14,
-    fontFamily: "Roboto-Regular",
-    textAlign: "center",
-    lineHeight: 21,
-    marginBottom: 28,
-  },
-  btn: {
-    height: 48,
-    minWidth: 200,
-    paddingHorizontal: 24,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  btnText: {
-    color: "#fff",
-    fontSize: 15,
-    fontFamily: "Roboto-Bold",
-  },
-});
+import { verificarAtualizacaoApp } from "./src/services/atualizacaoSvc";
 
 function AppNavigator() {
   const { user, authPronto, sessaoQrPronta, isSessaoQrAtiva } =

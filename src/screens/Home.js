@@ -1,4 +1,3 @@
-// src/pages/Home/index.js
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   View,
@@ -13,53 +12,46 @@ import {
 import { useNavigation, useTheme } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Ionicons from "react-native-vector-icons/Ionicons";
-import {
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  query,
-  updateDoc,
-  where,
-} from "firebase/firestore";
-import { styles } from "./style";
-import { db } from "../../firebaseConnection";
-import { useAuth } from "../../context/AuthContext";
-import { useAppAlert } from "../../context/AlertContext";
-import Load from "../../componentes/Load";
-import Saldo from "../../componentes/Saldo";
-import SwipeCard from "../../componentes/SwipeCard";
-import HomeTopo from "../../componentes/HomeTopo";
-import ManchaTopo from "../../componentes/ManchaTopo";
-import AppText from "../../componentes/AppText";
-import { useAppTheme } from "../../context/ThemeContext";
-import { fimDoDiaTs } from "../../utils/financeiro";
+import { useAuth } from "../context/AuthContext";
+import { useAppAlert } from "../context/AlertContext";
+import Load from "../componentes/Load";
+import Saldo from "../componentes/Saldo";
+import SwipeCard from "../componentes/SwipeCard";
+import HomeTopo from "../componentes/HomeTopo";
+import ManchaTopo from "../componentes/ManchaTopo";
+import AppText from "../componentes/AppText";
+import { useAppTheme } from "../context/ThemeContext";
+import { fimDoDiaTs, paraTs } from "../utils/financeiro";
 import {
   arred,
   calcularSaldoAnteriorMes,
   calcularSaldoDisponivel,
   calcularSaldoProjetado,
-} from "../../domain/saldoRegras";
+} from "../domain/saldoRegras";
 import {
   NOME_RESERVA_EMERGENCIA,
   obterLembreteReservaEmergencia,
-} from "../../domain/caixinhasRegras";
+} from "../domain/caixinhasRegras";
 import {
   totalDizimosNoMes,
   calcularMediaDizimosFechados,
-} from "../../domain/dizimosRegras";
-import { mesesHorizonteProjecao } from "../../domain/despesasFuturasRegras";
+} from "../domain/dizimosRegras";
+import { mesesHorizonteProjecao } from "../domain/despesasFuturasRegras";
 
-import { useFinanceiro } from "../../context/FinanceiroContext";
-import { useIgreja } from "../../context/IgrejaContext";
+import { useFinanceiro } from "../context/FinanceiroContext";
+import { useIgreja } from "../context/IgrejaContext";
 
-import { entradasNoMes, saidasNoMes } from "./service";
-import { montarItensAPagar, podeBaixarParcela } from "../../services/aPagarService";
-import { enriquecerDespesaFixa } from "../../services/despesasFixasService";
+import { entradasNoMes, saidasNoMes } from "../services/home_srv";
+import { montarItensAPagar, podeBaixarParcela } from "../services/payables_srv";
+import { enriquecerDespesaFixa } from "../services/despesasFixasService";
+import {
+  buscarInfoUltimoAcesso,
+  sincronizarUltimoAcessoMembro,
+} from "../services/membrosService";
 import {
   aprovarOuRejeitarCaixaQr,
   listarCaixasPendentesAprovacaoQr,
-} from "../../pages/Caixa/service";
+} from "../services/sales_srv";
 
 const PRAZO_PROXIMA_CONTA_DIAS = 5;
 const AnimatedFlatList = Animated.createAnimatedComponent(FlatList);
@@ -68,28 +60,6 @@ function inicioDoDiaTs(d) {
   const x = new Date(d);
   x.setHours(0, 0, 0, 0);
   return x.getTime();
-}
-
-function normalizarDataTs(raw) {
-  if (!raw) return 0;
-  if (raw instanceof Date) return raw.getTime();
-  if (typeof raw === "object" && typeof raw.toMillis === "function") {
-    return raw.toMillis();
-  }
-  if (typeof raw === "number") return raw;
-  if (typeof raw === "string") {
-    const s = raw.trim();
-    const brMatch = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s);
-    if (brMatch) {
-      const dia = Number(brMatch[1]);
-      const mes = Number(brMatch[2]) - 1;
-      const ano = Number(brMatch[3]);
-      return new Date(ano, mes, dia).getTime();
-    }
-    const parsed = Date.parse(s);
-    return Number.isNaN(parsed) ? 0 : parsed;
-  }
-  return 0;
 }
 
 function formatarPrazoVencimento(vencimentoTs, agora) {
@@ -104,43 +74,23 @@ function formatarPrazoVencimento(vencimentoTs, agora) {
   return `Vence em ${diffDias} dias`;
 }
 
-function extrairPrimeiroNomeValido(membro) {
-  const candidatos = [
-    membro?.nomeUsuario,
-    membro?.displayName,
-    membro?.userName,
-    membro?.nomePessoa,
-    membro?.nomeCompleto,
-    membro?.nome,
-  ];
-
-  for (const item of candidatos) {
-    const texto = String(item || "").trim();
-    if (!texto || texto.includes("@")) continue;
-    const primeiro = texto.split(" ")[0];
-    if (primeiro) {
-      return primeiro.charAt(0).toUpperCase() + primeiro.slice(1);
-    }
+function formatarPrimeiroNome(nomeBruto) {
+  const texto = String(nomeBruto || "").trim();
+  if (!texto) return "Membro";
+  if (texto.includes("@")) {
+    const prefixo = texto.split("@")[0];
+    return prefixo
+      ? prefixo.charAt(0).toUpperCase() + prefixo.slice(1)
+      : "Membro";
   }
-
-  const email = String(membro?.email || membro?.nome || "").trim();
-  if (email.includes("@")) {
-    const prefixo = email.split("@")[0];
-    if (prefixo) {
-      return prefixo.charAt(0).toUpperCase() + prefixo.slice(1);
-    }
-  }
-
-  return "Membro";
+  const primeiro = texto.split(" ")[0];
+  return primeiro
+    ? primeiro.charAt(0).toUpperCase() + primeiro.slice(1)
+    : "Membro";
 }
 
-function formatarUltimoAcesso(membro) {
-  const ts = normalizarDataTs(
-    membro?.ultimoAcesso ||
-      membro?.lastSeenAt ||
-      membro?.ultimoLogin ||
-      membro?.atualizadoEm
-  );
+function formatarUltimoAcesso(info) {
+  const ts = paraTs(info?.ts);
   if (!ts) return null;
 
   const agora = new Date();
@@ -150,7 +100,7 @@ function formatarUltimoAcesso(membro) {
     data.getMonth() === agora.getMonth() &&
     data.getFullYear() === agora.getFullYear();
 
-  const nomeMembro = extrairPrimeiroNomeValido(membro);
+  const nomeMembro = formatarPrimeiroNome(info?.nome);
 
   if (mesmoDia) {
     const hora = data.toLocaleTimeString("pt-BR", {
@@ -294,170 +244,31 @@ export default function Home() {
   useEffect(() => {
     let ativo = true;
 
-    async function sincronizarUltimoAcesso() {
+    async function atualizarAcesso() {
       if (!igrejaAtiva?.id) {
         if (ativo) setUltimoAcessoTexto(null);
         return;
       }
 
-      try {
-        const agoraTs = Date.now();
-        const snap = await getDocs(
-          query(
-            collection(db, "membros"),
-            where("igrejaId", "==", igrejaAtiva.id)
-          )
-        );
+      const info = await buscarInfoUltimoAcesso(igrejaAtiva.id);
+      if (ativo) {
+        setUltimoAcessoTexto(formatarUltimoAcesso(info));
+      }
 
-        let maisRecenteAnterior = null;
-        let maiorTsAnterior = 0;
-        let docUsuarioAtual = null;
-        let dadosUsuarioAtual = null;
-
-        for (const docSnap of snap.docs) {
-          const dados = docSnap.data() || {};
-          const pertenceAoUsuarioAtual =
-            Boolean(user?.uid) &&
-            (dados.uid === user.uid ||
-              dados.userId === user.uid ||
-              (user.email &&
-                String(dados.email || "").toLowerCase() ===
-                  String(user.email).toLowerCase()));
-
-          if (pertenceAoUsuarioAtual) {
-            docUsuarioAtual = docSnap.id;
-            dadosUsuarioAtual = dados;
-            continue;
-          }
-
-          const ts = normalizarDataTs(
-            dados?.ultimoAcesso ||
-              dados?.lastSeenAt ||
-              dados?.ultimoLogin ||
-              dados?.atualizadoEm
-          );
-
-          if (ts > maiorTsAnterior) {
-            maiorTsAnterior = ts;
-            maisRecenteAnterior = dados;
-          }
-        }
-
-        if (maisRecenteAnterior) {
-          const jaTemNomeValido = [
-            maisRecenteAnterior.nomeUsuario,
-            maisRecenteAnterior.displayName,
-            maisRecenteAnterior.userName,
-            maisRecenteAnterior.nomePessoa,
-            maisRecenteAnterior.nomeCompleto,
-            maisRecenteAnterior.nome,
-          ].some((v) => {
-            const s = String(v || "").trim();
-            return s && !s.includes("@");
-          });
-
-          const uidMembroAnterior =
-            maisRecenteAnterior.uid || maisRecenteAnterior.userId;
-          const emailMembroAnterior = String(
-            maisRecenteAnterior.email || maisRecenteAnterior.nome || ""
-          )
-            .trim()
-            .toLowerCase();
-
-          if (!jaTemNomeValido && uidMembroAnterior) {
-            try {
-              const userSnap = await getDoc(
-                doc(db, "usuarios", uidMembroAnterior)
-              );
-              if (userSnap.exists()) {
-                const userData = userSnap.data() || {};
-                const nomeEncontrado =
-                  userData.nome || userData.displayName || userData.name;
-                if (nomeEncontrado && !String(nomeEncontrado).includes("@")) {
-                  maisRecenteAnterior = {
-                    ...maisRecenteAnterior,
-                    nomeUsuario: nomeEncontrado,
-                  };
-                }
-              }
-            } catch {}
-          }
-
-          const aindaSemNome = [
-            maisRecenteAnterior.nomeUsuario,
-            maisRecenteAnterior.displayName,
-            maisRecenteAnterior.userName,
-            maisRecenteAnterior.nomePessoa,
-            maisRecenteAnterior.nomeCompleto,
-            maisRecenteAnterior.nome,
-          ].every((v) => {
-            const s = String(v || "").trim();
-            return !s || s.includes("@");
-          });
-
-          if (aindaSemNome && emailMembroAnterior.includes("@")) {
-            try {
-              const usuariosSnap = await getDocs(
-                query(
-                  collection(db, "usuarios"),
-                  where("email", "==", emailMembroAnterior)
-                )
-              );
-              const primeiroUser = usuariosSnap.docs[0]?.data();
-              const nomePorEmail =
-                primeiroUser?.nome ||
-                primeiroUser?.displayName ||
-                primeiroUser?.name;
-              if (nomePorEmail && !String(nomePorEmail).includes("@")) {
-                maisRecenteAnterior = {
-                  ...maisRecenteAnterior,
-                  nomeUsuario: nomePorEmail,
-                };
-              }
-            } catch {}
-          }
-        }
-
-        const textoFormatado = maisRecenteAnterior
-          ? formatarUltimoAcesso(maisRecenteAnterior)
-          : null;
-
-        if (ativo) {
-          setUltimoAcessoTexto(textoFormatado);
-        }
-
-        if (docUsuarioAtual) {
-          try {
-            const payloadAtualizacao = {
-              ultimoAcesso: agoraTs,
-            };
-            const nomeRealAtual = String(user?.displayName || "").trim();
-            if (nomeRealAtual && !nomeRealAtual.includes("@")) {
-              payloadAtualizacao.nomeUsuario = nomeRealAtual;
-              if (
-                !dadosUsuarioAtual?.nome ||
-                String(dadosUsuarioAtual.nome).includes("@")
-              ) {
-                payloadAtualizacao.nome = nomeRealAtual;
-              }
-            }
-
-            await updateDoc(
-              doc(db, "membros", docUsuarioAtual),
-              payloadAtualizacao
-            );
-          } catch {}
-        }
-      } catch {
-        if (ativo) setUltimoAcessoTexto(null);
+      if (user?.uid) {
+        await sincronizarUltimoAcessoMembro({
+          igrejaId: igrejaAtiva.id,
+          userId: user.uid,
+          email: user.email,
+        });
       }
     }
 
-    sincronizarUltimoAcesso();
+    atualizarAcesso();
     return () => {
       ativo = false;
     };
-  }, [igrejaAtiva?.id, user?.uid, user?.email, user?.displayName]);
+  }, [igrejaAtiva?.id, user?.uid, user?.email]);
 
   async function handleSelecionarIgreja(igrejaId) {
     if (!igrejaId || igrejaId === igrejaAtiva?.id || trocandoIgreja) {
@@ -823,7 +634,7 @@ export default function Home() {
     const pendentes = montarItensAPagar(lista)
       .filter((item) => (Number(item?.falta) || 0) > 0.001)
       .map((item) => {
-        const vencTs = normalizarDataTs(
+        const vencTs = paraTs(
           item.vencimento || item.dataVencimento || item.data
         );
         const parcelaTexto = item.isParcela
@@ -844,7 +655,7 @@ export default function Home() {
       .map((fx) => enriquecerDespesaFixa(fx, agora, lista))
       .filter((fx) => fx && fx.ativo !== false)
       .map((fx) => {
-        const vencTs = normalizarDataTs(
+        const vencTs = paraTs(
           fx.proximoVencimentoMs || fx.proximoVencimentoDate
         );
         return {
@@ -931,7 +742,7 @@ export default function Home() {
         icon: "arrow-up-outline",
         tint: dark ? "#2A1515" : "#FEF2F2",
         iconColor: "#EF4444",
-        route: "APagar",
+        route: "Payables",
       },
       {
         id: "4",
@@ -1304,3 +1115,61 @@ export default function Home() {
     </View>
   );
 }
+
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  content: {
+    gap: 7,
+    paddingHorizontal: 16,
+  },
+  secaoProximaConta: {
+    marginTop: 14,
+    padding: 10,
+    borderRadius: 20,
+    borderWidth: 1.5,
+    gap: 7,
+  },
+  secaoHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 4,
+  },
+  secaoTitulo: {
+    fontSize: 13,
+  },
+  secaoContador: {
+    fontSize: 11.5,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.45)",
+    justifyContent: "center",
+    padding: 20,
+  },
+  modalCard: {
+    borderRadius: 18,
+    padding: 16,
+    gap: 6,
+  },
+  modalTitle: {
+    fontSize: 16,
+    marginBottom: 6,
+    paddingHorizontal: 4,
+  },
+  opcaoItem: {
+    minHeight: 46,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  opcaoTexto: {
+    flex: 1,
+    fontSize: 14,
+  },
+});
