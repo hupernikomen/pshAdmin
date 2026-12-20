@@ -11,18 +11,29 @@ import Ionicons from "react-native-vector-icons/Ionicons";
 import { useAppAlert } from "../context/AlertContext";
 import { useIgreja } from "../context/IgrejaContext";
 import { PLAN_CONFIG } from "../constants/appConfig";
-import {
-  checarStatusPagamentoPix,
-  salvarLiberacaoRelatorioNaIgreja,
-} from "../services/paywallService";
+import { checarStatusPagamentoPix } from "../services/paywallService";
 import AppText from "../componentes/AppText";
 
+// CORREÇÃO 4 — liberação de relatórios só no servidor.
+// ------------------------------------------------------
+// ANTES: quando o status do Pix virava "aprovado", esta tela chamava
+// `salvarLiberacaoRelatorioNaIgreja`, que gravava `relatorioExpiraEm`
+// direto no Firestore a partir do celular — sem nenhuma verificação de
+// pagamento. Qualquer pessoa podia liberar os relatórios sem pagar.
+//
+// DEPOIS: a tela só consulta o status do pagamento (`status-pix`) e
+// AGUARDA a liberação feita pelo servidor. Quando o webhook do Mercado
+// Pago confirma o pagamento aprovado, ele grava `relatorioExpiraEm` no
+// documento da igreja; o listener em tempo real do IgrejaContext
+// atualiza `igrejaAtiva` e a tela volta SOZINHA para o relatório após
+// mostrar a confirmação por alguns segundos — sem precisar tocar em
+// nenhum botão. Se a liberação demorar mais de 60 segundos, a tela
+// avisa o usuário em vez de ficar travada no "Aguardando pagamento...".
 export default function PagamentoPixScreen({ route }) {
   const dadosPix = route?.params?.dadosPix;
-  const accessToken = route?.params?.accessToken || "";
   const paymentId = dadosPix?.paymentId || null;
 
-  const { igrejaAtiva, atualizarIgrejaLocal } = useIgreja();
+  const { igrejaAtiva } = useIgreja();
   const { showAlert } = useAppAlert();
   const { colors, dark } = useTheme();
   const navigation = useNavigation();
@@ -30,15 +41,22 @@ export default function PagamentoPixScreen({ route }) {
   const [statusPagamento, setStatusPagamento] = useState(
     dadosPix?.status || "pending"
   );
+  const [liberado, setLiberado] = useState(false);
 
   const processadoRef = useRef(false);
-  const igrejaIdRef = useRef(igrejaAtiva?.id || null);
-  const igrejaAtualRef = useRef(igrejaAtiva);
+  const timerLiberacaoRef = useRef(null);
+  const timerVoltarRef = useRef(null);
 
+  // Limpa o timer de retorno automático ao sair da tela, para não
+  // navegar depois que o usuário já saiu dela por conta própria.
   useEffect(() => {
-    igrejaIdRef.current = igrejaAtiva?.id || igrejaIdRef.current;
-    igrejaAtualRef.current = igrejaAtiva;
-  }, [igrejaAtiva]);
+    return () => {
+      if (timerVoltarRef.current) {
+        clearTimeout(timerVoltarRef.current);
+        timerVoltarRef.current = null;
+      }
+    };
+  }, []);
 
   const principal = colors.principal || colors.primary || "#65C556";
   const muted = colors.muted || (dark ? "#9aa0a6" : "#888");
@@ -55,26 +73,30 @@ export default function PagamentoPixScreen({ route }) {
     }
   }, [navigation]);
 
+  // A liberação chega pelo servidor (webhook) e aparece em `igrejaAtiva`
+  // pelo listener em tempo real do IgrejaContext. Quando ela chega,
+  // mostra a confirmação na própria tela e volta SOZINHA para o
+  // relatório após 2,5 segundos — sem precisar tocar em nenhum botão.
   useEffect(() => {
     if (processadoRef.current) return;
 
     const statusAtual = PLAN_CONFIG.verificarStatusRelatorio(igrejaAtiva);
     if (statusAtual.liberado && statusAtual.modo === "PAGO_ATIVO") {
       processadoRef.current = true;
+      if (timerLiberacaoRef.current) {
+        clearTimeout(timerLiberacaoRef.current);
+        timerLiberacaoRef.current = null;
+      }
       setStatusPagamento("approved");
-      showAlert({
-        title: "Pagamento recebido",
-        message:
-          "Pagamento confirmado! Geração de relatórios liberada por 15 dias.",
-        buttons: [
-          {
-            text: "OK",
-            onPress: voltarParaRelatorio,
-          },
-        ],
-      });
+      setLiberado(true);
+      if (!timerVoltarRef.current) {
+        timerVoltarRef.current = setTimeout(() => {
+          timerVoltarRef.current = null;
+          voltarParaRelatorio();
+        }, 2500);
+      }
     }
-  }, [igrejaAtiva, showAlert, voltarParaRelatorio]);
+  }, [igrejaAtiva, voltarParaRelatorio]);
 
   useEffect(() => {
     if (!paymentId || statusPagamento === "approved" || processadoRef.current) {
@@ -83,51 +105,11 @@ export default function PagamentoPixScreen({ route }) {
 
     let ativo = true;
 
-    async function confirmarPagamento() {
-      if (processadoRef.current || !ativo) return;
-      processadoRef.current = true;
-      setStatusPagamento("approved");
-
-      try {
-        const igrejaId = igrejaIdRef.current;
-        const igrejaAtual = igrejaAtualRef.current;
-        const novaExpiracao = await salvarLiberacaoRelatorioNaIgreja(
-          igrejaId,
-          igrejaAtual
-        );
-
-        if (typeof atualizarIgrejaLocal === "function") {
-          atualizarIgrejaLocal({
-            relatorioExpiraEm: novaExpiracao,
-          });
-        }
-      } catch (e) {
-        console.log("Erro ao atualizar liberação de relatórios:", e);
-      }
-
-      if (!ativo) return;
-
-      showAlert({
-        title: "Pagamento recebido",
-        message:
-          "Pagamento confirmado! Geração de relatórios liberada por 15 dias.",
-        buttons: [
-          {
-            text: "OK",
-            onPress: voltarParaRelatorio,
-          },
-        ],
-      });
-    }
-
     const intervalo = setInterval(async () => {
       if (!ativo || processadoRef.current) return;
 
       try {
-        const verificacao = await checarStatusPagamentoPix(
-          paymentId,
-          accessToken
-        );
+        const verificacao = await checarStatusPagamentoPix(paymentId);
         if (!ativo || processadoRef.current) return;
 
         if (verificacao?.status) {
@@ -135,8 +117,31 @@ export default function PagamentoPixScreen({ route }) {
         }
 
         if (verificacao?.aprovado) {
+          // Pagamento confirmado no Mercado Pago. A liberação é feita
+          // pelo servidor (webhook) e chega por aqui pelo listener em
+          // tempo real — o efeito acima mostra a confirmação quando
+          // `relatorioExpiraEm` for atualizado. Não grava nada no
+          // Firestore a partir do app.
           clearInterval(intervalo);
-          await confirmarPagamento();
+          setStatusPagamento("approved");
+
+          // Se a liberação do servidor demorar, avisa o usuário em vez
+          // de deixar a tela parada no "Aguardando pagamento...".
+          timerLiberacaoRef.current = setTimeout(() => {
+            if (!processadoRef.current && ativo) {
+              showAlert({
+                title: "Pagamento confirmado",
+                message:
+                  "O pagamento foi confirmado e a liberação está sendo processada pelo servidor. Pode levar alguns instantes — volte ao relatório e tente novamente em seguida.",
+                buttons: [
+                  {
+                    text: "OK",
+                    onPress: voltarParaRelatorio,
+                  },
+                ],
+              });
+            }
+          }, 60000);
         }
       } catch (e) {
         console.log("Erro ao checar status do pagamento Pix:", e);
@@ -146,15 +151,12 @@ export default function PagamentoPixScreen({ route }) {
     return () => {
       ativo = false;
       clearInterval(intervalo);
+      if (timerLiberacaoRef.current) {
+        clearTimeout(timerLiberacaoRef.current);
+        timerLiberacaoRef.current = null;
+      }
     };
-  }, [
-    paymentId,
-    accessToken,
-    statusPagamento,
-    atualizarIgrejaLocal,
-    showAlert,
-    voltarParaRelatorio,
-  ]);
+  }, [paymentId, statusPagamento, showAlert, voltarParaRelatorio]);
 
   function copiarCodigoPix() {
     if (!dadosPix?.qrCode) return;
@@ -216,9 +218,11 @@ export default function PagamentoPixScreen({ route }) {
               { color: aprovado ? principal : muted },
             ]}
           >
-            {aprovado
-              ? "Pagamento confirmado! Liberando relatórios..."
-              : "Aguardando pagamento..."}
+            {liberado
+              ? "Pagamento confirmado! Relatórios liberados por 15 dias. Voltando..."
+              : aprovado
+                ? "Pagamento confirmado! Liberando relatórios..."
+                : "Aguardando pagamento..."}
           </AppText>
         </View>
       </View>

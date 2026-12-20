@@ -33,9 +33,19 @@ import {
   montarLinhasHistorico,
 } from "../services/transactions_srv";
 
+// CORREÇÕES 6 e 12 — regras de edição num único lugar (registroEdit.js):
+// prazo de tempo (48h, do appConfig) e últimos N registros editáveis
+// (3, do appConfig). Nada de constante local nem função duplicada aqui.
+import {
+  podeEditarRegistro,
+  ehMovimentoCaixinha,
+  extrairTimestampRegistro,
+  obterIdsUltimosEditaveis,
+  getQuantidadeUltimosEditaveis,
+} from "../utils/registroEdit";
+
 const LOTE_HISTORICO = 15;
 const ATRASO_CARGA_MS = 3000;
-const PRAZO_MAXIMO_EDICAO_HORAS = 72;
 const ZOOM_MIN = 1;
 const ZOOM_MAX = 4;
 const ZOOM_PASSO = 0.75;
@@ -47,46 +57,6 @@ function limitarZoom(valor) {
 function limitarDeslocamento(valor, limite) {
   if (limite <= 0) return 0;
   return Math.max(-limite, Math.min(limite, valor));
-}
-
-function converterParaMillis(raw) {
-  if (!raw) return 0;
-  if (typeof raw === "number") return Number.isFinite(raw) ? raw : 0;
-  if (typeof raw?.toMillis === "function") return raw.toMillis();
-  if (typeof raw?.seconds === "number") return raw.seconds * 1000;
-  const parsed = Date.parse(raw);
-  return Number.isFinite(parsed) ? parsed : 0;
-}
-
-function extrairTimestampRegistro(item) {
-  const candidatosRegistro = [
-    item?.criadoEm,
-    item?.createdAt,
-    item?.registradoEm,
-    item?.dataRegistro,
-    item?.timestamp,
-    item?.dataHora,
-    item?.raw?.criadoEm,
-    item?.raw?.createdAt,
-    item?.raw?.registradoEm,
-    item?.raw?.dataRegistro,
-    item?.raw?.timestamp,
-    item?.raw?.dataHora,
-  ];
-
-  for (const raw of candidatosRegistro) {
-    const ms = converterParaMillis(raw);
-    if (ms > 0) return ms;
-  }
-
-  return converterParaMillis(item?.data);
-}
-
-function dentroDoPrazoDeEdicao(item, horasMaximas = PRAZO_MAXIMO_EDICAO_HORAS) {
-  const tsCriacao = extrairTimestampRegistro(item);
-  if (!tsCriacao) return false;
-  const decorridoHoras = (Date.now() - tsCriacao) / (1000 * 60 * 60);
-  return decorridoHoras >= 0 && decorridoHoras < horasMaximas;
 }
 
 function formatarCondicaoPagamento(item, temParcelaDetalhada = false) {
@@ -181,15 +151,6 @@ function obterNomeResponsavelRegistro(item, contextoUsuario = {}) {
   }
 
   return null;
-}
-
-function ehMovimentoCaixinha(item) {
-  return (
-    item?.tipoMovimento === "caixinha" ||
-    item?.tipoMovimento === "informativo" ||
-    item?.tipoRegistro === "caixinha" ||
-    !!item?.isCaixinha
-  );
 }
 
 function obterDirecaoCaixinha(item) {
@@ -690,9 +651,13 @@ export default function Historico() {
     }, ATRASO_CARGA_MS);
   }, [carregandoMais, quantidadeVisivel, linhas.length, limparTimerCarga]);
 
-  const indiceUltimoEditavel = useMemo(() => {
-    return linhasVisiveis.findIndex((linha) => !ehMovimentoCaixinha(linha));
-  }, [linhasVisiveis]);
+  // Ids dos últimos N registros editáveis (correção 6), calculados
+  // sobre a lista COMPLETA ordenada (`linhas`), não só sobre a página
+  // visível — os 3 registros não-caixinha mais recentes. A quantidade
+  // vem do appConfig (PLAN_CONFIG.ULTIMOS_REGISTROS_EDITAVEIS).
+  const idsUltimosEditaveis = useMemo(() => {
+    return obterIdsUltimosEditaveis(linhas, getQuantidadeUltimosEditaveis());
+  }, [linhas]);
 
   const topPaddingHeader = Math.max(insets.top, 10) + 8;
 
@@ -758,8 +723,7 @@ export default function Historico() {
             tintColor={principal}
           />
         }
-        renderItem={({ item, index }) => {
-          const ehUltimoEditavel = index === indiceUltimoEditavel;
+        renderItem={({ item }) => {
           const isCaixinha = ehMovimentoCaixinha(item);
           const direcaoCaixinha = isCaixinha ? obterDirecaoCaixinha(item) : null;
           const isEntrada = !isCaixinha && item.tipoMovimento === "entrada";
@@ -770,11 +734,14 @@ export default function Historico() {
             item.valor ||
             0;
           const temRecibo = !isCaixinha && !!item.reciboUrl;
+          // Correção 6: editável só se estiver entre os últimos N
+          // registros (ids calculados sobre a lista completa) e dentro
+          // do prazo de 48h (podeEditarRegistro, única trava de tempo).
           const editavel =
-            ehUltimoEditavel &&
+            idsUltimosEditaveis.has(item.id ?? item.rowId) &&
             !isCaixinha &&
             podeEditarPapel &&
-            dentroDoPrazoDeEdicao(item, PRAZO_MAXIMO_EDICAO_HORAS);
+            podeEditarRegistro(item);
           const subtitulo = formatarSubtituloHistorico(
             item,
             formatoMoeda,

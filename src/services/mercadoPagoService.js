@@ -1,11 +1,25 @@
 // src/services/mercadoPagoService.js
-import { PLAN_CONFIG } from "../constants/appConfig";
-
-// Defina a URL do seu backend/Cloud Function (ex.: via env/config) para manter o access token seguro no servidor.
-const BACKEND_PAGAMENTO_URL =
-  process.env.EXPO_PUBLIC_MP_BACKEND_URL ||
-  process.env.MP_BACKEND_URL ||
-  "";
+//
+// CORREÇÃO 4 — URL do backend sem variável de ambiente Expo
+// ----------------------------------------------------------
+// ANTES: a URL do backend vinha de `process.env.EXPO_PUBLIC_MP_BACKEND_URL`
+// ou `process.env.MP_BACKEND_URL`. Num app React Native CLI (não Expo),
+// `process.env` não existe em runtime — a URL ficava vazia e toda
+// tentativa de gerar o Pix devolvia "Serviço de pagamento não configurado
+// no servidor."
+//
+// DEPOIS: a URL vem da constante `BACKEND_PAGAMENTO_URL` de
+// `src/constants/appConfig.js` — o mesmo lugar onde já vivem as outras
+// configurações do app. Depois de publicar as funções, cole lá a URL da
+// Cloud Function `mercadoPagoPagamentos` (console do Firebase → Functions).
+// Nenhum segredo vai para o app: o Access Token fica só no servidor.
+//
+// O formato das chamadas não mudou: o backend expõe
+//   POST {BACKEND_PAGAMENTO_URL}/criar-pix
+//   GET  {BACKEND_PAGAMENTO_URL}/status-pix/{paymentId}
+// e devolve { paymentId, qrCode, qrCodeBase64, status } e
+// { status, aprovado }, respectivamente.
+import { PLAN_CONFIG, BACKEND_PAGAMENTO_URL } from "../constants/appConfig";
 
 export async function gerarPagamentoPix({
   plano = "RELATORIO_15_DIAS",

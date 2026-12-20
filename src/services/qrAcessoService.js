@@ -1,259 +1,194 @@
-import {
-  collection,
-  doc,
-  getDoc,
-  setDoc,
-  updateDoc,
-  addDoc,
-  getDocs,
-  query,
-  where,
-} from "firebase/firestore";
+// src/services/qrAcessoService.js
+//
+// CORREÇÃO 5 — Serviço de QR de verdade (antes era uma cópia de
+// configuracoesService.js e quebrava os fluxos de QR).
+// ---------------------------------------------------------------
+// ANTES: este arquivo era uma cópia inteira do serviço de
+// configurações, mas `sales_srv.js` importava dele
+// `criarQrAcesso12h` e `qrSessaoConvidado.js` importava `obterSessaoQrAtiva`,
+// `limparSessaoQr` e `validarECriarSessaoQr` — nenhuma dessas
+// funções existia aqui. Importar um export inexistente quebra o
+// carregamento do módulo, ou seja, o fluxo de QR/caixa de vendas e
+// a sessão de convidado falhavam.
+//
+// DEPOIS: as funções de configuração ficam SÓ em
+// `configuracoesService.js` (nada duplicado aqui). Este arquivo é o
+// serviço de QR de acesso, com as quatro funções que os outros
+// módulos esperam, implementadas de verdade sobre as coleções que
+// já existem no projeto:
+//
+//   - `criarQrAcesso12h` — cria o passe de acesso (doc em
+//     `acessosQr`, válido por 12h) e devolve o conteúdo do QR.
+//   - `validarECriarSessaoQr` — valida o QR lido pelo convidado e
+//     cria a sessão de acesso restrito ao caixa.
+//   - `obterSessaoQrAtiva` — lê a sessão salva no aparelho e só a
+//     devolve se ainda estiver dentro da validade.
+//   - `limparSessaoQr` — apaga a sessão salva no aparelho.
+//
+// A sessão salva usa a mesma chave do `AuthContext`
+// (`@tig_sessao_qr_v1`), para os dois lados lerem a mesma sessão.
+
+import { collection, doc, getDoc, setDoc } from "firebase/firestore";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { db } from "../firebaseConnection";
-import { arred, parseNumero } from "../utils/financeiro";
-import { PLAN_CONFIG } from "../constants/appConfig";
 
-const CHAVE_CONFIG_CAIXA_QR = "@tig_config_caixa_qr";
-const DIAS_EXCLUSAO = PLAN_CONFIG.DIAS_EXCLUSAO_IGREJA || 3;
-const MS_DIAS_EXCLUSAO = DIAS_EXCLUSAO * 24 * 60 * 60 * 1000;
+// Mesma chave de sessão usada por AuthContext (entrarComSessaoQr /
+// carregarSessaoQrSalva) e por qrSessaoConvidado.js.
+const CHAVE_SESSAO_QR = "@tig_sessao_qr_v1";
 
-export const PRIVACIDADE_PADRAO = {
-  ocultarNomesDoadores: true,
-  ocultarNomesApp: false,
-  ocultarNomesLeitores: true,
-};
+// Validade do passe de acesso ao caixa: 12 horas.
+const DURACAO_ACESSO_MS = 12 * 60 * 60 * 1000;
 
-export function resolverPrivacidade(privacidadeSalva) {
-  const p = privacidadeSalva || {};
-  return {
-    ocultarNomesDoadores:
-      typeof p.ocultarNomesDoadores === "boolean"
-        ? p.ocultarNomesDoadores
-        : PRIVACIDADE_PADRAO.ocultarNomesDoadores,
-    ocultarNomesApp:
-      typeof p.ocultarNomesApp === "boolean"
-        ? p.ocultarNomesApp
-        : PRIVACIDADE_PADRAO.ocultarNomesApp,
-    ocultarNomesLeitores:
-      typeof p.ocultarNomesLeitores === "boolean"
-        ? p.ocultarNomesLeitores
-        : PRIVACIDADE_PADRAO.ocultarNomesLeitores,
-  };
+function gerarQrId() {
+  return `${Date.now().toString(36)}${Math.random()
+    .toString(36)
+    .slice(2, 10)}`.toUpperCase();
 }
 
-export async function carregarDadosConfiguracoes(igrejaId) {
-  if (!igrejaId) {
-    return {
-      saldoInicialId: null,
-      valorSaldo: "",
-      saldoSalvo: null,
-      configPixBase: null,
-      chavePix: "",
-    };
-  }
-
-  let configPadrao = null;
+// Extrai o qrId do conteúdo lido do QR Code. O conteúdo gerado por
+// `criarQrAcesso12h` é um JSON com o marcador `tipo` e o `qrId`;
+// aceita também o qrId puro, para não quebrar com QRs antigos.
+function extrairQrIdDoPayload(valorQr) {
+  const texto = String(valorQr || "").trim();
+  if (!texto) return "";
   try {
-    const brutoLocal = await AsyncStorage.getItem(
-      `${CHAVE_CONFIG_CAIXA_QR}_${igrejaId}`
-    );
-    if (brutoLocal) {
-      configPadrao = JSON.parse(brutoLocal);
+    const parsed = JSON.parse(texto);
+    if (parsed && typeof parsed === "object" && parsed.qrId) {
+      return String(parsed.qrId).trim();
     }
   } catch {}
-
-  try {
-    const snapConfig = await getDoc(
-      doc(db, "configuracoesCaixaQr", igrejaId)
-    );
-    if (snapConfig.exists()) {
-      configPadrao = {
-        ...(configPadrao || {}),
-        ...(snapConfig.data() || {}),
-      };
-    }
-  } catch {}
-
-  const q = query(
-    collection(db, "registros"),
-    where("igrejaId", "==", igrejaId),
-    where("tipo", "==", "Saldo inicial")
-  );
-  const snap = await getDocs(q);
-
-  let saldoInicialId = null;
-  let valorSaldo = "";
-  let saldoSalvo = null;
-
-  if (!snap.empty) {
-    const d = snap.docs[0];
-    const data = d.data();
-    const valor =
-      Number(data.valorRecebidoTotal) || Number(data.valorTotal) || 0;
-    saldoInicialId = d.id;
-    valorSaldo = String(valor).replace(".", ",");
-    saldoSalvo = arred(valor);
-  }
-
-  const chavePix = String(configPadrao?.chavePix || "").trim();
-
-  return {
-    saldoInicialId,
-    valorSaldo,
-    saldoSalvo,
-    configPixBase: configPadrao,
-    chavePix,
-  };
+  return texto;
 }
 
-export async function salvarSaldoInicialConfig({
-  igrejaAlvoId,
-  usuarioId,
-  textoValor,
-  saldoIdAtual,
-}) {
-  if (!igrejaAlvoId || !usuarioId) {
-    return { saldoInicialId: saldoIdAtual || null, valorSalvo: null };
-  }
-
-  const textoLimpo = String(textoValor || "").trim();
-  if (!textoLimpo) {
-    return { saldoInicialId: saldoIdAtual || null, valorSalvo: null };
-  }
-
-  const valor = arred(parseNumero(textoLimpo));
-  if (!Number.isFinite(valor) || valor < 0) {
-    throw new Error("Informe um saldo inicial válido.");
-  }
-
-  let idAtual = saldoIdAtual || null;
-
-  if (!idAtual) {
-    const qExistente = query(
-      collection(db, "registros"),
-      where("igrejaId", "==", igrejaAlvoId),
-      where("tipo", "==", "Saldo inicial")
-    );
-    const snapExistente = await getDocs(qExistente);
-    if (!snapExistente.empty) {
-      idAtual = snapExistente.docs[0].id;
-    }
-  }
-
-  if (idAtual) {
-    await updateDoc(doc(db, "registros", idAtual), {
-      valorTotal: valor,
-      valorRecebidoTotal: valor,
-      valoresRecebidos: [
-        { valor, data: Date.now(), id: Date.now().toString() },
-      ],
-      status: "quitada",
-      updatedAt: Date.now(),
-    });
-  } else {
-    const agora = Date.now();
-    const ref = await addDoc(collection(db, "registros"), {
-      igrejaId: igrejaAlvoId,
-      idUsuario: usuarioId,
-      tipoMovimento: "entrada",
-      tipo: "Saldo inicial",
-      data: agora,
-      descricao: "Saldo inicial",
-      valorTotal: valor,
-      valoresRecebidos: [{ valor, data: agora, id: String(agora) }],
-      valorRecebidoTotal: valor,
-      observacao: "",
-      status: "quitada",
-      reg: agora,
-      createdAt: agora,
-    });
-    idAtual = ref.id;
-  }
-
-  return { saldoInicialId: idAtual, valorSalvo: valor };
-}
-
-export async function salvarChavePixConfig({
+// Cria um passe de acesso ao caixa válido por 12h e devolve o
+// conteúdo a ser exibido no QR Code. O documento em `acessosQr` é
+// completado depois por `gerarQrConvidadoCaixa` (caixaId, nomeCaixa,
+// chavePix e nomeRecebedor), que usa o `qrId` devolvido aqui.
+export async function criarQrAcesso12h({
   igrejaId,
-  nomeIgreja,
-  nomeAtual,
-  textoChave,
-  configPixBase,
+  igrejaNome = "Igreja",
+  criadoPorUid = null,
+  criadoPorNome = "Tesouraria",
+  rota = "PaginaQr",
+  titulo = "",
 }) {
-  if (!igrejaId) return null;
-
-  const chaveLimpa = String(textoChave || "").trim();
-  const baseAtual = configPixBase || {};
-  const recebedorLimpo = String(
-    baseAtual.nomeRecebedor || nomeIgreja || ""
-  ).trim();
-
-  const payloadPadrao = {
-    ...baseAtual,
-    igrejaId,
-    nomeCaixa:
-      String(baseAtual.nomeCaixa || nomeAtual || "").trim() ||
-      "Caixa Principal",
-    chavePix: chaveLimpa,
-    nomeRecebedor: recebedorLimpo,
-    caixaIdPadrao: baseAtual.caixaIdPadrao || "",
-    atualizadoEm: Date.now(),
-  };
-
-  try {
-    await AsyncStorage.setItem(
-      `${CHAVE_CONFIG_CAIXA_QR}_${igrejaId}`,
-      JSON.stringify(payloadPadrao)
-    );
-  } catch {}
-
-  await setDoc(doc(db, "configuracoesCaixaQr", igrejaId), payloadPadrao, {
-    merge: true,
-  });
-
-  if (baseAtual.caixaIdPadrao) {
-    try {
-      await updateDoc(doc(db, "caixasQr", baseAtual.caixaIdPadrao), {
-        chavePix: chaveLimpa,
-        nomeRecebedor: payloadPadrao.nomeRecebedor,
-        atualizadoEm: Date.now(),
-      });
-    } catch {}
+  if (!igrejaId) {
+    throw new Error("Igreja não identificada para gerar o QR de acesso.");
   }
 
-  return { chavePix: chaveLimpa, configPixBase: payloadPadrao };
-}
-
-export async function salvarPrivacidadeIgreja(igrejaId, atualizado) {
-  if (!igrejaId) return;
-  await updateDoc(doc(db, "igrejas", igrejaId), {
-    privacidade: atualizado,
-    updatedAt: Date.now(),
-  });
-}
-
-export async function agendarExclusaoIgreja(igrejaId, uid) {
-  if (!igrejaId) return null;
   const agora = Date.now();
-  const previstaEm = agora + MS_DIAS_EXCLUSAO;
+  const qrId = gerarQrId();
+  const expiraEm = agora + DURACAO_ACESSO_MS;
 
-  await updateDoc(doc(db, "igrejas", igrejaId), {
-    exclusaoAgendadaEm: agora,
-    exclusaoPrevistaEm: previstaEm,
-    exclusaoSolicitadaPor: uid || null,
-    updatedAt: agora,
+  await setDoc(doc(db, "acessosQr", qrId), {
+    qrId,
+    igrejaId,
+    igrejaNome,
+    rota,
+    titulo,
+    criadoPorUid,
+    criadoPorNome,
+    criadoEm: agora,
+    expiraEm,
+    ativo: true,
   });
 
-  return previstaEm;
+  return {
+    qrId,
+    payloadQr: JSON.stringify({ tipo: "tig-qr-acesso", qrId }),
+    expiraEm,
+  };
 }
 
-export async function cancelarExclusaoIgreja(igrejaId) {
-  if (!igrejaId) return;
-  await updateDoc(doc(db, "igrejas", igrejaId), {
-    exclusaoAgendadaEm: null,
-    exclusaoPrevistaEm: null,
-    exclusaoSolicitadaPor: null,
-    updatedAt: Date.now(),
-  });
+// Valida o QR Code lido pelo convidado (na tela de Login) e cria a
+// sessão de acesso restrito ao caixa. Lança erro com mensagem clara
+// quando o QR é inválido, está desativado ou venceu — a tela de
+// Login mostra essa mensagem ao usuário. A sessão devolvida é a
+// mesma que `entrarComSessaoQr` (AuthContext) espera, e já fica
+// salva no aparelho, para `obterSessaoQrAtiva` encontrá-la.
+export async function validarECriarSessaoQr(valorQr) {
+  const qrId = extrairQrIdDoPayload(valorQr);
+  if (!qrId) {
+    throw new Error("QR Code inválido.");
+  }
+
+  const snap = await getDoc(doc(db, "acessosQr", qrId));
+  if (!snap.exists()) {
+    throw new Error("QR Code inválido ou expirado.");
+  }
+
+  const dados = snap.data() || {};
+
+  if (dados.ativo === false) {
+    throw new Error("QR Code desativado. Peça um novo QR Code ao tesoureiro.");
+  }
+
+  if (dados.expiraEm && Number(dados.expiraEm) <= Date.now()) {
+    throw new Error("QR Code expirado. Gere um novo QR Code na tela de vendas.");
+  }
+
+  if (!dados.igrejaId) {
+    throw new Error("QR Code inválido: igreja não identificada.");
+  }
+
+  const sessao = {
+    modoRestritoQr: true,
+    rota: dados.rota || "Caixa",
+    rotaPermitida: dados.rota || "Caixa",
+    igrejaId: dados.igrejaId,
+    igrejaNome: dados.igrejaNome || "Igreja",
+    qrId: dados.qrId || qrId,
+    caixaId: dados.caixaId || "",
+    nomeCaixa: dados.nomeCaixa || dados.titulo || "",
+    titulo: dados.titulo || "",
+    chavePix: dados.chavePix || "",
+    nomeRecebedor: dados.nomeRecebedor || "",
+    expiraEm: dados.expiraEm || null,
+    criadoEm: Date.now(),
+  };
+
+  await AsyncStorage.setItem(CHAVE_SESSAO_QR, JSON.stringify(sessao));
+  return sessao;
+}
+
+// Devolve a sessão de convidado salva no aparelho, só se ainda
+// estiver dentro da validade. Sessão vencida ou sem igreja é
+// apagada e devolve `null` (mesmo comportamento do AuthContext ao
+// carregar a sessão salva).
+export async function obterSessaoQrAtiva() {
+  let bruto = null;
+  try {
+    bruto = await AsyncStorage.getItem(CHAVE_SESSAO_QR);
+  } catch {
+    return null;
+  }
+  if (!bruto) return null;
+
+  let dados = null;
+  try {
+    const parsed = JSON.parse(bruto);
+    dados = parsed?.sessaoQr || parsed;
+  } catch {
+    return null;
+  }
+
+  if (!dados?.igrejaId) return null;
+
+  if (dados.expiraEm && Number(dados.expiraEm) < Date.now()) {
+    try {
+      await AsyncStorage.removeItem(CHAVE_SESSAO_QR);
+    } catch {}
+    return null;
+  }
+
+  return dados;
+}
+
+// Apaga a sessão de convidado salva no aparelho (sair do acesso
+// restrito ao caixa).
+export async function limparSessaoQr() {
+  try {
+    await AsyncStorage.removeItem(CHAVE_SESSAO_QR);
+  } catch {}
+  return null;
 }

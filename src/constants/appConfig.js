@@ -1,11 +1,46 @@
+// CORREÇÃO 6 (e 12) — Regra dos últimos registros editáveis.
+// ----------------------------------------------------------
+// Quantos registros mais recentes podem ser editados (3). Usado pela
+// lista do histórico (para mostrar o botão Editar) e pela tela de
+// edição (defesa em profundidade). Para mudar a quantidade, altere
+// só este valor — nada de número espalhado pelo código.
+// O prazo de tempo da edição (48h) continua sendo TEMPO_EDICAO_RG
+// abaixo, e é a única fonte desse prazo (correção 12).
+//
+// CORREÇÃO 4 — URL do backend de pagamentos centralizada aqui.
+// --------------------------------------------------------------
+// ANTES: o app lia a URL do backend de `process.env.EXPO_PUBLIC_MP_BACKEND_URL`
+// ou `process.env.MP_BACKEND_URL`, que não existem num app React Native CLI
+// (não Expo) — a URL ficava vazia e o Pix nunca era gerado.
+//
+// DEPOIS: a URL é esta constante, no mesmo arquivo das outras configurações
+// do app. O valor é a URL pública da Cloud Function `mercadoPagoPagamentos`
+// (o backend que expõe POST /criar-pix e GET /status-pix/:paymentId).
+//
+// PASSO MANUAL: depois de `firebase deploy --only functions`, copie a URL da
+// função `mercadoPagoPagamentos` no console do Firebase → Build → Functions
+// e cole aqui, entre as aspas. Enquanto estiver vazia, o app mostra
+// "Serviço de pagamento não configurado no servidor." ao tentar gerar o Pix.
+//
+// NUNCA coloque segredos (Access Token, chave de webhook) neste arquivo:
+// eles ficam só no servidor, como segredos das Cloud Functions.
+export const BACKEND_PAGAMENTO_URL = "https://mercadopagopagamentos-3k7ecdoztq-uc.a.run.app";
+
 export const PLAN_CONFIG = {
   VALOR_RELATORIO_PIX: 1.0,
   DIAS_GRATIS_INICIAIS: 90,
   DIAS_LIBERACAO_RELATORIO: 15,
   DIAS_EXCLUSAO_IGREJA: 7,
 
-  // Limite de tempo para editar um registro (48 horas em milissegundos)
-  TEMPO_EDICAO_RG: 48 * 60 * 60 * 1000,
+  // Limite de tempo para editar um registro (72 horas em milissegundos).
+  // É a ÚNICA fonte do prazo (correções 6 e 12): `registroEdit.js` lê
+  // este valor, e as mensagens das telas mostram as horas dele.
+  TEMPO_EDICAO_RG: 72 * 60 * 60 * 1000,
+
+  // Quantidade de registros mais recentes que podem ser editados.
+  // É a ÚNICA fonte dessa regra (correção 6): `registroEdit.js` lê
+  // este valor, e as mensagens das telas mostram a quantidade dele.
+  ULTIMOS_REGISTROS_EDITAVEIS: 3,
 
   FREE_LIMITES: {
     LIMITE_HISTORICO: Infinity,

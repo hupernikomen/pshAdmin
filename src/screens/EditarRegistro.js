@@ -4,6 +4,10 @@
  * - Permite editar condição de pagamento (À vista/Parcelado) ou tipo (entradas),
  *   natureza da despesa (Consumo/Durável/Fixa em saídas), data, ministério,
  *   descrição, valor total, recibo (em saídas) e observações dentro da janela permitida.
+ * - Só os últimos 3 registros (PLAN_CONFIG.ULTIMOS_REGISTROS_EDITAVEIS) podem
+ *   ser editados/excluídos, e só dentro de 48 horas (PLAN_CONFIG.TEMPO_EDICAO_RG)
+ *   — regras verificadas aqui em carregar(), salvar() e confirmarExcluir(),
+ *   para não bastar abrir a tela direto com qualquer id (correções 6 e 12).
  * - Trata o recálculo automático de parcelas e alinhamento de datas em pagamentos parciais.
  * - Gerencia a exclusão segura do registro, incluindo estorno de valores para caixinhas e remoção de recibos na nuvem.
  */
@@ -37,7 +41,18 @@ import { db } from "../firebaseConnection";
 import { useAppAlert } from "../context/AlertContext";
 import Load from "../componentes/Load";
 import AppText from "../componentes/AppText";
-import { LIMITE_MS } from "../utils/registroEdit";
+// CORREÇÕES 6 e 12 — regras de edição num único lugar (registroEdit.js):
+// `podeEditarRegistro()` é a única trava de tempo (48h, do appConfig) e
+// `estaEntreUltimosEditaveis()` é a única regra dos últimos N registros
+// (3, do appConfig). Nada de import quebrado nem de
+// constante local de prazo.
+import {
+  podeEditarRegistro,
+  estaEntreUltimosEditaveis,
+  getPrazoEdicaoHoras,
+  getQuantidadeUltimosEditaveis,
+} from "../utils/registroEdit";
+import { montarLinhasHistorico } from "../services/transactions_srv";
 import { MINISTERIOS } from "../constants/ministerios";
 
 // 👈 Importando os hooks especializados
@@ -178,6 +193,42 @@ export default function EditarRegistro() {
     carregar();
   }, [id, igrejaId]);
 
+  // Verifica as duas regras de edição (correções 6 e 12) para um
+  // documento de registro: prazo de tempo (48h) e últimos N registros
+  // (3). A lista é recarregada do Firestore para a verificação não
+  // depender de dados em cache. Se a leitura da lista falhar e vier
+  // vazia, a regra dos últimos N não é aplicada — a trava de tempo
+  // continua valendo (não se bloqueia o usuário por falha de leitura).
+  async function verificarRegrasEdicao(docRegistro) {
+    if (!podeEditarRegistro(docRegistro)) {
+      return {
+        ok: false,
+        titulo: "Edição bloqueada",
+        mensagem: `O prazo de ${getPrazoEdicaoHoras()} horas para edição encerrou.`,
+      };
+    }
+
+    const lista = (await HistoricoMovimentos()) || [];
+    if (lista.length > 0) {
+      const linhas = montarLinhasHistorico(lista, false, false, false);
+      if (
+        !estaEntreUltimosEditaveis(
+          docRegistro.id,
+          linhas,
+          getQuantidadeUltimosEditaveis()
+        )
+      ) {
+        return {
+          ok: false,
+          titulo: "Edição bloqueada",
+          mensagem: `Somente os últimos ${getQuantidadeUltimosEditaveis()} registros podem ser editados.`,
+        };
+      }
+    }
+
+    return { ok: true };
+  }
+
   async function carregar() {
     try {
       setLoad(true);
@@ -215,12 +266,12 @@ export default function EditarRegistro() {
         return;
       }
 
-      const criado = dataDoc.createdAt || dataDoc.reg || 0;
-      if (Date.now() - Number(criado) > LIMITE_MS) {
-        showAlert({
-          title: "Edição bloqueada",
-          message: "Só é possível editar registros nas primeiras 24 horas.",
-        });
+      // Correções 6 e 12: trava de tempo (48h) + últimos 3 registros.
+      // Sem essas verificações, abrir a tela direto com qualquer id
+      // permitiria editar — a lista sozinha não basta como proteção.
+      const bloqueio = await verificarRegrasEdicao(dataDoc);
+      if (!bloqueio.ok) {
+        showAlert({ title: bloqueio.titulo, message: bloqueio.mensagem });
         navigation.goBack();
         return;
       }
@@ -312,11 +363,13 @@ export default function EditarRegistro() {
       return;
     }
 
-    const criado = item.createdAt || item.reg || 0;
-    if (Date.now() - Number(criado) > LIMITE_MS) {
+    // Correções 6 e 12: revalida prazo (48h) e últimos 3 registros
+    // antes de salvar — a lista pode ter mudado desde que a tela abriu.
+    const bloqueioSalvar = await verificarRegrasEdicao(item);
+    if (!bloqueioSalvar.ok) {
       showAlert({
-        title: "Edição bloqueada",
-        message: "O prazo de 24 horas para edição encerrou.",
+        title: bloqueioSalvar.titulo,
+        message: bloqueioSalvar.mensagem,
       });
       return;
     }
@@ -526,14 +579,16 @@ export default function EditarRegistro() {
     }
   }
 
-  function confirmarExcluir() {
+  async function confirmarExcluir() {
     if (!item || !podeEditar) return;
 
-    const criado = item.createdAt || item.reg || 0;
-    if (Date.now() - Number(criado) > LIMITE_MS) {
+    // Correções 6 e 12: a exclusão segue as mesmas regras da edição
+    // (prazo de 48h + últimos 3 registros).
+    const bloqueioExcluir = await verificarRegrasEdicao(item);
+    if (!bloqueioExcluir.ok) {
       showAlert({
-        title: "Exclusão bloqueada",
-        message: "Só é possível excluir registros nas primeiras 24 horas.",
+        title: bloqueioExcluir.titulo,
+        message: bloqueioExcluir.mensagem,
       });
       return;
     }
