@@ -19,12 +19,6 @@ import { db } from "../firebaseConnection";
 import { tsDoDia } from "../utils/financeiro";
 import { criarQrAcesso12h } from "./qrAcessoService";
 
-export const CONFIG_PIX_TESTE = {
-  chavePix: "saints.gestor@gmail.com",
-  nomeRecebedor: "IGREJA BATISTA NO PSH",
-  cidade: "TERESINA",
-  descricaoPadrao: "VENDAS IGREJA",
-};
 
 const CHAVE_CAIXA_ATIVA = "@tig_caixa_ativa";
 const CHAVE_CAIXA_CACHE = "@tig_caixa_aberto_cache";
@@ -487,14 +481,14 @@ export async function gerarQrConvidadoCaixa({
     );
   }
 
-  const chaveLimpa = String(
-    configPix?.chavePix || CONFIG_PIX_TESTE.chavePix
-  ).trim();
+  const chaveLimpa = String(configPix?.chavePix || "").trim();
+  if (!chaveLimpa) {
+    throw new Error(
+      "Configure a chave Pix da igreja em Configurações antes de gerar o QR."
+    );
+  }
   const recebedorLimpo = String(
-    configPix?.nomeRecebedor ||
-      CONFIG_PIX_TESTE.nomeRecebedor ||
-      igrejaNome ||
-      ""
+    configPix?.nomeRecebedor || igrejaNome || ""
   ).trim();
 
   const agora = Date.now();
@@ -533,7 +527,7 @@ export async function gerarQrConvidadoCaixa({
     caixaId: caixaIdAlvo,
     nomeCaixa,
     chavePix: chaveLimpa,
-    nomeRecebedor: recebedorLimpo || CONFIG_PIX_TESTE.nomeRecebedor,
+    nomeRecebedor: recebedorLimpo || igrejaNome || "Igreja",
   });
 
   await setDoc(
@@ -543,7 +537,7 @@ export async function gerarQrConvidadoCaixa({
       igrejaNome,
       nomeCaixa,
       chavePix: chaveLimpa,
-      nomeRecebedor: recebedorLimpo || CONFIG_PIX_TESTE.nomeRecebedor,
+      nomeRecebedor: recebedorLimpo || igrejaNome || "Igreja",
       qrId: passeQr.qrId,
       status: STATUS_CAIXA_ABERTO,
       abertoEm: agora,
@@ -692,15 +686,17 @@ export function gerarIdCaixaQr(igrejaId = "") {
 
 export function gerarPayloadPix({
   valor = 0,
-  chavePix = CONFIG_PIX_TESTE.chavePix,
-  nomeRecebedor = CONFIG_PIX_TESTE.nomeRecebedor,
-  cidade = CONFIG_PIX_TESTE.cidade,
+  chavePix = "",
+  nomeRecebedor = "",
+  cidade = "",
   txid = "QR1",
-  configPix = CONFIG_PIX_TESTE,
+  configPix = null,
 }) {
   const chave = String(chavePix || configPix?.chavePix || "").trim();
   if (!chave) {
-    throw new Error("Chave Pix de teste não configurada.");
+    throw new Error(
+    "Configure a chave Pix da igreja em Configurações antes de gerar o QR."
+  );
   }
 
   const nomeLimpo = limparTextoPix(

@@ -13,7 +13,6 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { db } from "../firebaseConnection";
 import { arred, parseNumero } from "../utils/financeiro";
 import { PLAN_CONFIG } from "../constants/appConfig";
-import { CONFIG_PIX_TESTE } from "./sales_srv";
 
 const CHAVE_CONFIG_CAIXA_QR = "@tig_config_caixa_qr";
 const DIAS_EXCLUSAO = PLAN_CONFIG.DIAS_EXCLUSAO_IGREJA || 3;
@@ -187,10 +186,7 @@ export async function salvarChavePixConfig({
   const chaveLimpa = String(textoChave || "").trim();
   const baseAtual = configPixBase || {};
   const recebedorLimpo = String(
-    baseAtual.nomeRecebedor ||
-      nomeIgreja ||
-      CONFIG_PIX_TESTE.nomeRecebedor ||
-      ""
+    baseAtual.nomeRecebedor || nomeIgreja || ""
   ).trim();
 
   const payloadPadrao = {
@@ -200,7 +196,7 @@ export async function salvarChavePixConfig({
       String(baseAtual.nomeCaixa || nomeAtual || "").trim() ||
       "Caixa Principal",
     chavePix: chaveLimpa,
-    nomeRecebedor: recebedorLimpo || CONFIG_PIX_TESTE.nomeRecebedor,
+    nomeRecebedor: recebedorLimpo,
     caixaIdPadrao: baseAtual.caixaIdPadrao || "",
     atualizadoEm: Date.now(),
   };

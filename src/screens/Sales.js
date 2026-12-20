@@ -34,7 +34,6 @@ import {
   buscarDocumentoCaixaQrPorId,
   caixaPossuiLancamentos,
   carregarConfigCaixaQr,
-  CONFIG_PIX_TESTE,
   encerrarCaixaParaAprovacaoQr,
   excluirLancamentoHistoricoCaixaQr,
   extrairLancamentosCamposCaixa,
@@ -469,14 +468,13 @@ export default function Sales(props = {}) {
 
   const configPixCaixa = useMemo(
     () => ({
-      ...CONFIG_PIX_TESTE,
       chavePix:
         configPadraoIgreja?.chavePix ||
         caixaAberto?.chavePix ||
         sessaoQr?.chavePix ||
         params?.chavePix ||
         metaAcessoQr?.chavePix ||
-        CONFIG_PIX_TESTE.chavePix,
+        "",
       nomeRecebedor:
         configPadraoIgreja?.nomeRecebedor ||
         caixaAberto?.nomeRecebedor ||
@@ -484,7 +482,14 @@ export default function Sales(props = {}) {
         params?.nomeRecebedor ||
         metaAcessoQr?.nomeRecebedor ||
         igrejaNome ||
-        CONFIG_PIX_TESTE.nomeRecebedor,
+        "",
+      cidade:
+        configPadraoIgreja?.cidade ||
+        caixaAberto?.cidade ||
+        sessaoQr?.cidade ||
+        params?.cidade ||
+        metaAcessoQr?.cidade ||
+        "",
     }),
     [
       configPadraoIgreja,
@@ -1675,11 +1680,25 @@ export default function Sales(props = {}) {
                               quietZone={3}
                             />
                           ) : (
-                            <Ionicons
-                              name="qr-code-outline"
-                              size={52}
-                              color={text}
-                            />
+                            <View style={{ alignItems: "center" }}>
+                              <Ionicons
+                                name="qr-code-outline"
+                                size={52}
+                                color={text}
+                              />
+                              {!configPixCaixa.chavePix ? (
+                                <AppText
+                                  variant="medium"
+                                  style={[
+                                    styles.avisoAmostragemTexto,
+                                    { color: muted },
+                                  ]}
+                                >
+                                  Configure a chave Pix da igreja em
+                                  Configurações antes de gerar o QR.
+                                </AppText>
+                              ) : null}
+                            </View>
                           )}
                         </View>
                       ) : formaSelecionada === "depois" &&
