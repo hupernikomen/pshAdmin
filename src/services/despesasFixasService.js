@@ -1,5 +1,6 @@
 import { db } from "../firebaseConnection";
 import { normalizarTexto as normalizarTextoBase } from "../utils/text";
+import { parseNumero } from "../utils/financeiro";
 import {
   collection,
   doc,
@@ -14,17 +15,19 @@ import {
 const COLECAO = "despesasFixas";
 const DIAS_ALERTA_PADRAO = 5;
 
+// CORREÇÃO 24 — parser único de valor monetário: delega a `parseNumero`
+// (`src/utils/financeiro.js`). O nome exportado é mantido para não tocar
+// nos chamadores (`DespesasFixas.js`, `criar/atualizarDespesaFixa` e
+// `enriquecerDespesaFixa` aqui mesmo).
+// Diferenças de comportamento corrigidas pela unificação:
+// - "1.234.567,89" e "1.234.56" devolviam 0 (a regex de milhar só removia
+//   um ponto); agora devolvem 1234567.89 e 123456.
+// - "R$ 1.234,56" e "1 234,56" eram aceitos (a limpeza removia "R$" e
+//   espaços) e agora devolvem 0 — nenhum chamador passa esse formato:
+//   o campo é `decimal-pad` sem máscara, o pré-preenchimento é número
+//   puro (`String(valor).replace(".", ",")`) e o Firestore guarda número.
 export function parseValorFixo(input) {
-  if (typeof input === "number") {
-    return Number.isFinite(input) ? Number(input.toFixed(2)) : 0;
-  }
-  if (!input) return 0;
-  const limpo = String(input)
-    .replace(/[^\d,.-]/g, "")
-    .replace(/\.(?=\d{3}(?:,|$))/g, "")
-    .replace(",", ".");
-  const n = Number(limpo);
-  return Number.isFinite(n) ? Number(n.toFixed(2)) : 0;
+  return parseNumero(input);
 }
 
 export function normalizarDiaVencimento(dia) {

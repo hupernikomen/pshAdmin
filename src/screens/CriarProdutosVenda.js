@@ -24,6 +24,7 @@ import {
   criarProdutoQr,
   excluirProdutoQr,
   listarProdutosQr,
+  parsePrecoInput,
 } from "../services/sales_srv";
 
 const CHAVES_SESSAO_QR = [
@@ -59,13 +60,13 @@ function formatarMoedaBr(valor) {
   });
 }
 
-function parsePrecoInput(texto) {
-  const limpo = String(texto || "")
-    .replace(/[^\d,.-]/g, "")
-    .replace(",", ".");
-  const n = parseFloat(limpo);
-  return Number.isFinite(n) ? n : 0;
-}
+// CORREÇÃO 24 — o `parsePrecoInput` local foi removido: a tela agora usa
+// o `parsePrecoInput` de `src/services/sales_srv.js`, que desde a
+// correção 14 delega ao parser único `parseNumero`
+// (`src/utils/financeiro.js`). O local fazia só `replace(",", ".")` sem
+// tratar o milhar, então "1.234,56" virava 1.234 e "1.234" virava 1.234
+// em vez de 1234; também não arredondava ("1234.567" passava inteiro).
+// Os call sites (`handleCriarProduto`, `formularioPronto`) não mudam.
 
 export default function CriarProdutosVenda(props = {}) {
   const { colors, dark } = useTheme();

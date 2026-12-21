@@ -34,7 +34,7 @@ import SwipeCard from "../componentes/SwipeCard";
 import AppText from "../componentes/AppText";
 import { useAuth } from "../context/AuthContext";
 import { useAppAlert } from "../context/AlertContext";
-import { fimDoDiaTs, tsDoDia } from "../utils/financeiro";
+import { fimDoDiaTs, parseNumero, tsDoDia } from "../utils/financeiro";
 import { arred } from "../domain/saldoRegras";
 
 // 👈 Importando os novos hooks especializados
@@ -44,24 +44,10 @@ import { useIgreja } from "../context/IgrejaContext";
 // 👈 Importando regras puras de domínio de A Receber
 import { montarItensAReceber } from "../domain/contasRegras";
 
-function parseNumero(txt) {
-  if (txt === null || txt === undefined) return 0;
-  let s = String(txt).trim();
-  if (!s) return 0;
-  if (s.includes(",") && s.includes(".")) {
-    s = s.replace(/\./g, "").replace(",", ".");
-  } else if (s.includes(",")) {
-    s = s.replace(",", ".");
-  } else if (s.includes(".")) {
-    const parts = s.split(".");
-    if (!(parts.length === 2 && parts[1].length <= 2)) {
-      s = s.replace(/\./g, "");
-    }
-  }
-  const n = Number(s);
-  return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
-}
-
+// CORREÇÃO 24 — parser único de valor monetário: a cópia local de
+// `parseNumero` foi removida; a tela agora usa o `parseNumero` de
+// `src/utils/financeiro.js` (import acima). A cópia anterior era idêntica
+// a ele em todos os casos testados; os call sites não mudam.
 export default function AReceber() {
   // 👈 Consumindo do FinanceiroContext
   const {

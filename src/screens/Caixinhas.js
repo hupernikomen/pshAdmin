@@ -28,6 +28,7 @@ import AppText from "../componentes/AppText";
 
 import { PLAN_CONFIG } from "../constants/appConfig";
 import { verificarStatusAssinatura } from "../utils/assinatura";
+import { parseNumero } from "../utils/financeiro";
 
 import {
   useFinanceiro,
@@ -35,22 +36,13 @@ import {
 } from "../context/FinanceiroContext";
 import { useIgreja } from "../context/IgrejaContext";
 
+// CORREÇÃO 24 — parser único de valor monetário: delega a `parseNumero`
+// (`src/utils/financeiro.js`). A cópia local anterior era idêntica a ele
+// em todos os casos testados (milhar com ponto, decimal com vírgula,
+// vazio/inválido → 0, negativo, número já numérico); manter o nome local
+// evita tocar nos call sites (`salvarConfigEmergencia`, `confirmarModal`).
 function parseValor(txt) {
-  if (txt === null || txt === undefined) return 0;
-  let s = String(txt).trim();
-  if (!s) return 0;
-  if (s.includes(",") && s.includes(".")) {
-    s = s.replace(/\./g, "").replace(",", ".");
-  } else if (s.includes(",")) {
-    s = s.replace(",", ".");
-  } else if (s.includes(".")) {
-    const parts = s.split(".");
-    if (!(parts.length === 2 && parts[1].length <= 2)) {
-      s = s.replace(/\./g, "");
-    }
-  }
-  const n = Number(s);
-  return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
+  return parseNumero(txt);
 }
 
 export default function Caixinhas() {
