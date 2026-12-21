@@ -133,6 +133,28 @@ function base64ToUint8Array(base64) {
   return bytes;
 }
 
+// Conversão inversa de base64ToUint8Array, em JS puro (sem depender de
+// btoa/atob/Buffer, que nem sempre existem no Hermes): transforma os
+// bytes do PDF em base64 para o RNFS.writeFile.
+const BASE64_ALFABETO =
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+function uint8ArrayToBase64(bytes) {
+  let resultado = "";
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b0 = bytes[i];
+    const b1 = i + 1 < bytes.length ? bytes[i + 1] : 0;
+    const b2 = i + 2 < bytes.length ? bytes[i + 2] : 0;
+    const triplo = (b0 << 16) | (b1 << 8) | b2;
+    resultado += BASE64_ALFABETO[(triplo >> 18) & 63];
+    resultado += BASE64_ALFABETO[(triplo >> 12) & 63];
+    resultado +=
+      i + 1 < bytes.length ? BASE64_ALFABETO[(triplo >> 6) & 63] : "=";
+    resultado += i + 2 < bytes.length ? BASE64_ALFABETO[triplo & 63] : "=";
+  }
+  return resultado;
+}
+
 async function embedUmaFonteAndroid(pdfDoc, nomeArquivo) {
   const relative = `fonts/${nomeArquivo}`;
   const b64 = await RNFS.readFileAssets(relative, "base64");
@@ -196,7 +218,10 @@ function usuarioCancelouShare(err) {
   );
 }
 
-export async function exportarRelatorioPDF({
+// Gera o PDF do relatório mensal e devolve os bytes (Uint8Array), sem
+// escrever arquivo nem abrir o Share. Usado pela partilha por QR, que
+// junta os PDFs de vários meses num único documento antes de enviar.
+export async function gerarRelatorioPDFBytes({
   nomeIgreja,
   labelPeriodo,
   resumo,
@@ -1022,7 +1047,41 @@ export async function exportarRelatorioPDF({
     );
   });
 
-  const base64 = await pdfDoc.saveAsBase64();
+  const bytes = await pdfDoc.save();
+  if (!bytes || bytes.length === 0) {
+    throw new Error("Falha ao gerar o conteúdo do PDF.");
+  }
+  return bytes;
+}
+
+// Fluxo antigo de compartilhamento: gera os bytes do PDF, escreve em
+// arquivo e abre o Share. O comportamento é exatamente o de antes da
+// extração de gerarRelatorioPDFBytes — mesmo nome de arquivo, mesmos
+// parâmetros do Share e mesmo tratamento de cancelamento/erro (incluindo
+// o fallback de copiar para Downloads).
+export async function exportarRelatorioPDF({
+  nomeIgreja,
+  labelPeriodo,
+  resumo,
+  historicoPeriodo,
+  dadosFinancas,
+  caixinhasList = [],
+  formatoMoeda,
+  nomeTesoureiro,
+  ocultarNomesDoadores = true,
+}) {
+  const bytes = await gerarRelatorioPDFBytes({
+    nomeIgreja,
+    labelPeriodo,
+    resumo,
+    historicoPeriodo,
+    dadosFinancas,
+    caixinhasList,
+    formatoMoeda,
+    nomeTesoureiro,
+    ocultarNomesDoadores,
+  });
+  const base64 = uint8ArrayToBase64(bytes);
   if (!base64) throw new Error("Falha ao gerar o conteúdo do PDF.");
 
   const palavrasIgreja = String(nomeIgreja || "Igreja")
