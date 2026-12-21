@@ -29,15 +29,6 @@ import {
 import { useNavigation, useRoute, useTheme } from "@react-navigation/native";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import Ionicons from "react-native-vector-icons/Ionicons";
-import {
-  doc,
-  getDoc,
-  updateDoc,
-  deleteDoc,
-  addDoc,
-  collection,
-} from "firebase/firestore";
-import { db } from "../firebaseConnection";
 import { useAppAlert } from "../context/AlertContext";
 import Load from "../componentes/Load";
 import AppText from "../componentes/AppText";
@@ -83,6 +74,11 @@ import {
   devolverParaCaixinhas,
   removerReciboDoStorage,
   montarDevolucoesCaixinha,
+  // CORREÇÃO 31 — leituras/escritas no Firestore fora da tela: a
+  // tela valida e monta o `patch`; o serviço lê, grava e exclui.
+  carregarRegistroPorId,
+  atualizarRegistro,
+  excluirRegistroComLixeira,
 } from "../services/editarRegistroService";
 import { salvarImagemNoStorage } from "../services/registroService";
 
@@ -208,14 +204,12 @@ export default function EditarRegistro() {
         return;
       }
 
-      const snap = await getDoc(doc(db, "registros", id));
-      if (!snap.exists()) {
+      const dataDoc = await carregarRegistroPorId(id);
+      if (!dataDoc) {
         showAlert({ title: "Erro", message: "Registro não encontrado." });
         navigation.goBack();
         return;
       }
-
-      const dataDoc = { id: snap.id, ...snap.data() };
 
       if (igrejaId && dataDoc.igrejaId && dataDoc.igrejaId !== igrejaId) {
         showAlert({
@@ -520,15 +514,7 @@ export default function EditarRegistro() {
         );
       }
 
-      await updateDoc(doc(db, "registros", item.id), patch);
-
-      if (item.projecaoId) {
-        try {
-          await deleteDoc(doc(db, "gastosProjetados", item.projecaoId));
-        } catch (eProj) {
-          console.log("Erro ao remover gasto projetado associado:", eProj);
-        }
-      }
+      await atualizarRegistro({ id: item.id, patch, projecaoId: item.projecaoId });
 
       const listaAtualizada = await HistoricoMovimentos();
       await Promise.all([
@@ -597,20 +583,7 @@ export default function EditarRegistro() {
         await removerReciboDoStorage(item.reciboUrl);
       }
 
-      try {
-        const { id: _id, ...resto } = item;
-        await addDoc(collection(db, "lixeira"), {
-          ...resto,
-          registroIdOriginal: item.id,
-          dataexclusao: Date.now(),
-          igrejaId: item.igrejaId || igrejaId || null,
-          idUsuario: item.idUsuario || null,
-        });
-      } catch (eLixo) {
-        console.log("Aviso lixeira:", eLixo);
-      }
-
-      await deleteDoc(doc(db, "registros", item.id));
+      await excluirRegistroComLixeira({ item, igrejaId });
 
       const listaAtualizada = await HistoricoMovimentos();
       await Promise.all([

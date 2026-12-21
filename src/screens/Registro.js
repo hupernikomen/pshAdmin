@@ -36,16 +36,6 @@ if (
 }
 import { useTheme, useNavigation, useRoute } from "@react-navigation/native";
 import DateTimePicker from "@react-native-community/datetimepicker";
-import { db } from "../firebaseConnection";
-import {
-  collection,
-  deleteDoc,
-  doc,
-  getDoc,
-  increment,
-  runTransaction,
-  updateDoc,
-} from "firebase/firestore";
 import Load from "../componentes/Load";
 import Ionicons from "react-native-vector-icons/Ionicons";
 import { useAuth } from "../context/AuthContext";
@@ -68,6 +58,12 @@ import {
   isDataFutura,
   montarParcelas,
   salvarImagemNoStorage,
+  // CORREÇÃO 31 — escritas no Firestore fora da tela: a criação do
+  // registro com débito da caixinha, a baixa na origem e a remoção da
+  // projeção vivem no serviço; a tela só orquestra e valida.
+  salvarRegistroComDebito,
+  removerProjecaoVinculada,
+  baixarOrigemVinculada,
 } from "../services/registroService";
 import { classificarCategoriaDespesa } from "../domain/categoriaDespesaRegras";
 // CORREÇÃO 27 — opções do registro e galeria de recibo num único lugar:
@@ -102,27 +98,6 @@ function formatarValorParaInput(valorBruto) {
     typeof valorBruto === "number" ? valorBruto : parseNumero(valorBruto);
   if (!Number.isFinite(num) || num <= 0) return "";
   return Number(num).toFixed(2).replace(".", ",");
-}
-
-function calcularProximoVencimentoFixa(diaVencimento, dataBaseTs = Date.now()) {
-  const dia = Math.max(1, Math.min(31, Number(diaVencimento) || 10));
-  const base = new Date(Number(dataBaseTs) || Date.now());
-  const proximoMes = new Date(base.getFullYear(), base.getMonth() + 1, 1);
-  const ultimoDiaProximoMes = new Date(
-    proximoMes.getFullYear(),
-    proximoMes.getMonth() + 1,
-    0
-  ).getDate();
-  const diaAjustado = Math.min(dia, ultimoDiaProximoMes);
-  return new Date(
-    proximoMes.getFullYear(),
-    proximoMes.getMonth(),
-    diaAjustado,
-    12,
-    0,
-    0,
-    0
-  ).getTime();
 }
 
 export default function Registro() {
@@ -459,185 +434,8 @@ export default function Registro() {
     return true;
   }
 
-  // CORREÇÃO 7 — cria o registro e debita a caixinha de origem na MESMA
-  // transação do Firestore: não existe mais registro sem débito nem
-  // débito sem registro. Se o débito falhar (caixinha sem saldo), a
-  // criação do registro é revertida junto. O upload do recibo continua
-  // fora da transação (o Storage não participa de transação do
-  // Firestore) e acontece antes, como já acontecia.
-  async function salvarRegistroComDebito(payloadRegistro, valorPagoAgora) {
-    const precisaDebitar =
-      tipoMovimento === "saida" &&
-      origemPagamento === "caixinha" &&
-      caixinhaId &&
-      valorPagoAgora > 0;
-
-    const registroRef = doc(collection(db, "registros"));
-    const movimentoRef = precisaDebitar
-      ? doc(collection(db, "registros"))
-      : null;
-
-    await runTransaction(db, async (tx) => {
-      tx.set(registroRef, payloadRegistro);
-
-      if (!precisaDebitar) return;
-
-      const cxRef = doc(db, "caixinhas", caixinhaId);
-      const cxSnap = await tx.get(cxRef);
-      if (!cxSnap.exists()) throw new Error("Caixinha não encontrada.");
-
-      const dadosCx = cxSnap.data() || {};
-      const atual = Number(dadosCx.valor) || 0;
-      if (valorPagoAgora > atual + 0.001) {
-        throw new Error("Saldo insuficiente na caixinha.");
-      }
-
-      tx.update(cxRef, { valor: increment(-valorPagoAgora) });
-
-      const agora = Date.now();
-      const nomeCaixinha = String(dadosCx.nome || "Caixinha").trim();
-      tx.set(movimentoRef, {
-        igrejaId,
-        idUsuario: uid,
-        tipoMovimento: "caixinha",
-        tipoRegistro: "caixinha",
-        isCaixinha: true,
-        acaoCaixinha: "retirar",
-        caixinhaId,
-        nomeCaixinha,
-        caixinhaNome: nomeCaixinha,
-        tipo: "Caixinha",
-        descricao: `Retirada · ${nomeCaixinha}`,
-        valor: arred(valorPagoAgora),
-        valorTotal: arred(valorPagoAgora),
-        data: agora,
-        reg: agora,
-        createdAt: agora,
-      });
-    });
-
-    return registroRef.id;
-  }
-
-  async function removerProjecaoVinculada() {
-    if (veioDaProjecao && projecaoId) {
-      try {
-        await deleteDoc(doc(db, "gastosProjetados", projecaoId));
-      } catch (eProj) {
-        console.log("Erro ao remover gasto projetado após registro:", eProj);
-      }
-    }
-  }
-
-  async function baixarOrigemVinculada({
-    valorPagoAgora,
-    dataPagTs,
-    origemEfetiva,
-    caixinhaIdEfetivo,
-    caixinhaNomeEfetivo,
-  }) {
-    if (!(valorPagoAgora > 0)) return;
-
-    if (despesaFixaId) {
-      try {
-        const fixaRef = doc(db, "despesasFixas", despesaFixaId);
-        const fixaSnap = await getDoc(fixaRef);
-        if (fixaSnap.exists()) {
-          const fixaDados = fixaSnap.data() || {};
-          const proxMs = calcularProximoVencimentoFixa(
-            fixaDados.diaVencimento,
-            dataPagTs || Date.now()
-          );
-          await updateDoc(fixaRef, {
-            proximoVencimentoMs: proxMs,
-            proximoVencimentoDate: proxMs,
-            ultimoPagamentoEm: dataPagTs || Date.now(),
-            atualizadoEm: Date.now(),
-          });
-        }
-      } catch (eFixa) {
-        console.log("Erro ao avançar vencimento da despesa fixa:", eFixa);
-      }
-    }
-
-    if (origemContaId) {
-      try {
-        const regRef = doc(db, "registros", origemContaId);
-        const regSnap = await getDoc(regRef);
-        if (regSnap.exists()) {
-          const regDados = regSnap.data() || {};
-          const parcelas = Array.isArray(regDados.parcelas)
-            ? regDados.parcelas
-            : [];
-          const pagamentosAtuais = Array.isArray(regDados.valoresPagos)
-            ? regDados.valoresPagos
-            : [];
-          const novoTotalPago = arred(
-            (Number(regDados.valorPagoTotal) || 0) + valorPagoAgora
-          );
-          const totalRegistro = Number(regDados.valorTotal) || 0;
-
-          if (parcelas.length > 0 && parcelaNumeroOrigem != null) {
-            const parcelasAtualizadas = parcelas.map((p) => {
-              if (Number(p.numero) !== Number(parcelaNumeroOrigem)) return p;
-              return {
-                ...p,
-                status: "paga",
-                pagoEm: dataPagTs,
-                dataPagamento: dataPagTs,
-                origemPagamento: origemEfetiva,
-                caixinhaId: caixinhaIdEfetivo,
-                caixinhaNome: caixinhaNomeEfetivo,
-              };
-            });
-            const todasPagas = parcelasAtualizadas.every(
-              (p) => p.status === "paga" || p.status === "quitada"
-            );
-
-            await updateDoc(regRef, {
-              parcelas: parcelasAtualizadas,
-              valoresPagos: [
-                ...pagamentosAtuais,
-                {
-                  valor: valorPagoAgora,
-                  data: dataPagTs,
-                  id: `${dataPagTs}_${Date.now()}`,
-                  parcelaNumero: parcelaNumeroOrigem,
-                  origemPagamento: origemEfetiva,
-                  caixinhaId: caixinhaIdEfetivo,
-                  caixinhaNome: caixinhaNomeEfetivo,
-                },
-              ],
-              valorPagoTotal: novoTotalPago,
-              status: todasPagas ? "quitada" : "aberta",
-              updatedAt: Date.now(),
-            });
-          } else {
-            await updateDoc(regRef, {
-              valoresPagos: [
-                ...pagamentosAtuais,
-                {
-                  valor: valorPagoAgora,
-                  data: dataPagTs,
-                  id: `${dataPagTs}_${Date.now()}`,
-                  origemPagamento: origemEfetiva,
-                  caixinhaId: caixinhaIdEfetivo,
-                  caixinhaNome: caixinhaNomeEfetivo,
-                },
-              ],
-              valorPagoTotal: novoTotalPago,
-              status:
-                novoTotalPago >= totalRegistro - 0.001 ? "quitada" : "aberta",
-              updatedAt: Date.now(),
-            });
-          }
-        }
-      } catch (eConta) {
-        console.log("Erro ao dar baixa na conta de origem:", eConta);
-      }
-    }
-  }
-
+  
+  
   async function salvar() {
     if (!uid) {
       showAlert({ title: "Atenção", message: "Faça login novamente." });
@@ -766,15 +564,24 @@ export default function Registro() {
           projecaoId,
           reg: Date.now(),
           createdAt: Date.now(),
-        }, montado.valorPagoTotal);
+        }, montado.valorPagoTotal, {
+          igrejaId,
+          idUsuario: uid,
+          tipoMovimento,
+          origemPagamento,
+          caixinhaId,
+        });
         await baixarOrigemVinculada({
           valorPagoAgora: montado.valorPagoTotal,
+          despesaFixaId,
+          origemContaId,
+          parcelaNumeroOrigem,
           dataPagTs: inicioDoDia(data),
           origemEfetiva,
           caixinhaIdEfetivo,
           caixinhaNomeEfetivo,
         });
-        await removerProjecaoVinculada();
+        await removerProjecaoVinculada(veioDaProjecao, projecaoId);
 
         const listaAtualizada = await HistoricoMovimentos();
         await Promise.all([
@@ -866,15 +673,24 @@ export default function Registro() {
         base.ministerio = ministerio || null;
       }
 
-      await salvarRegistroComDebito(base, parcial);
+      await salvarRegistroComDebito(base, parcial, {
+        igrejaId,
+        idUsuario: uid,
+        tipoMovimento,
+        origemPagamento,
+        caixinhaId,
+      });
       await baixarOrigemVinculada({
         valorPagoAgora: parcial,
+        despesaFixaId,
+        origemContaId,
+        parcelaNumeroOrigem,
         dataPagTs: inicioDoDia(data),
         origemEfetiva,
         caixinhaIdEfetivo,
         caixinhaNomeEfetivo,
       });
-      await removerProjecaoVinculada();
+      await removerProjecaoVinculada(veioDaProjecao, projecaoId);
 
       const listaAtualizada = await HistoricoMovimentos();
       await Promise.all([

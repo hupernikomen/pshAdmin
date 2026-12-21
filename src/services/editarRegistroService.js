@@ -6,7 +6,15 @@
  * - Mapeia as devoluções de valores para as Caixinhas em caso de exclusão do lançamento.
  * - Gerencia a remoção de recibos salvos no Firebase Storage.
  */
-import { doc, getDoc, increment, updateDoc } from "firebase/firestore";
+import {
+  addDoc,
+  collection,
+  doc,
+  getDoc,
+  increment,
+  updateDoc,
+  deleteDoc,
+} from "firebase/firestore";
 import { ref, deleteObject } from "firebase/storage";
 import { db, storage } from "../firebaseConnection";
 import { arred, parseNumero } from "../utils/financeiro";
@@ -335,4 +343,44 @@ export async function removerReciboDoStorage(reciboUrl) {
       e
     );
   }
+}
+// CORREÇÃO 31 — acesso ao Firestore que vivia dentro da tela
+// EditarRegistro.js. A tela continua responsável por validar (prazo de
+// 48h, últimos 3 registros, saldo livre), montar o `patch` e mostrar os
+// alertas; aqui ficam só as leituras/escritas no banco.
+
+export async function carregarRegistroPorId(id) {
+  if (!id) return null;
+  const snap = await getDoc(doc(db, "registros", id));
+  if (!snap.exists()) return null;
+  return { id: snap.id, ...snap.data() };
+}
+
+export async function atualizarRegistro({ id, patch, projecaoId }) {
+  await updateDoc(doc(db, "registros", id), patch);
+
+  if (projecaoId) {
+    try {
+      await deleteDoc(doc(db, "gastosProjetados", projecaoId));
+    } catch (eProj) {
+      console.log("Erro ao remover gasto projetado associado:", eProj);
+    }
+  }
+}
+
+export async function excluirRegistroComLixeira({ item, igrejaId }) {
+  try {
+    const { id: _id, ...resto } = item;
+    await addDoc(collection(db, "lixeira"), {
+      ...resto,
+      registroIdOriginal: item.id,
+      dataexclusao: Date.now(),
+      igrejaId: item.igrejaId || igrejaId || null,
+      idUsuario: item.idUsuario || null,
+    });
+  } catch (eLixo) {
+    console.log("Aviso lixeira:", eLixo);
+  }
+
+  await deleteDoc(doc(db, "registros", item.id));
 }

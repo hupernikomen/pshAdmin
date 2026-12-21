@@ -19,20 +19,23 @@ import React, {
   useRef,
   useMemo,
 } from "react";
-import { db } from "../firebaseConnection";
+// CORREÇÃO 31 — o acesso ao Firestore (leituras de registros,
+// caixinhas e lixeira, transações de depósito/retirada, criação e
+// exclusão de caixinha) vive em services/financeiroDataService.js.
+// Aqui ficam estado, guardas de permissão, validações que dependem do
+// estado e os recarregamentos; o `value` do provider não mudou.
 import {
-  doc,
-  collection,
-  getDocs,
-  increment,
-  query,
-  runTransaction,
-  where,
-  addDoc,
-  updateDoc,
-  deleteDoc,
-  orderBy,
-} from "firebase/firestore";
+  atualizarCaixinhaDocumento,
+  buscarCaixinhasIgreja,
+  buscarLixeiraIgreja,
+  buscarRegistrosIgreja,
+  criarCaixinhaDocumento,
+  criarReservaEmergenciaDocumento,
+  depositarNaCaixinhaTx,
+  excluirCaixinhaDocumento,
+  registrarMovimentoCaixinhaHistorico as registrarMovimentoCaixinhaHistoricoNoBanco,
+  retirarDaCaixinhaTx,
+} from "../services/financeiroDataService";
 import { AuthContext } from "./AuthContext";
 import { IgrejaContext } from "./IgrejaContext";
 // CORREÇÃO 27 — obterNomeMes vivia aqui com a lista de meses copiada;
@@ -159,26 +162,7 @@ export function FinanceiroProvider({ children }) {
     }
 
     try {
-      let lista = [];
-
-      try {
-        const q = query(
-          collection(db, "registros"),
-          where("igrejaId", "==", igrejaId),
-          orderBy("reg", "desc")
-        );
-        const snap = await getDocs(q);
-        lista = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      } catch (errIndex) {
-        const q2 = query(
-          collection(db, "registros"),
-          where("igrejaId", "==", igrejaId)
-        );
-        const snap2 = await getDocs(q2);
-        lista = snap2.docs
-          .map((d) => ({ id: d.id, ...d.data() }))
-          .sort((a, b) => (b.reg || b.data || 0) - (a.reg || a.data || 0));
-      }
+      const lista = await buscarRegistrosIgreja(igrejaId);
 
       setDadosFinanceiros(lista);
       setSaldo(calcularSaldoRealizado(lista));
@@ -191,46 +175,14 @@ export function FinanceiroProvider({ children }) {
     }
   }
 
-  // CORREÇÃO 7 — quando recebe a transação (`tx`), o lançamento no
-  // histórico é criado DENTRO dela, junto com o ajuste do saldo da
-  // caixinha. Sem `tx` o comportamento é o de antes (addDoc avulso),
-  // usado por CriarCaixinha.
   async function registrarMovimentoCaixinhaHistorico(
     { igrejaId, caixinha, acaoCaixinha, valor },
     tx = null
   ) {
-    const userId = getUserId();
-    const agora = Date.now();
-    const nomeCaixinha = String(caixinha?.nome || "Caixinha").trim();
-    const ehRetirada = acaoCaixinha === "retirar";
-
-    const payload = {
-      igrejaId,
-      idUsuario: userId,
-      tipoMovimento: "caixinha",
-      tipoRegistro: "caixinha",
-      isCaixinha: true,
-      acaoCaixinha: ehRetirada ? "retirar" : "guardar",
-      caixinhaId: caixinha?.id || null,
-      nomeCaixinha,
-      caixinhaNome: nomeCaixinha,
-      tipo: "Caixinha",
-      descricao: ehRetirada
-        ? `Retirada · ${nomeCaixinha}`
-        : `Guardado · ${nomeCaixinha}`,
-      valor: arredondarMoney(valor),
-      valorTotal: arredondarMoney(valor),
-      data: agora,
-      reg: agora,
-      createdAt: agora,
-    };
-
-    if (tx) {
-      tx.set(doc(collection(db, "registros")), payload);
-      return;
-    }
-
-    await addDoc(collection(db, "registros"), payload);
+    await registrarMovimentoCaixinhaHistoricoNoBanco(
+      { igrejaId, userId: getUserId(), caixinha, acaoCaixinha, valor },
+      tx
+    );
   }
 
   async function ResumoFinanceiro() {
@@ -250,29 +202,10 @@ export function FinanceiroProvider({ children }) {
     criandoReservaRef.current = true;
 
     try {
-      const userId = getUserId();
-      const agora = Date.now();
-
-      const payload = {
+      return await criarReservaEmergenciaDocumento({
         igrejaId,
-        idUsuario: userId,
-        nome: NOME_RESERVA_EMERGENCIA,
-        valor: 0,
-        diaReservaEmergencia: null,
-        valorMensalEmergencia: 0,
-        ultimoCicloReservaEmergencia: null,
-        editavel: false,
-        naoExcluir: true,
-        reg: agora,
-        createdAt: agora,
-      };
-
-      const docRef = await addDoc(collection(db, "caixinhas"), payload);
-
-      return {
-        id: docRef.id,
-        ...payload,
-      };
+        userId: getUserId(),
+      });
     } catch (err) {
       console.log("Erro ao autocriar Reserva de emergência:", err);
       return null;
@@ -290,24 +223,7 @@ export function FinanceiroProvider({ children }) {
     }
 
     try {
-      let lista = [];
-
-      try {
-        const q = query(
-          collection(db, "caixinhas"),
-          where("igrejaId", "==", igrejaId),
-          orderBy("reg", "desc")
-        );
-        const snap = await getDocs(q);
-        lista = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      } catch (e) {
-        const q2 = query(
-          collection(db, "caixinhas"),
-          where("igrejaId", "==", igrejaId)
-        );
-        const snap2 = await getDocs(q2);
-        lista = snap2.docs.map((d) => ({ id: d.id, ...d.data() }));
-      }
+      const lista = await buscarCaixinhasIgreja(igrejaId);
 
       if (podeEditarFinanceiro()) {
         const novaCaixinha = await garantirReservaEmergencia(igrejaId, lista);
@@ -344,13 +260,11 @@ export function FinanceiroProvider({ children }) {
     }
 
     const nomeLimpo = String(nome || "").trim();
-    const docRef = await addDoc(collection(db, "caixinhas"), {
+    const docRef = await criarCaixinhaDocumento({
       igrejaId,
-      idUsuario: userId,
+      userId,
       nome: nomeLimpo,
       valor,
-      reg: Date.now(),
-      createdAt: Date.now(),
     });
 
     if (valor > 0) {
@@ -385,28 +299,16 @@ export function FinanceiroProvider({ children }) {
     if (!cx) throw new Error("Caixinha não encontrada.");
 
     // CORREÇÃO 7 — ajuste do saldo e lançamento no histórico na mesma
-    // transação, com `increment` no servidor: dois depósitos
-    // simultâneos não perdem valores e não existe saldo atualizado sem
-    // o lançamento correspondente.
-    await runTransaction(db, async (tx) => {
-      const cxRef = doc(db, "caixinhas", caixinhaId);
-      const cxSnap = await tx.get(cxRef);
-      if (!cxSnap.exists()) throw new Error("Caixinha não encontrada.");
-
-      tx.update(cxRef, { valor: increment(v) });
-
-      await registrarMovimentoCaixinhaHistorico(
-        {
-          igrejaId,
-          caixinha: {
-            id: caixinhaId,
-            nome: cxSnap.data()?.nome || cx.nome,
-          },
-          acaoCaixinha: "guardar",
-          valor: v,
-        },
-        tx
-      );
+    // transação, com `increment` no servidor (agora em
+    // financeiroDataService.js): dois depósitos simultâneos não perdem
+    // valores e não existe saldo atualizado sem o lançamento
+    // correspondente.
+    await depositarNaCaixinhaTx({
+      igrejaId,
+      userId: getUserId(),
+      caixinhaId,
+      valor: v,
+      nomeCaixinha: cx.nome,
     });
 
     await Promise.all([CarregarCaixinhas(), HistoricoMovimentos()]);
@@ -424,33 +326,16 @@ export function FinanceiroProvider({ children }) {
     if (!cx) throw new Error("Caixinha não encontrada.");
 
     // CORREÇÃO 7 — leitura do saldo, validação e débito dentro da
-    // transação: o "saldo insuficiente" é verificado no valor atual do
-    // banco (não no estado da tela) e duas retiradas simultâneas não
-    // deixam o saldo negativo nem perdem valores.
-    await runTransaction(db, async (tx) => {
-      const cxRef = doc(db, "caixinhas", caixinhaId);
-      const cxSnap = await tx.get(cxRef);
-      if (!cxSnap.exists()) throw new Error("Caixinha não encontrada.");
-
-      const atual = Number(cxSnap.data()?.valor) || 0;
-      if (v > atual + 0.001) {
-        throw new Error("Saldo insuficiente na caixinha.");
-      }
-
-      tx.update(cxRef, { valor: increment(-v) });
-
-      await registrarMovimentoCaixinhaHistorico(
-        {
-          igrejaId,
-          caixinha: {
-            id: caixinhaId,
-            nome: cxSnap.data()?.nome || cx.nome,
-          },
-          acaoCaixinha: "retirar",
-          valor: v,
-        },
-        tx
-      );
+    // transação (agora em financeiroDataService.js): o "saldo
+    // insuficiente" é verificado no valor atual do banco (não no
+    // estado da tela) e duas retiradas simultâneas não deixam o saldo
+    // negativo nem perdem valores.
+    await retirarDaCaixinhaTx({
+      igrejaId,
+      userId: getUserId(),
+      caixinhaId,
+      valor: v,
+      nomeCaixinha: cx.nome,
     });
 
     await Promise.all([CarregarCaixinhas(), HistoricoMovimentos()]);
@@ -458,7 +343,7 @@ export function FinanceiroProvider({ children }) {
 
   async function ExcluirCaixinha(caixinhaId) {
     if (!podeEditarFinanceiro()) throw new Error("Sem permissão.");
-    await deleteDoc(doc(db, "caixinhas", caixinhaId));
+    await excluirCaixinhaDocumento(caixinhaId);
     await CarregarCaixinhas();
   }
 
@@ -475,7 +360,7 @@ export function FinanceiroProvider({ children }) {
 
     const valorLimpo = arredondarMoney(Math.max(0, Number(valorMensal) || 0));
 
-    await updateDoc(doc(db, "caixinhas", cx.id), {
+    await atualizarCaixinhaDocumento(cx.id, {
       diaReservaEmergencia: diaLimpo || null,
       valorMensalEmergencia: valorLimpo,
     });
@@ -489,7 +374,7 @@ export function FinanceiroProvider({ children }) {
     const cx = caixinhas.find(isReservaEmergencia);
     if (!cx) throw new Error("Caixinha Reserva de emergência não encontrada.");
 
-    await updateDoc(doc(db, "caixinhas", cx.id), {
+    await atualizarCaixinhaDocumento(cx.id, {
       ultimoCicloReservaEmergencia: cicloChave,
       ultimaAcaoReservaEmergencia: acao,
     });
@@ -504,13 +389,7 @@ export function FinanceiroProvider({ children }) {
       return;
     }
     try {
-      const q = query(
-        collection(db, "lixeira"),
-        where("igrejaId", "==", igrejaId),
-        orderBy("dataexclusao", "desc")
-      );
-      const snap = await getDocs(q);
-      setLixo(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setLixo(await buscarLixeiraIgreja(igrejaId));
     } catch (e) {
       console.log("Erro BuscarLixeira:", e);
     }
