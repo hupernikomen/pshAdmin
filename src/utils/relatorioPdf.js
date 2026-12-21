@@ -139,7 +139,7 @@ function base64ToUint8Array(base64) {
 const BASE64_ALFABETO =
   "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-function uint8ArrayToBase64(bytes) {
+export function uint8ArrayToBase64(bytes) {
   let resultado = "";
   for (let i = 0; i < bytes.length; i += 3) {
     const b0 = bytes[i];

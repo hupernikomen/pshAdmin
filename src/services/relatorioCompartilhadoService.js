@@ -23,8 +23,9 @@ import {
   setDoc,
   where,
 } from "firebase/firestore";
-import { deleteObject, ref, uploadBytes } from "firebase/storage";
+import { deleteObject, ref, uploadString } from "firebase/storage";
 import { db, storage } from "../firebaseConnection";
+import { uint8ArrayToBase64 } from "../utils/relatorioPdf";
 
 // URL pública da Cloud Function `verRelatorio` (página que exibe o PDF
 // de uma partilha). O Wilson precisa colar aqui a URL que aparece na
@@ -68,7 +69,15 @@ export async function criarPartilha({ igrejaId, criadoPor, meses, pdfBytes }) {
   const shareId = doc(collection(db, "relatoriosCompartilhados")).id;
   const arquivoPath = `relatorios/${shareId}.pdf`;
 
-  await uploadBytes(ref(storage, arquivoPath), pdfBytes, {
+  // Upload como string base64, NÃO como Uint8Array: o React Native não
+  // aceita Blob criado a partir de ArrayBuffer/Uint8Array ("Creating
+  // blobs from 'ArrayBuffer' and 'ArrayBufferView' are not supported")
+  // e o SDK do Storage converte Uint8Array para Blob internamente —
+  // foi exatamente o erro que quebrava a geração do link. O upload
+  // como base64 não passa por Blob e o arquivo no Storage é idêntico
+  // (o `contentType` continua `application/pdf`).
+  const base64 = uint8ArrayToBase64(pdfBytes);
+  await uploadString(ref(storage, arquivoPath), base64, "base64", {
     contentType: "application/pdf",
   });
 
