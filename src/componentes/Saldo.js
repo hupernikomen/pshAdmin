@@ -117,6 +117,10 @@ export default function Saldo({
                       ocultoStyle={{ marginVertical: 6 }}
                       style={[styles.balanceValue, { color: colors.text }]}
                     />
+
+                    <AppText variant="light" style={[styles.miniLabel, { color: colors.text }]}>
+                      Caixa livre sem caixinhas
+                    </AppText>
                   </View>
 
                   {temPermissaoEscrita && (
