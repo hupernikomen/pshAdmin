@@ -60,6 +60,36 @@ service firebase.storage {
       allow delete: if request.auth != null;
     }
 
+    // Relatórios compartilhados por QR: `relatorios/<shareId>.pdf`.
+    // O PDF é gerado pelo app (tela de Relatórios) e servido pela
+    // função `verRelatorio`, que é pública por desenho — por isso a
+    // leitura aqui exige autenticação: o acesso público passa pela
+    // função (Admin SDK), nunca direto pelo Storage.
+    match /relatorios/{nomeArquivo} {
+      // Leitura: só autenticado (a função pública lê com Admin SDK).
+      allow read: if request.auth != null;
+
+      // Envio: só autenticado, até 10 MB, só `.pdf`. ATENÇÃO ao
+      // `contentType`: o app envia o PDF com `uploadBytes` sem
+      // metadata, e o blob pode chegar sem tipo — nesse caso o
+      // Storage grava `application/octet-stream` (ou tipo vazio),
+      // não `application/pdf`. Como no bloco de recibos, os tipos
+      // sem informação também são aceitos aqui para não quebrar o
+      // envio no app atual; quando o app passar a enviar
+      // `contentType: 'application/pdf'` e essa versão estiver
+      // difundida, dá para apertar para só `application/pdf`.
+      allow create, update: if request.auth != null
+        && (request.resource.contentType == null
+          || request.resource.contentType == ''
+          || request.resource.contentType == 'application/octet-stream'
+          || request.resource.contentType == 'application/pdf')
+        && request.resource.size < 10 * 1024 * 1024
+        && nomeArquivo.matches('.*\\.pdf');
+
+      // Exclusão: só autenticado (excluir a partilha apaga o arquivo).
+      allow delete: if request.auth != null;
+    }
+
     // Qualquer outro caminho é negado.
     match /{allPaths=**} {
       allow read, write: if false;

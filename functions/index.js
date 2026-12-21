@@ -989,3 +989,154 @@ exports.excluirIgreja = onRequest(async (req, res) => {
     return res.status(500).json({ erro: "Não foi possível excluir a igreja." });
   }
 });
+
+// COMPARTILHAMENTO DE RELATÓRIO POR QR — visualização pública
+// -----------------------------------------------------------
+// O app (tela de Relatórios) gera um PDF com os meses escolhidos,
+// envia para o Storage em `relatorios/<shareId>.pdf` e grava os
+// metadados em `relatoriosCompartilhados/<shareId>`:
+//   { igrejaId, criadoPor, criadoEm, meses: ["AAAA-MM", ...],
+//     arquivoPath }
+// Esta função serve o PDF num link público (sem login): quem tem o
+// link vê o relatório. Não há validade automática — o link some
+// quando a partilha é excluída (a exclusão apaga o documento E o
+// arquivo; sem o documento, esta função responde 404).
+// Não há botão de baixar na página (uma pessoa decidida ainda
+// consegue salvar/imprimir pelo navegador — limitação conhecida).
+// A URL pública exata desta função só aparece no deploy.
+// Nenhuma autenticação aqui por desenho: o link é público.
+
+// Escapa texto vindo do banco antes de interpolar no HTML.
+function escaparHtml(valor) {
+  return String(valor ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+// Página servida quando o link não vale mais (partilha excluída ou
+// shareId inválido) ou quando o arquivo do PDF não existe.
+function paginaLinkIndisponivel() {
+  return `<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Link indisponível</title>
+<style>
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #f2f2f2; color: #222; margin: 0; display: flex; min-height: 100vh; align-items: center; justify-content: center; padding: 16px; }
+  main { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 32px 24px; max-width: 420px; text-align: center; }
+  h1 { margin: 0 0 12px; font-size: 20px; }
+  p { margin: 0; font-size: 15px; color: #555; }
+</style>
+</head>
+<body>
+<main>
+<h1>Link indisponível</h1>
+<p>Este link de relatório não está mais disponível.</p>
+</main>
+</body>
+</html>`;
+}
+
+// Página de visualização: cabeçalho com o nome da igreja e os
+// meses cobertos, e o PDF embutido ocupando quase toda a tela.
+// Sem botão de baixar.
+function paginaVisualizacaoRelatorio(nomeIgreja, mesesFormatados) {
+  const titulo = escaparHtml(nomeIgreja);
+  const subtitulo = mesesFormatados
+    ? `Relatório — ${escaparHtml(mesesFormatados)}`
+    : "Relatório compartilhado";
+  return `<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${titulo} — Relatório</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #f2f2f2; color: #222; display: flex; flex-direction: column; }
+  header { background: #fff; padding: 12px 16px; border-bottom: 1px solid #ddd; }
+  header h1 { margin: 0; font-size: 18px; }
+  header p { margin: 4px 0 0; font-size: 14px; color: #555; }
+  iframe { flex: 1; width: 100%; border: 0; background: #fff; }
+</style>
+</head>
+<body>
+<header>
+<h1>${titulo}</h1>
+<p>${subtitulo}</p>
+</header>
+<iframe src="?pdf=1" title="Relatório em PDF"></iframe>
+</body>
+</html>`;
+}
+
+// GET /<shareId> — página de visualização do relatório.
+// GET /<shareId>?pdf=1 — os bytes do PDF.
+// O shareId vem do caminho da URL. Link público: sem autenticação.
+exports.verRelatorio = onRequest(async (req, res) => {
+  if (req.method !== "GET") {
+    return res.status(405).json({ erro: "Use GET." });
+  }
+
+  const shareId = String(req.path || "").replace(/^\/+/, "");
+  if (!/^[A-Za-z0-9_-]+$/.test(shareId)) {
+    return res.status(404).send(paginaLinkIndisponivel());
+  }
+
+  try {
+    const snap = await db.collection("relatoriosCompartilhados").doc(shareId).get();
+    if (!snap.exists) {
+      return res.status(404).send(paginaLinkIndisponivel());
+    }
+    const dados = snap.data() || {};
+
+    // ?pdf=1: serve os bytes do PDF.
+    if (req.query && req.query.pdf === "1") {
+      const arquivoPath =
+        typeof dados.arquivoPath === "string" && dados.arquivoPath.length > 0
+          ? dados.arquivoPath
+          : `relatorios/${shareId}.pdf`;
+      // Bucket padrão do projeto (psh-admin-8c0f7.firebasestorage.app).
+      const arquivo = admin.storage().bucket().file(arquivoPath);
+      const [existe] = await arquivo.exists();
+      if (!existe) {
+        return res.status(404).send(paginaLinkIndisponivel());
+      }
+      const [conteudo] = await arquivo.download();
+      res.set("Content-Type", "application/pdf");
+      res.set("Content-Disposition", 'inline; filename="relatorio.pdf"');
+      return res.status(200).send(conteudo);
+    }
+
+    // Sem ?pdf=1: página de visualização com o PDF embutido.
+    let nomeIgreja = "Relatório compartilhado";
+    const igrejaId = dados.igrejaId;
+    if (typeof igrejaId === "string" && igrejaId.length > 0) {
+      const igrejaSnap = await db.collection("igrejas").doc(igrejaId).get();
+      if (igrejaSnap.exists) {
+        const nome = igrejaSnap.data() && igrejaSnap.data().nome;
+        if (typeof nome === "string" && nome.length > 0) {
+          nomeIgreja = nome;
+        }
+      }
+    }
+
+    // Meses "AAAA-MM" -> "MM/AAAA" (ex.: "11/2026, 12/2026").
+    // Valores fora do formato são ignorados (nunca quebram a página).
+    const meses = Array.isArray(dados.meses) ? dados.meses : [];
+    const mesesFormatados = meses
+      .filter((m) => typeof m === "string" && /^\d{4}-\d{2}$/.test(m))
+      .map((m) => `${m.slice(5, 7)}/${m.slice(0, 4)}`)
+      .join(", ");
+
+    return res.status(200).send(paginaVisualizacaoRelatorio(nomeIgreja, mesesFormatados));
+  } catch (error) {
+    console.error(`Erro ao servir relatório compartilhado ${shareId}:`, error);
+    return res.status(500).json({ erro: "Não foi possível carregar o relatório." });
+  }
+});

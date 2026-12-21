@@ -287,6 +287,29 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // COMPARTILHAMENTO DE RELATÓRIO POR QR — NOVO: metadados da
+    // partilha (sem dados financeiros: só `igrejaId`, `meses`,
+    // `criadoPor` e `criadoEm`). O PDF em si vive no Storage
+    // (`relatorios/<shareId>.pdf`) e é servido pela função
+    // `verRelatorio`, que é pública por desenho. O documento aqui
+    // existe para a função saber se o link ainda vale: ao excluir a
+    // partilha o app apaga o documento E o arquivo.
+    match /relatoriosCompartilhados/{shareId} {
+      allow get, list: if isAuthenticated();
+
+      allow create: if isAuthenticated()
+        && temIgrejaId()
+        && request.resource.data.meses is list
+        && request.resource.data.meses.size() >= 1
+        && request.resource.data.meses.size() <= 12;
+
+      allow update: if false;
+
+      allow delete: if isAuthenticated()
+        && (isCriadorDaIgreja(resource.data.igrejaId)
+          || resource.data.criadoPor == request.auth.uid);
+    }
+
     // Validação do QR Code na tela de login / entrada convidado
     match /acessosQr/{qrId} {
       allow get: if true;
