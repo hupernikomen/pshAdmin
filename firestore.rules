@@ -1,0 +1,464 @@
+// firestore.rules — Tig / pshAdmin
+//
+// CORREÇÃO 10 — Regras do Firestore versionadas no repositório.
+// ---------------------------------------------------------------
+// BASE: estas regras partem das regras que já estavam no console do
+// Firebase (arquivo `firestore-rules-do-console.txt`, copiado
+// verbatim do que o Wilson colou), com as correções abaixo. Nada foi
+// inventado do zero: as regras específicas do console foram
+// preservadas salvo onde estavam erradas ou furadas (cada mudança
+// está marcada com "CORREÇÃO 10" e explicada).
+//
+// A FALHA PRINCIPAL (confirmada no texto do console): o arquivo
+// terminava com
+//   match /{document=**} {
+//     allow read, write: if isAuthenticated();
+//   }
+// No Firestore, quando várias regras casam com um documento, basta
+// UMA permitir (OR). Esse catch-all casa com TODOS os documentos,
+// então qualquer usuário autenticado podia ler e escrever em TUDO —
+// `registros`, `caixinhas`, `membros`, `igrejas`, `auditoriaExclusoes`
+// etc. — e as regras específicas acima dele não tinham efeito nenhum
+// para quem estava logado. O catch-all foi REMOVIDO. Não há outro
+// catch-all neste arquivo: no Firestore, o que nenhuma regra permite
+// é negado por padrão.
+//
+// A SEGUNDA FALHA (o motivo de não bastar só remover o catch-all):
+// as regras do console usavam `temPermissaoEscrita(igrejaId)`, que
+// procura o documento `membros/<uid>_<igrejaId>` com `papel` admin
+// ou tesoureiro. Mas o app NUNCA cria membros com esse ID: as três
+// criações de membro do código (`criarIgreja` e `adicionarMembro`
+// em `IgrejaContext.js`, `cadastrarMembroNaIgreja` em
+// `membrosService.js`) usam `addDoc` — ID automático — e o convite
+// é por e-mail, sem `uid` (o `uid` só é vinculado no primeiro login).
+// Ou seja, `membros/<uid>_<igrejaId>` não existe para nenhum membro
+// real, `temPermissaoEscrita` era sempre falso, e SÓ o catch-all
+// fazia o app funcionar. Remover o catch-all sem corrigir isso
+// travaria todos os membros (nem o tesoureiro conseguiria lançar).
+// Por isso `temPermissaoEscrita` foi removido e cada uso dele foi
+// substituído pelo que o código real permite verificar (ver abaixo).
+// Fazer o `temPermissaoEscrita` original funcionar de verdade exigiria
+// mudar o modelo de membros (ID determinístico + migração dos membros
+// existentes + tratar o convite sem `uid`) — é o próximo passo
+// recomendado, não esta correção.
+//
+// O QUE ESTAS REGRAS FAZEM (e o que NÃO fazem — ler até o fim):
+//   - Exigem autenticação para todos os dados de membro da igreja.
+//   - Escrita financeira (`registros`, `caixinhas`, `despesasFixas`,
+//     `gastosProjetados`, `lixeira`): autenticado + `igrejaId`
+//     presente na criação e imutável na edição. O console queria
+//     restringir a admin/tesoureiro, mas sem o documento
+//     `membros/<uid>_<igrejaId>` não há como provar o papel —
+//     um membro "leitura" também consegue escrever. O fechamento
+//     disso exige o modelo de membros acima (ou Custom Claims).
+//   - Nenhum cliente escreve os campos de liberação de relatório /
+//     premium (`isPremium`, `dataExpiracaoPremium`,
+//     `relatorioExpiraEm`, `ultimoPagamentoRelatorioEm`,
+//     `valorUltimoPagamentoRelatorio`): a liberação é só no servidor
+//     (webhook do Mercado Pago, correção 4). Na CRIAÇÃO da igreja o
+//     app grava os valores iniciais seguros (`isPremium: false` e o
+//     `relatorioExpiraEm` do período grátis) — continua permitido.
+//   - Nenhum cliente apaga igreja (`igrejas`: delete negado) nem
+//     escreve em `auditoriaExclusoes` (só o servidor, correção 9).
+//   - Agendar/cancelar exclusão de igreja e gerenciar membros exigem
+//     ser o criador da igreja (`createdBy`): é o único sinal de
+//     "admin" verificável pelas regras hoje. Um admin que não é o
+//     criador não consegue convidar, mudar papel, remover membro nem
+//     agendar exclusão até o modelo de membros ser corrigido.
+//   - O próprio membro só pode atualizar o próprio documento, e só
+//     os campos `uid` (vinculação no login) e `ultimoAcesso`.
+//   - O fluxo de convidado via QR continua funcionando (regras do
+//     console preservadas e apertadas onde havia furo — ver
+//     `caixasQr` e `produtosQr`): o convidado NÃO tem login no
+//     Firebase Auth, então o acesso dele é validado pelo passe QR
+//     (`qrValido`: passe existe, `ativo == true`, da mesma igreja
+//     e não expirado).
+//
+// COLEÇÕES COBERTAS (todas as usadas no código + as do console):
+// igrejas, membros, registros, caixinhas, despesasFixas,
+// gastosProjetados, lixeira, caixasQr, produtosQr,
+// configuracoesCaixaQr, acessosQr, registrosQr, vendasQr,
+// auditoriaExclusoes, usuarios.
+// `registrosQr` e `vendasQr` NÃO aparecem no código atual (grep em
+// `src/` e `functions/` não achou nenhum uso) — as regras delas
+// foram mantidas verbatim do console para não apagar algo que o
+// Wilson possa usar em outra versão/cliente. Se não forem usadas,
+// não fazem diferença nenhuma.
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // CORREÇÃO 10 — NOVO: verdadeiro quando quem chama criou a
+    // igreja (campo `createdBy` gravado por `criarIgreja`). É o
+    // único sinal de "admin" verificável pelas regras sem mudar o
+    // modelo de membros — ver o cabeçalho.
+    function isCriadorDaIgreja(igrejaId) {
+      return isAuthenticated()
+        && igrejaId is string
+        && igrejaId.size() > 0
+        && get(/databases/$(database)/documents/igrejas/$(igrejaId)).data.createdBy == request.auth.uid;
+    }
+
+    // CORREÇÃO 10 — NOVO: verdadeiro quando quem chama criou ESTE
+    // documento de igreja.
+    function isDonoIgreja() {
+      return isAuthenticated() && resource.data.createdBy == request.auth.uid;
+    }
+
+    // CORREÇÃO 10 — NOVO: verdadeiro quando o documento de membro é
+    // do próprio usuário (pelo `uid` vinculado ou pelo e-mail do
+    // token).
+    function isProprioMembro() {
+      return isAuthenticated()
+        && (resource.data.uid == request.auth.uid
+          || resource.data.email == request.auth.token.email);
+    }
+
+    // CORREÇÃO 10 — NOVO: a atualização só muda os campos listados.
+    function soMudaCampos(permitidos) {
+      return request.resource.data.diff(resource.data).changedKeys().hasOnly(permitidos);
+    }
+
+    // CORREÇÃO 10 — NOVO: a atualização NÃO muda nenhum dos campos
+    // listados.
+    function naoMudaCampos(proibidos) {
+      return !request.resource.data.diff(resource.data).changedKeys().hasAny(proibidos);
+    }
+
+    // CORREÇÃO 10 — NOVO: campos de liberação de relatório / premium
+    // — só o servidor escreve (correção 4).
+    function camposLiberacao() {
+      return ['isPremium', 'dataExpiracaoPremium', 'relatorioExpiraEm',
+              'ultimoPagamentoRelatorioEm', 'valorUltimoPagamentoRelatorio'];
+    }
+
+    // CORREÇÃO 10 — NOVO: campos do agendamento de exclusão
+    // (correção 9).
+    function camposExclusao() {
+      return ['exclusaoAgendadaEm', 'exclusaoPrevistaEm', 'exclusaoSolicitadaPor'];
+    }
+
+    // CORREÇÃO 10 — NOVO: o documento criado declara a igreja a que
+    // pertence.
+    function temIgrejaId() {
+      return request.resource.data.igrejaId is string
+        && request.resource.data.igrejaId.size() > 0;
+    }
+
+    // CORREÇÃO 10 — NOVO: a atualização não troca o documento de
+    // igreja.
+    function igrejaIdImutavel() {
+      return request.resource.data.igrejaId == resource.data.igrejaId;
+    }
+
+    function acessoQrDoc(qrId) {
+      return get(/databases/$(database)/documents/acessosQr/$(qrId));
+    }
+
+    function qrValido(qrId, igrejaId) {
+      return qrId is string
+        && igrejaId is string
+        && exists(/databases/$(database)/documents/acessosQr/$(qrId))
+        && acessoQrDoc(qrId).data.ativo == true
+        && acessoQrDoc(qrId).data.igrejaId == igrejaId
+        && (
+          !(acessoQrDoc(qrId).data.expiraEm is number)
+          || acessoQrDoc(qrId).data.expiraEm > request.time.toMillis()
+        );
+    }
+
+    // CORREÇÃO 10 — NOVO: igrejas não tinham regra no console
+    // (dependiam do catch-all). Criação só pelo próprio criador com
+    // os valores iniciais seguros; atualização nunca muda liberação/
+    // premium, `createdBy` nem `createdAt`; agendar/cancelar exclusão
+    // exige ser o criador; exclusão só no servidor (correção 9).
+    // Nome, privacidade e `updatedAt` seguem liberados a
+    // autenticados (limitação conhecida — ver o cabeçalho).
+    match /igrejas/{igrejaId} {
+      allow get: if isAuthenticated();
+      allow list: if false;
+
+      allow create: if isAuthenticated()
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.nome is string
+        && request.resource.data.nome.size() > 0
+        && request.resource.data.isPremium == false
+        && request.resource.data.dataExpiracaoPremium == null
+        && (request.resource.data.relatorioExpiraEm is number
+          || request.resource.data.relatorioExpiraEm == null)
+        && !('exclusaoAgendadaEm' in request.resource.data)
+        && !('exclusaoPrevistaEm' in request.resource.data)
+        && !('exclusaoSolicitadaPor' in request.resource.data)
+        && !('ultimoPagamentoRelatorioEm' in request.resource.data)
+        && !('valorUltimoPagamentoRelatorio' in request.resource.data);
+
+      allow update: if isAuthenticated()
+        && naoMudaCampos(camposLiberacao())
+        && naoMudaCampos(['createdBy', 'createdAt'])
+        && (naoMudaCampos(camposExclusao()) || isDonoIgreja());
+
+      allow delete: if false;
+    }
+
+    // CORREÇÃO 10 — NOVO: membros não tinham regra no console
+    // (dependiam do catch-all). Leitura para autenticados (a tela de
+    // Membros lista todos e `carregarIgrejasDoUsuario` busca o
+    // próprio membro por e-mail/uid). Criar, mudar papel e remover
+    // exigem ser o criador da igreja — sem isso, qualquer autenticado
+    // criava um membro `admin` para si em qualquer igreja e virava
+    // admin dela no próximo login. O próprio membro só atualiza o
+    // próprio documento, e só `uid` (vinculação no login) e
+    // `ultimoAcesso` — nunca `papel`, `igrejaId` nem `email`.
+    match /membros/{membroId} {
+      allow get, list: if isAuthenticated();
+
+      allow create: if isAuthenticated()
+        && temIgrejaId()
+        && isCriadorDaIgreja(request.resource.data.igrejaId)
+        && request.resource.data.email is string
+        && request.resource.data.email.size() > 0
+        && request.resource.data.papel in ['admin', 'tesoureiro', 'leitura'];
+
+      allow update: if isAuthenticated()
+        && igrejaIdImutavel()
+        && (isCriadorDaIgreja(resource.data.igrejaId)
+          || (isProprioMembro() && soMudaCampos(['uid', 'ultimoAcesso'])));
+
+      allow delete: if isAuthenticated() && isCriadorDaIgreja(resource.data.igrejaId);
+    }
+
+    // CORREÇÃO 10 — `temPermissaoEscrita` removido (ver cabeçalho:
+    // procurava `membros/<uid>_<igrejaId>`, que o app nunca cria).
+    // Escrita financeira exige autenticação + `igrejaId` presente na
+    // criação e imutável na edição. A restrição a admin/tesoureiro
+    // que o console tentava fazer não é verificável sem mudar o
+    // modelo de membros.
+    match /registros/{registroId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && temIgrejaId();
+      allow update: if isAuthenticated() && igrejaIdImutavel();
+      allow delete: if isAuthenticated();
+    }
+
+    match /caixinhas/{caixinhaId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && temIgrejaId();
+      allow update: if isAuthenticated() && igrejaIdImutavel();
+      // CORREÇÃO 10 — a Reserva de emergência (`naoExcluir: true`,
+      // que a tela de Caixinhas já não deixa excluir) também não pode
+      // ser apagada por regra — nem por chamada direta.
+      allow delete: if isAuthenticated() && resource.data.get('naoExcluir', false) != true;
+    }
+
+    // CORREÇÃO 10 — NOVO: despesas fixas não tinham regra no console
+    // (dependiam do catch-all). Mesmo padrão dos demais dados
+    // financeiros da igreja.
+    match /despesasFixas/{despesaId} {
+      allow get, list: if isAuthenticated();
+      allow create: if isAuthenticated() && temIgrejaId();
+      allow update: if isAuthenticated() && igrejaIdImutavel();
+      allow delete: if isAuthenticated();
+    }
+
+    // CORREÇÃO 10 — NOVO: projeções de gastos não tinham regra no
+    // console. Leitura e criação como as demais; exclusão pelo app
+    // (quando a projeção vira registro). Nenhum código atualiza um
+    // documento de projeção — atualização negada.
+    match /gastosProjetados/{projecaoId} {
+      allow get, list: if isAuthenticated();
+      allow create: if isAuthenticated() && temIgrejaId();
+      allow update: if false;
+      allow delete: if isAuthenticated();
+    }
+
+    // CORREÇÃO 10 — NOVO: lixeira não tinha regra no console. Só
+    // recebe lançamentos excluídos (com `igrejaId`) e é lida pela
+    // tela de lixeira. Nenhum código atualiza nem apaga documentos
+    // da lixeira — atualização e exclusão negadas.
+    match /lixeira/{lixoId} {
+      allow get, list: if isAuthenticated();
+      allow create: if isAuthenticated() && temIgrejaId();
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // Validação do QR Code na tela de login / entrada convidado
+    match /acessosQr/{qrId} {
+      allow get: if true;
+      allow list: if isAuthenticated();
+
+      // CORREÇÃO 10 — `temPermissaoEscrita` removido (ver cabeçalho);
+      // criar o passe exige autenticação (o tesoureiro cria o passe
+      // de 12h) e o passe nasce ativo.
+      allow create: if isAuthenticated()
+        && temIgrejaId()
+        && request.resource.data.ativo == true;
+
+      // CORREÇÃO 10 — `temPermissaoEscrita` removido; completar o
+      // passe (caixa/chave Pix) exige autenticação. O único update
+      // que o código faz aqui é `gerarQrConvidadoCaixa`
+      // (`caixaId`, `nomeCaixa`, `chavePix`, `nomeRecebedor`) — por
+      // isso `expiraEm`, `ativo` e `igrejaId` nunca mudam: nem um
+      // membro autenticado consegue estender ou reativar um passe.
+      allow update: if isAuthenticated() && naoMudaCampos(['expiraEm', 'ativo', 'igrejaId']);
+      allow delete: if false;
+    }
+
+    // Configuração padrão do caixa QR por igreja (lida em PaginaQr)
+    match /configuracoesCaixaQr/{igrejaId} {
+      allow read: if isAuthenticated()
+        || (
+          request.auth == null
+          && exists(/databases/$(database)/documents/configuracoesCaixaQr/$(igrejaId))
+        );
+      // CORREÇÃO 10 — `temPermissaoEscrita` removido (ver cabeçalho);
+      // configurar a chave Pix exige autenticação.
+      allow write: if isAuthenticated();
+    }
+
+    match /produtosQr/{produtoId} {
+      allow get: if isAuthenticated()
+        || (
+          resource != null
+          && qrValido(resource.data.qrId, resource.data.igrejaId)
+        );
+
+      allow list: if isAuthenticated()
+        || (
+          request.query.limit != null
+          && request.query.limit <= 100
+        );
+
+      // CORREÇÃO 10 — o console exigia `temPermissaoEscrita` aqui,
+      // o que NEGAVA a criação de produtos pelo convidado (o
+      // convidado não tem login e o documento `membros/<uid>_<id>`
+      // não existe). O fluxo real (`criarProdutoQr`, na tela de
+      // vendas do convidado) cria produtos com o QR da sessão — por
+      // isso a criação/exclusão agora aceita autenticado OU convidado
+      // com QR válido para aquele produto.
+      allow create: if isAuthenticated()
+        || (temIgrejaId() && qrValido(request.resource.data.qrId, request.resource.data.igrejaId));
+      allow update: if igrejaIdImutavel()
+        && (isAuthenticated()
+          || qrValido(resource.data.qrId, resource.data.igrejaId));
+      allow delete: if isAuthenticated()
+        || qrValido(resource.data.qrId, resource.data.igrejaId);
+    }
+
+    match /registrosQr/{registroId} {
+      // CORREÇÃO 10 — coleção mantida verbatim do console. NÃO
+      // aparece no código atual (grep em `src/` e `functions/` não
+      // achou nenhum uso): se não for usada, estas regras não fazem
+      // diferença nenhuma.
+      allow read: if isAuthenticated()
+        || (
+          resource != null
+          && resource.data.igrejaId is string
+          && resource.data.qrId is string
+          && qrValido(resource.data.qrId, resource.data.igrejaId)
+        );
+
+      allow create: if isAuthenticated()
+        || (
+          request.resource.data.igrejaId is string
+          && request.resource.data.qrId is string
+          && request.resource.data.valor is number
+          && request.resource.data.valor > 0
+          && qrValido(request.resource.data.qrId, request.resource.data.igrejaId)
+        );
+
+      // CORREÇÃO 10 — `temPermissaoEscrita` removido (ver cabeçalho);
+      // alteração/exclusão exige autenticação.
+      allow update, delete: if isAuthenticated();
+    }
+
+    match /caixasQr/{caixaId} {
+      // CORREÇÃO 10 — reestruturado a partir do console (a regra
+      // original juntava read/create/update numa condição só e
+      // deixava o convidado mudar o status de QUALQUER caixa com QR
+      // válido — inclusive reabrir um caixa aguardando aprovação).
+      // Leitura: autenticado ou convidado com QR válido do caixa.
+      allow get, list: if isAuthenticated()
+        || (resource != null
+          && resource.data.igrejaId is string
+          && resource.data.qrId is string
+          && qrValido(resource.data.qrId, resource.data.igrejaId));
+
+      // Criação: autenticado ou convidado com QR válido, sempre com
+      // `igrejaId` e já aberto (o app sempre cria o caixa aberto).
+      allow create: if isAuthenticated()
+        || (temIgrejaId()
+          && request.resource.data.qrId is string
+          && request.resource.data.status == 'aberto'
+          && qrValido(request.resource.data.qrId, request.resource.data.igrejaId));
+
+      // Atualização: nunca troca de igreja. O convidado (sem login)
+      // só mexe num caixa ABERTO e só pode mantê-lo aberto, fechá-lo
+      // (sem lançamentos) ou encerrá-lo para aprovação — nunca
+      // aprovar, rejeitar ou reabrir. O tesoureiro (autenticado)
+      // aprova e atualiza o caixa.
+      allow update: if igrejaIdImutavel()
+        && (isAuthenticated()
+          || (resource.data.status == 'aberto'
+            && request.resource.data.status in ['aberto', 'fechado', 'aguardando_aprovacao']
+            && qrValido(resource.data.qrId, resource.data.igrejaId)));
+
+      // Exclusão: só autenticado (a rejeição do tesoureiro apaga o
+      // caixa; o convidado nunca apaga). Antes era
+      // `temPermissaoEscrita` (quebrado — ver cabeçalho).
+      allow delete: if isAuthenticated();
+    }
+
+    match /vendasQr/{vendaId} {
+      // CORREÇÃO 10 — coleção mantida do console (NÃO aparece no
+      // código atual — ver `registrosQr` acima). Só a
+      // atualização/exclusão mudou: `temPermissaoEscrita` removido,
+      // agora exige autenticação.
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated()
+        || (
+          request.resource.data.igrejaId is string
+          && request.resource.data.qrId is string
+          && request.resource.data.total is number
+          && request.resource.data.total > 0
+          && qrValido(request.resource.data.qrId, request.resource.data.igrejaId)
+        );
+      allow update, delete: if isAuthenticated();
+    }
+
+    // CORREÇÃO 10 — NOVO: auditoria de exclusões não tinha regra no
+    // console (dependia do catch-all). Só o servidor escreve e lê
+    // (Admin SDK, correção 9). Nenhum cliente lê nem escreve.
+    match /auditoriaExclusoes/{registroId} {
+      allow read, write: if false;
+    }
+
+    // CORREÇÃO 10 — NOVO: usuários não tinham regra no console.
+    // Leitura para autenticados: `buscarInfoUltimoAcesso`
+    // (`membrosService.js`) lê o documento de OUTRO membro (por
+    // `uid` ou por e-mail) para mostrar o nome de quem acessou por
+    // último — restringir ao próprio documento degradaria esse nome
+    // para o prefixo do e-mail (o erro é engolido pelo try/catch, sem
+    // quebrar o app, mas a informação some). O perfil aqui só tem
+    // nome/e-mail, que os membros já veem na lista de `membros`.
+    // Nenhuma escrita no app: criar/atualizar/apagar negado — ninguém
+    // forja o perfil de outro usuário.
+    match /usuarios/{userId} {
+      allow get, list: if isAuthenticated();
+      allow create, update, delete: if false;
+    }
+
+    // CORREÇÃO 10 — o catch-all do console foi REMOVIDO:
+    //   match /{document=**} {
+    //     allow read, write: if isAuthenticated();
+    //   }
+    // Ele anulava todas as regras acima (basta UMA permitir). Não há
+    // outro catch-all aqui: no Firestore, o que nenhuma regra permite
+    // é negado por padrão.
+  }
+}

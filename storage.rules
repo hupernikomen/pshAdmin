@@ -1,0 +1,68 @@
+// storage.rules — Tig / pshAdmin
+//
+// CORREÇÃO 10 — Regras do Storage versionadas no repositório.
+// ---------------------------------------------------------------
+// ANTES: não havia `storage.rules` no projeto.
+//
+// O app usa o Storage para UM único caminho: os recibos dos
+// registros, enviados por `salvarImagemNoStorage`
+// (`src/services/registroService.js`) sempre como
+// `recibos/<igrejaId>_<timestamp>.jpg`, e apagados por
+// `removerReciboDoStorage` (`src/services/editarRegistroService.js`).
+//
+// O QUE ESTAS REGRAS FAZEM:
+//   - Só usuário autenticado lê, envia e apaga recibos.
+//   - Aceita imagem (`image/*`) e também os tipos sem informação
+//     que o app atual gera ao enviar sem metadata (vazio ou
+//     `application/octet-stream` — ver comentário na regra de
+//     envio), no máximo 10 MB por arquivo.
+//   - Só aceita o nome no formato usado pelo app (`*.jpg`).
+//   - Qualquer outro caminho é negado.
+//
+// LIMITAÇÃO CONHECIDA: como nas regras do Firestore, não há como
+// provar a qual igreja o usuário pertence (os membros estão em
+// `membros` com IDs automáticos), então um usuário autenticado que
+// descubra o caminho de um recibo de outra igreja conseguiria
+// lê-lo — e as URLs de download geradas pelo app continuam
+// funcionando por token mesmo sem login. O fechamento total passa
+// por Custom Claims (ver `firestore.rules`).
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // Recibos dos registros: `recibos/<igrejaId>_<timestamp>.jpg`.
+    match /recibos/{nomeArquivo} {
+      // Leitura: só autenticado (visualização do recibo na tela).
+      allow read: if request.auth != null;
+
+      // Envio: só autenticado, até 10 MB, só `.jpg` (é o nome que o
+      // app sempre gera). ATENÇÃO ao `contentType`: o app envia o
+      // recibo com `uploadBytes(ref, blob)` SEM metadata
+      // (`salvarImagemNoStorage`), e o blob vindo de `fetch(uri)`
+      // no React Native pode vir sem tipo — nesse caso o Storage
+      // grava `application/octet-stream` (ou tipo vazio), não
+      // `image/jpeg`. Como estas regras valem para TODAS as
+      // versões já instaladas, exigir só `image/*` quebraria o
+      // envio de recibo no app atual. Por isso os tipos sem
+      // informação também são aceitos aqui; quando o app passar a
+      // enviar `contentType: 'image/jpeg'` e essa versão estiver
+      // difundida, dá para apertar para só `image/.*`.
+      allow create, update: if request.auth != null
+        && (request.resource.contentType == null
+          || request.resource.contentType == ''
+          || request.resource.contentType == 'application/octet-stream'
+          || request.resource.contentType.matches('image/.*'))
+        && request.resource.size < 10 * 1024 * 1024
+        && nomeArquivo.matches('.*\\.jpg');
+
+      // Exclusão: só autenticado (remover recibo ao editar/excluir).
+      allow delete: if request.auth != null;
+    }
+
+    // Qualquer outro caminho é negado.
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
