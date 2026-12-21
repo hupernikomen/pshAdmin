@@ -176,11 +176,12 @@ export default function Reports({ navigation }) {
         ocultarNomesDoadores: ocultarDizimistasNoRelatorio,
       });
     } catch (e) {
-      console.log("ERRO PDF:", e);
-      // showAlert({
-      //   title: "Erro ao exportar PDF",
-      //   message: e?.message || "Erro desconhecido",
-      // });
+      console.error("ERRO PDF:", e);
+      showAlert({
+        title: "Não foi possível gerar o PDF",
+        message:
+          "O relatório não foi gerado. Tente novamente; se o problema continuar, feche e abra o aplicativo e tente de novo.",
+      });
     } finally {
       setGerando(false);
     }
