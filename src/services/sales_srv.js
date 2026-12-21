@@ -17,7 +17,7 @@ import {
   where,
 } from "firebase/firestore";
 import { db } from "../firebaseConnection";
-import { tsDoDia } from "../utils/financeiro";
+import { parseNumero, tsDoDia } from "../utils/financeiro";
 import { criarQrAcesso12h } from "./qrAcessoService";
 
 
@@ -74,12 +74,15 @@ export function formatarMoedaBr(valor) {
   });
 }
 
+// CORREÇÃO 14 — delega ao parser único do app (`parseNumero`, em
+// `src/utils/financeiro.js`): o parser próprio anterior fazia apenas
+// `replace(',', '.')` sem tratar o milhar, então "1.234,56" virava
+// "1.234.56" e `parseFloat` devolvia 1,23. `parseNumero` já trata o
+// formato brasileiro (milhar com ponto, decimal com vírgula), devolve
+// 0 para vazio/inválido e arredonda para 2 casas. A assinatura e o
+// nome exportado são mantidos para não tocar nos chamadores.
 export function parsePrecoInput(texto) {
-  const limpo = String(texto || "")
-    .replace(/[^\d,.-]/g, "")
-    .replace(",", ".");
-  const n = parseFloat(limpo);
-  return Number.isFinite(n) ? n : 0;
+  return parseNumero(texto);
 }
 
 export function normalizarSlugCaixa(texto) {
