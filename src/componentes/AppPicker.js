@@ -23,22 +23,27 @@ import AppText from "./AppText";
 
 /**
  * Componente de seleção com aparência inspirada no AppTextInput e
- * telinha flutuante delicada (estilo menu suspenso): ao abrir, mede a
- * posição do campo na tela e mostra as opções num cartão pequeno
- * ancorado logo abaixo dele (ou acima, quando não há espaço embaixo),
- * sem o fundo escuro nem o cartão central grande. Tocar fora fecha.
+ * telinha flutuante delicada (estilo menu suspenso, como o picker do
+ * app do Muse): ao abrir, mede a posição do campo na tela e mostra
+ * as opções num cartãozinho ancorado logo abaixo dele (ou acima,
+ * quando não há espaço embaixo), alinhado à direita do campo.
+ * O menu é compacto: mostra só o título de cada item (sem textos de
+ * explicação) e tem só a largura necessária para o maior título —
+ * nunca a largura toda da tela. Sem fundo escuro; tocar fora fecha.
  *
  * Props principais:
  * - label: string
  * - value: any (valor selecionado atual)
- * - options: Array<{ label: string, value: any, description?: string, subtitle?: string, disabled?: boolean }>
+ * - options: Array<{ label: string, value: any, disabled?: boolean }>
  * - onChange: (value, option) => void
  * - placeholder?: string
- * - modalTitle?: string
  * - clearLabel?: string | null (ex.: "Nenhum" para campos opcionais; null/undefined oculta)
  * - disabled?: boolean
  * - rightElement?: ReactNode (se omitido, exibe chevron-down quando habilitado)
  * - containerStyle, valueStyle, labelStyle, modalCardStyle
+ *
+ * (subtitle/description nas opções e modalTitle não são mais exibidos:
+ * o menu mostra só o título do item, como no picker do app do Muse.)
  */
 const AppPicker = forwardRef(function AppPicker(
   {
@@ -47,7 +52,6 @@ const AppPicker = forwardRef(function AppPicker(
     options = [],
     onChange,
     placeholder = "Selecione",
-    modalTitle,
     clearLabel = null,
     disabled = false,
     rightElement,
@@ -72,9 +76,10 @@ const AppPicker = forwardRef(function AppPicker(
     // Mede o campo e só então abre, para a telinha já nascer no lugar.
     campoRef.current?.measureInWindow((x, y, width, height) => {
       const janela = Dimensions.get("window");
+      // Altura estimada do menu (linhas de ~44px + respiro).
       const alturaEstimada = Math.min(
-        320,
-        (options?.length || 0) * 52 + (clearLabel ? 52 : 0) + 56
+        300,
+        (options?.length || 0) * 44 + (clearLabel ? 44 : 0) + 12
       );
       const espacoAbaixo = janela.height - (y + height + 8);
       // Pouco espaço embaixo e mais espaço em cima: abre para cima.
@@ -150,9 +155,7 @@ const AppPicker = forwardRef(function AppPicker(
   }, [onChange, fecharModal]);
 
   const textoExibido = selectedOption
-    ? selectedOption.subtitle
-      ? `${selectedOption.label} (${selectedOption.subtitle})`
-      : selectedOption.label
+    ? selectedOption.label
     : temValor
     ? String(value)
     : placeholder;
@@ -168,11 +171,18 @@ const AppPicker = forwardRef(function AppPicker(
       />
     );
 
-  // Geometria da telinha flutuante, calculada a partir da âncora.
+  // Geometria do menuzinho, calculada a partir da âncora:
+  // - largura só para o maior título (mín. 180, máx. 300);
+  // - borda direita alinhada com a borda direita do campo.
   const janela = Dimensions.get("window");
-  const larguraPopup = ancora ? Math.min(ancora.width, 340) : 0;
-  const esquerdaPopup = ancora
-    ? Math.max(12, Math.min(ancora.x, janela.width - larguraPopup - 12))
+  const maiorRotulo = useMemo(() => {
+    const rotulos = options.map((opt) => String(opt.label ?? ""));
+    if (clearLabel) rotulos.push(String(clearLabel));
+    return rotulos.reduce((m, r) => Math.max(m, r.length), 0);
+  }, [options, clearLabel]);
+  const larguraPopup = Math.min(300, Math.max(180, maiorRotulo * 8.5 + 64));
+  const direitaPopup = ancora
+    ? Math.max(0, janela.width - (ancora.x + ancora.width))
     : 0;
   const topoPopup = ancora
     ? ancora.paraCima
@@ -256,22 +266,15 @@ const AppPicker = forwardRef(function AppPicker(
                 styles.popup,
                 {
                   backgroundColor: card,
-                  left: esquerdaPopup,
+                  right: direitaPopup,
                   top: topoPopup,
                   width: larguraPopup,
-                  maxHeight: Math.min(320, ancora.alturaEstimada),
+                  maxHeight: Math.min(300, ancora.alturaEstimada),
                 },
                 modalCardStyle,
               ]}
               onPress={() => {}}
             >
-              <AppText
-                variant="bold"
-                style={[styles.popupTitulo, { color: text }]}
-              >
-                {modalTitle || label || "Selecionar"}
-              </AppText>
-
               <ScrollView
                 style={styles.popupLista}
                 contentContainerStyle={styles.popupListaContent}
@@ -292,6 +295,7 @@ const AppPicker = forwardRef(function AppPicker(
                   >
                     <AppText
                       variant="medium"
+                      numberOfLines={1}
                       style={[styles.popupItemText, { color: muted }]}
                     >
                       {clearLabel}
@@ -321,30 +325,13 @@ const AppPicker = forwardRef(function AppPicker(
                       ]}
                       onPress={() => handleSelectOption(opt)}
                     >
-                      <View style={styles.popupItemLeft}>
-                        <AppText
-                          variant="medium"
-                          style={[styles.popupItemText, { color: text }]}
-                        >
-                          {opt.label}
-                        </AppText>
-                        {!!opt.subtitle && (
-                          <AppText
-                            variant="regular"
-                            style={[styles.popupItemSub, { color: muted }]}
-                          >
-                            {opt.subtitle}
-                          </AppText>
-                        )}
-                        {!!opt.description && (
-                          <AppText
-                            variant="regular"
-                            style={[styles.popupItemDesc, { color: muted }]}
-                          >
-                            {opt.description}
-                          </AppText>
-                        )}
-                      </View>
+                      <AppText
+                        variant="medium"
+                        numberOfLines={1}
+                        style={[styles.popupItemText, { color: text }]}
+                      >
+                        {opt.label}
+                      </AppText>
                       {ativo && (
                         <Ionicons name="checkmark" size={18} color={principal} />
                       )}
@@ -403,11 +390,12 @@ const styles = StyleSheet.create({
   modalOverlay: {
     flex: 1,
   },
-  // Cartão pequeno ancorado ao campo, com sombra suave (o "delicado").
+  // Menuzinho compacto, alinhado à direita do campo, com sombra suave.
   popup: {
     position: "absolute",
     borderRadius: 14,
-    padding: 12,
+    paddingVertical: 6,
+    paddingHorizontal: 4,
     // Sombra no iOS.
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 4 },
@@ -416,41 +404,23 @@ const styles = StyleSheet.create({
     // Sombra no Android.
     elevation: 8,
   },
-  popupTitulo: {
-    fontSize: 15,
-    marginBottom: 6,
-    paddingHorizontal: 4,
-  },
   popupLista: {
     maxHeight: 260,
   },
   popupListaContent: {
-    paddingBottom: 4,
+    paddingBottom: 2,
   },
   popupItem: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingVertical: 12,
-    paddingHorizontal: 4,
+    paddingVertical: 11,
+    paddingHorizontal: 12,
     gap: 12,
-  },
-  popupItemLeft: {
-    flex: 1,
-    paddingRight: 8,
   },
   popupItemText: {
     fontSize: 15,
-  },
-  popupItemSub: {
-    marginTop: 2,
-    fontSize: 12,
-    lineHeight: 16,
-  },
-  popupItemDesc: {
-    marginTop: 3,
-    fontSize: 12,
-    lineHeight: 16,
+    flex: 1,
   },
   itemDisabled: {
     opacity: 0.45,
