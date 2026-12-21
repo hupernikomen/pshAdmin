@@ -11,7 +11,8 @@ import {
 } from "firebase/firestore";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { db } from "../firebaseConnection";
-import { arred, parseNumero } from "../utils/financeiro";
+import { arred, dataDoItem, paraTs, parseNumero } from "../utils/financeiro";
+import { selecionarSaldoInicial } from "./reports_srv";
 import { PLAN_CONFIG } from "../constants/appConfig";
 
 const CHAVE_CONFIG_CAIXA_QR = "@tig_config_caixa_qr";
@@ -89,12 +90,18 @@ export async function carregarDadosConfiguracoes(igrejaId) {
   let valorSaldo = "";
   let saldoSalvo = null;
 
-  if (!snap.empty) {
-    const d = snap.docs[0];
-    const data = d.data();
+  // Correção 17: usa o mesmo critério do relatório (`selecionarSaldoInicial`,
+  // o mais antigo) em vez de `snap.docs[0]`, cuja ordem não é garantida
+  // (a query não tem `orderBy`). Relatório e tela passam a ler o mesmo doc.
+  const saldoInicial = selecionarSaldoInicial(
+    snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+  );
+
+  if (saldoInicial) {
+    const data = saldoInicial;
     const valor =
       Number(data.valorRecebidoTotal) || Number(data.valorTotal) || 0;
-    saldoInicialId = d.id;
+    saldoInicialId = data.id;
     valorSaldo = String(valor).replace(".", ",");
     saldoSalvo = arred(valor);
   }
@@ -131,6 +138,7 @@ export async function salvarSaldoInicialConfig({
   }
 
   let idAtual = saldoIdAtual || null;
+  let duplicados = 0;
 
   if (!idAtual) {
     const qExistente = query(
@@ -140,16 +148,47 @@ export async function salvarSaldoInicialConfig({
     );
     const snapExistente = await getDocs(qExistente);
     if (!snapExistente.empty) {
-      idAtual = snapExistente.docs[0].id;
+      // Correção 17: se houver mais de um "Saldo inicial", o canônico é o
+      // mais antigo (mesmo critério do relatório). Os demais NÃO são
+      // apagados aqui: dois documentos podem ter valores diferentes e
+      // apagar um deles seria perda de dado financeiro. Eles ficam
+      // inertes para leitura/edição (ambas usam o mais antigo) até uma
+      // limpeza manual/comparação de valores — ver `duplicados` no retorno.
+      duplicados = Math.max(0, snapExistente.docs.length - 1);
+      const maisAntigo = selecionarSaldoInicial(
+        snapExistente.docs.map((d) => ({ id: d.id, ...d.data() }))
+      );
+      idAtual = maisAntigo ? maisAntigo.id : snapExistente.docs[0].id;
     }
   }
 
   if (idAtual) {
+    // Correção 17: a edição preserva a data histórica. Antes,
+    // `valoresRecebidos` era reescrito com `data: Date.now()`, mudando a
+    // data do saldo inicial para hoje a cada edição. Agora o recebimento
+    // mantém a data (e o `id`) do recebimento existente; `data`/`reg`/
+    // `createdAt` do documento nem entram no `updateDoc`, então também
+    // são preservados.
+    const snapAtual = await getDoc(doc(db, "registros", idAtual));
+    const atual = snapAtual.exists() ? snapAtual.data() : {};
+    const recebidosAtuais = Array.isArray(atual.valoresRecebidos)
+      ? atual.valoresRecebidos
+      : [];
+    const primeiroRecebimento = recebidosAtuais[0] || {};
+    const dataOriginal =
+      paraTs(primeiroRecebimento.data) ||
+      dataDoItem(atual) ||
+      Date.now(); // só para doc sem nenhuma data (malformado); não há o que preservar
+    const idRecebimento =
+      primeiroRecebimento.id != null
+        ? String(primeiroRecebimento.id)
+        : String(dataOriginal);
+
     await updateDoc(doc(db, "registros", idAtual), {
       valorTotal: valor,
       valorRecebidoTotal: valor,
       valoresRecebidos: [
-        { valor, data: Date.now(), id: Date.now().toString() },
+        { valor, data: dataOriginal, id: idRecebimento },
       ],
       status: "quitada",
       updatedAt: Date.now(),
@@ -174,7 +213,13 @@ export async function salvarSaldoInicialConfig({
     idAtual = ref.id;
   }
 
-  return { saldoInicialId: idAtual, valorSalvo: valor };
+  return {
+    saldoInicialId: idAtual,
+    valorSalvo: valor,
+    // Correção 17: nº de "Saldo inicial" extras encontrados (além do
+    // canônico). > 0 indica que existe duplicado a limpar manualmente.
+    saldoInicialDuplicados: duplicados,
+  };
 }
 
 export async function salvarChavePixConfig({

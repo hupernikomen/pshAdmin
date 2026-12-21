@@ -8,8 +8,33 @@ import {
   valorRealizadoSaidaAte,
 } from "../utils/financeiro";
 
+export function selecionarSaldoInicial(lista) {
+  const candidatos = (lista || []).filter(
+    (i) => i?.tipo === "Saldo inicial"
+  );
+  if (candidatos.length === 0) return null;
+  // Correção 17: com dois documentos "Saldo inicial", a leitura não pode
+  // depender da ordem da lista (o FinanceiroContext ordena por `reg` desc,
+  // então `find` pegava o mais recente). O canônico é o MAIS ANTIGO, pela
+  // data do documento (`data`/`createdAt`/`reg`, via `dataDoItem`); o
+  // desempate por `reg` e por `id` só garante determinismo quando as datas
+  // são iguais. É a mesma função usada pela tela de configurações, então
+  // relatório e tela sempre leem o mesmo documento.
+  return candidatos.reduce((maisAntigo, item) => {
+    const tsItem = dataDoItem(item);
+    const tsAntigo = dataDoItem(maisAntigo);
+    if (tsItem !== tsAntigo) return tsItem < tsAntigo ? item : maisAntigo;
+    const regItem = Number(item?.reg || 0) || 0;
+    const regAntigo = Number(maisAntigo?.reg || 0) || 0;
+    if (regItem !== regAntigo) return regItem < regAntigo ? item : maisAntigo;
+    return String(item?.id || "") < String(maisAntigo?.id || "")
+      ? item
+      : maisAntigo;
+  });
+}
+
 export function seedSaldoInicial(lista, igreja) {
-  const item = (lista || []).find((i) => i.tipo === "Saldo inicial");
+  const item = selecionarSaldoInicial(lista);
   if (item) {
     return arred(
       Number(item.valorTotal) || Number(item.valorRecebidoTotal) || 0
