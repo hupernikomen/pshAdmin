@@ -6,6 +6,7 @@ import {
   agruparParcelamentosPorMeses,
   totaisPendentesDespesas,
 } from "./despesasFuturasRegras";
+import { classificarCategoriaDespesa } from "./categoriaDespesaRegras";
 
 export { agruparParcelamentosPorMeses, totaisPendentesDespesas };
 
@@ -23,15 +24,11 @@ export function normalizarCondicaoSaida(item) {
 }
 
 export function normalizarCategoriaBemSaida(item) {
-  if (item?.categoriaBem === "duravel") return "duravel";
-  if (
-    item?.categoriaBem === "fixa" ||
-    item?.despesaFixa ||
-    String(item?.tipo || "").trim() === "Fixa"
-  ) {
-    return "fixa";
-  }
-  return "consumo";
+  // Correção 21: a regra única vive em categoriaDespesaRegras.js.
+  // O ?? "consumo" preserva o contrato antigo desta função (sempre
+  // retorna uma categoria; a canônica retorna null só para item
+  // nulo ou não-saída, o que não ocorre em montarItensAPagar).
+  return classificarCategoriaDespesa(item) ?? "consumo";
 }
 
 export function proximaParcelaAberta(item) {

@@ -54,6 +54,7 @@ import {
   getQuantidadeUltimosEditaveis,
 } from "../utils/registroEdit";
 import { montarLinhasHistorico } from "../services/transactions_srv";
+import { classificarCategoriaDespesa } from "../domain/categoriaDespesaRegras";
 import { MINISTERIOS } from "../constants/ministerios";
 
 // 👈 Importando os hooks especializados
@@ -122,18 +123,6 @@ function normalizarCondicaoSaidaParaTela(tipoBanco) {
     return "Parcelado";
   }
   return "À vista";
-}
-
-function normalizarNaturezaBanco(docData) {
-  if (docData?.categoriaBem === "duravel") return "duravel";
-  if (
-    docData?.categoriaBem === "fixa" ||
-    docData?.tipo === "Fixa" ||
-    docData?.despesaFixa
-  ) {
-    return "fixa";
-  }
-  return "consumo";
 }
 
 export default function EditarRegistro() {
@@ -285,7 +274,8 @@ export default function EditarRegistro() {
           ? normalizarCondicaoSaidaParaTela(dataDoc.tipo)
           : dataDoc.tipo || ""
       );
-      setCategoriaBem(normalizarNaturezaBanco(dataDoc));
+      // Correção 21: classificação canônica (antes normalizarNaturezaBanco local).
+      setCategoriaBem(classificarCategoriaDespesa(dataDoc) ?? "consumo");
       setMinisterio(dataDoc.ministerio || "");
       setDescricao(dataDoc.descricao || "");
       setObservacao(dataDoc.observacao || "");
@@ -482,9 +472,12 @@ export default function EditarRegistro() {
       const dataAntiga = Number(item.data || 0);
       const dataNova = data.getTime();
       const status = novoTotal <= novoValorEfetivo ? "quitada" : "aberta";
-      const categoriaFinal = ["duravel", "fixa"].includes(categoriaBem)
-        ? categoriaBem
-        : "consumo";
+      // Correção 21: classificação canônica no lugar da cópia local.
+      // O estado do picker só assume "consumo" | "duravel" | "fixa",
+      // então o resultado é o mesmo de antes.
+      const categoriaFinal =
+        classificarCategoriaDespesa({ tipoMovimento: "saida", categoriaBem }) ??
+        "consumo";
       const ehDespesaFixa = categoriaFinal === "fixa";
 
       let reciboUrlFinal = reciboAtualUrl || null;

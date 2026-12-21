@@ -70,6 +70,7 @@ import {
   montarParcelas,
   salvarImagemNoStorage,
 } from "../services/registroService";
+import { classificarCategoriaDespesa } from "../domain/categoriaDespesaRegras";
 
 const TIPOS_ENTRADA = [
   { id: "Dízimo", exemplo: "" },
@@ -229,11 +230,10 @@ export default function Registro() {
             : "À vista"
           : gasto.tipo || null
       );
-      setCategoriaBem(
-        ["duravel", "fixa"].includes(gasto.categoriaBem)
-          ? gasto.categoriaBem
-          : "consumo"
-      );
+      // Correção 21: classificação canônica (antes cópia local que só
+      // olhava categoriaBem; agora tipo "Fixa"/despesaFixa do gasto
+      // projetado também preenchem a natureza correta).
+      setCategoriaBem(classificarCategoriaDespesa(gasto) ?? "consumo");
       setDescricao(gasto.descricao || "");
       setMinisterio(normalizarMinisterioOpcao(gasto.ministerio));
       setObservacao(gasto.observacao || "");
@@ -724,9 +724,12 @@ export default function Registro() {
     }
 
     const parcial = valorPagoNaCriacao(valor);
-    const categoriaFinal = ["duravel", "fixa"].includes(categoriaBem)
-      ? categoriaBem
-      : "consumo";
+    // Correção 21: classificação canônica no lugar da cópia local.
+    // O estado do picker só assume "consumo" | "duravel" | "fixa",
+    // então o resultado é o mesmo de antes.
+    const categoriaFinal =
+      classificarCategoriaDespesa({ tipoMovimento: "saida", categoriaBem }) ??
+      "consumo";
     const ehDespesaFixa = categoriaFinal === "fixa";
 
     if (tipo === "Parcelado") {

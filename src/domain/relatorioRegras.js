@@ -3,6 +3,7 @@
  */
 import { isMovimentoDizimo } from "./dizimosRegras";
 import { chaveMes } from "./chaveMes";
+import { classificarCategoriaDespesa } from "./categoriaDespesaRegras";
 
 export function arredRelatorio(v) {
   return Math.round((Number(v) || 0) * 100) / 100;
@@ -28,16 +29,12 @@ export function classificarGrupoEntrada(item) {
 }
 
 export function classificarCategoriaSaida(item) {
-  if (!item || item.tipoMovimento !== "saida") return null;
-
-  const cat = normalizarTextoRelatorio(item?.categoriaBem);
-  if (cat === "consumo") return "consumo";
-  if (cat === "duravel") return "duravel";
-  if (cat === "fixa" || Boolean(item?.despesaFixa)) return "fixa";
-
-  const tipo = normalizarTextoRelatorio(item?.tipo);
-  if (tipo.includes("fixa")) return "fixa";
-  return null;
+  // Correção 21: a regra única vive em categoriaDespesaRegras.js.
+  // Mantido o nome/export para não tocar em relatorioPdf.js.
+  // Única diferença de comportamento: saída sem natureza explícita
+  // agora retorna "consumo" em vez de null (antes ela sumia dos
+  // três totalizadores do relatório).
+  return classificarCategoriaDespesa(item);
 }
 
 /**
