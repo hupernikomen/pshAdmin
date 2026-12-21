@@ -5,21 +5,14 @@
  * Timestamp do Firestore — nunca `Number()` direto em campo de data (correção 19).
  */
 
-import { paraTs } from "../utils/financeiro";
+// Correção 23: `arred` vive em utils/money.js e `paraTs`/`fimDoDiaTs`/
+// `dataDoItem` em utils/dates.js. Os nomes continuam exportados
+// daqui (contasRegras.js, AReceber.js e Payables.js importam `arred`
+// deste arquivo) e o comportamento é o mesmo de antes.
+import { arred } from "../utils/money";
+import { paraTs, fimDoDiaTs, dataDoItem } from "../utils/dates";
 
-export function arred(v) {
-  return Math.round((Number(v) || 0) * 100) / 100;
-}
-
-export function fimDoDiaTs(d = new Date()) {
-  const x = new Date(d);
-  x.setHours(23, 59, 59, 999);
-  return x.getTime();
-}
-
-export function dataDoItem(item) {
-  return paraTs(item?.data || item?.createdAt || item?.reg) || 0;
-}
+export { arred, fimDoDiaTs, dataDoItem };
 
 /**
  * Entradas realizadas até `limiteTs` (pela data de cada recebimento ou do item).

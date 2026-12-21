@@ -2,20 +2,32 @@
  * Regras puras de Dízimos (sem React, sem Firestore e sem dependência circular).
  */
 
+import { arred } from "../utils/money";
+import { normalizarTextoSemTrim } from "../utils/text";
+
+// Correção 23: delega ao `arred` único (utils/money.js) —
+// implementação idêntica à anterior.
 export function arredDizimo(v) {
-  return Math.round((Number(v) || 0) * 100) / 100;
+  return arred(v);
 }
 
+// Correção 23: NÃO unificado com `dataDoItem` (utils/dates.js).
+// DIVERGÊNCIA: esta cópia usa só `Number(...)` — Timestamp do
+// Firestore e strings de data viram 0 aqui (Date funciona, pois
+// `Number(date)` é o timestamp), enquanto o canônico (via `paraTs`)
+// converte Timestamp e strings também. Unificar mudaria quais
+// dízimos entram nos totais/médias, então a implementação própria
+// foi mantida de propósito.
 export function dataDoItemDizimo(item) {
   return Number(item?.data || item?.createdAt || item?.reg || 0) || 0;
 }
 
 export function isMovimentoDizimo(item) {
   if (!item || item.tipoMovimento !== "entrada") return false;
-  const texto = String(item.tipo || "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase();
+  // Correção 23: delega ao normalizador único (utils/text.js).
+  // Sem trim, como antes — e o `item.tipo || ""` preserva o
+  // comportamento exato para entradas falsy não-string.
+  const texto = normalizarTextoSemTrim(item.tipo || "");
   return texto.includes("dizimo");
 }
 

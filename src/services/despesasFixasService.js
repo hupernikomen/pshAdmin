@@ -1,4 +1,5 @@
 import { db } from "../firebaseConnection";
+import { normalizarTexto as normalizarTextoBase } from "../utils/text";
 import {
   collection,
   doc,
@@ -38,12 +39,13 @@ export function inicioDoDiaMs(data = new Date()) {
   return d.getTime();
 }
 
+// Correção 23: delega ao `normalizarTexto` único (utils/text.js).
+// O `texto || ""` preserva o comportamento exato desta função para
+// entradas falsy não-string (ex.: 0 virava "" aqui, enquanto o
+// canônico com `??` devolveria "0"); para strings/undefined/null
+// o resultado é idêntico.
 function normalizarTexto(texto) {
-  return String(texto || "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .trim()
-    .toLowerCase();
+  return normalizarTextoBase(texto || "");
 }
 
 function extrairDatasPagamentosSaida(item) {

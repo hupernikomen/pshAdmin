@@ -4,17 +4,19 @@
 import { isMovimentoDizimo } from "./dizimosRegras";
 import { chaveMes } from "./chaveMes";
 import { classificarCategoriaDespesa } from "./categoriaDespesaRegras";
+import { arred } from "../utils/money";
+import { normalizarTexto } from "../utils/text";
 
+// Correção 23: delega ao `arred` único (utils/money.js) —
+// implementação idêntica à anterior.
 export function arredRelatorio(v) {
-  return Math.round((Number(v) || 0) * 100) / 100;
+  return arred(v);
 }
 
+// Correção 23: delega ao `normalizarTexto` único (utils/text.js) —
+// implementação idêntica à anterior.
 export function normalizarTextoRelatorio(v) {
-  return String(v ?? "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .trim()
-    .toLowerCase();
+  return normalizarTexto(v);
 }
 
 export function classificarGrupoEntrada(item) {

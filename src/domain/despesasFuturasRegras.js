@@ -3,19 +3,30 @@
  */
 
 import { chaveMes } from "./chaveMes";
+import { arred } from "../utils/money";
+import { fimDoDiaTs } from "../utils/dates";
 
+// Correção 23: delega ao `arred` único (utils/money.js) —
+// implementação idêntica à anterior.
 export function arredDespesa(v) {
-  return Math.round((Number(v) || 0) * 100) / 100;
+  return arred(v);
 }
 
+// Correção 23: NÃO unificado com `dataDoItem` (utils/dates.js).
+// DIVERGÊNCIA: mesma que `dataDoItemDizimo` — só `Number(...)`,
+// então Timestamp do Firestore e strings de data viram 0 aqui
+// (Date funciona, pois `Number(date)` é o timestamp), enquanto o
+// canônico os converte em timestamp. Unificar mudaria as
+// pendências/projeções, então a implementação própria foi mantida
+// de propósito.
 export function dataDoItemDespesa(item) {
   return Number(item?.data || item?.createdAt || item?.reg || 0) || 0;
 }
 
+// Correção 23: delega ao `fimDoDiaTs` único (utils/dates.js) —
+// implementação idêntica à anterior.
 export function fimDoDiaDespesaTs(d = new Date()) {
-  const x = new Date(d);
-  x.setHours(23, 59, 59, 999);
-  return x.getTime();
+  return fimDoDiaTs(d);
 }
 
 export function isParcelaAberta(parcela) {

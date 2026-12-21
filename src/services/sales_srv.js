@@ -18,6 +18,7 @@ import {
 } from "firebase/firestore";
 import { db } from "../firebaseConnection";
 import { parseNumero, tsDoDia } from "../utils/financeiro";
+import { arred } from "../utils/money";
 import { criarQrAcesso12h } from "./qrAcessoService";
 
 
@@ -62,8 +63,10 @@ function crc16Ccitt(payload) {
   return crc.toString(16).toUpperCase().padStart(4, "0");
 }
 
+// Correção 23: delega ao `arred` único (utils/money.js) —
+// implementação idêntica à anterior.
 function arredondarDois(valor) {
-  return Math.round((Number(valor) || 0) * 100) / 100;
+  return arred(valor);
 }
 
 export function formatarMoedaBr(valor) {

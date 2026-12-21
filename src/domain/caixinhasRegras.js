@@ -35,13 +35,23 @@
  */
 
 import { chaveMes } from "./chaveMes";
+import { arred } from "../utils/money";
+import { normalizarTexto } from "../utils/text";
 
 export const NOME_RESERVA_EMERGENCIA = "Reserva de emergência";
 
+// Correção 23: delega ao `arred` único (utils/money.js) —
+// implementação idêntica à anterior.
 export function arredCaixinha(v) {
-  return Math.round((Number(v) || 0) * 100) / 100;
+  return arred(v);
 }
 
+// Correção 23: NÃO unificado com `paraTs` (utils/dates.js).
+// DIVERGÊNCIA: esta cópia não trata strings — "01/02/2026" ou
+// "2026-02-01T00:00:00.000Z" caem no `Number(val)` final e viram 0,
+// enquanto o `paraTs` canônico as converte em timestamp. Unificar
+// mudaria o comportamento para caixinhas/movimentos com data em
+// string, então a implementação própria foi mantida de propósito.
 export function paraTsCaixinha(val) {
   if (!val) return 0;
   if (typeof val === "number") return Number.isFinite(val) ? val : 0;
@@ -56,12 +66,13 @@ export function paraTsCaixinha(val) {
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
+// Correção 23: delega ao `normalizarTexto` único (utils/text.js).
+// O `v || ""` preserva o comportamento exato desta função para
+// entradas falsy não-string (ex.: 0 virava "" aqui, enquanto o
+// canônico com `??` devolveria "0"); para strings/undefined/null
+// o resultado é idêntico.
 export function normalizarNomeCaixinha(v) {
-  return String(v || "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .trim()
-    .toLowerCase();
+  return normalizarTexto(v || "");
 }
 
 /**

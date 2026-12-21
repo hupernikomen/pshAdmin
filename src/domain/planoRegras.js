@@ -7,6 +7,14 @@ export const DIAS_GRATIS_INICIAIS = 90;
 export const DIAS_LIBERACAO_RELATORIO = 15;
 export const MS_POR_DIA = 1000 * 60 * 60 * 24;
 
+// Correção 23: NÃO unificado com `paraTs` (utils/dates.js).
+// DIVERGÊNCIA: esta cópia não trata o formato brasileiro
+// "DD/MM/AAAA" — "01/02/2026" cai no `Date.parse` final e vira
+// 2 de janeiro (MM/DD), enquanto o `paraTs` canônico devolve
+// 1º de fevereiro; e strings numéricas ("123") devolvem o próprio
+// número aqui, enquanto o canônico tenta `Date.parse` primeiro.
+// Unificar mudaria expiração/criação de plano para esses formatos,
+// então a implementação própria foi mantida de propósito.
 export function paraTsPlano(valor) {
   if (!valor) return 0;
   if (typeof valor === "number") return Number.isFinite(valor) ? valor : 0;

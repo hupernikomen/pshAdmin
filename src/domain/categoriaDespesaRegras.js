@@ -22,6 +22,8 @@
  * - `despesaFixa` marcada ou `tipo` contendo "fixa" classifica
  *   como "fixa" (ex.: "Taxa fixa mensal").
  */
+
+import { normalizarTexto } from "../utils/text";
 export function classificarCategoriaDespesa(item) {
   if (!item || item.tipoMovimento !== "saida") return null;
 
@@ -36,10 +38,8 @@ export function classificarCategoriaDespesa(item) {
   return "consumo";
 }
 
+// Correção 23: delega ao `normalizarTexto` único (utils/text.js) —
+// implementação idêntica à anterior.
 function normalizarTextoCategoria(v) {
-  return String(v ?? "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .trim()
-    .toLowerCase();
+  return normalizarTexto(v);
 }
