@@ -1,5 +1,16 @@
 /**
  * Regras puras de Despesas Futuras, Parcelamentos e Projeção (sem React, sem Firestore e sem ciclo).
+ *
+ * Correção 26 — CANÔNICA de "a receber / a pagar (posição de hoje)":
+ * `valorAReceberItem`, `valorAPagarItem`, `totaisPendentesDespesas` e
+ * `isParcelaAberta` são a única implementação desses conceitos. As
+ * cópias em utils/financeiro.js viraram delegações finas para cá, e
+ * domain/contasRegras.js usa `isParcelaAberta` para montar a lista
+ * de contas a pagar. Conceitos DIFERENTES que continuam separados:
+ * - "até o fim do período" (relatório): `valorAReceberAte` /
+ *   `valorAPagarAte`, em utils/financeiro.js;
+ * - "lista de contas a receber" (tela A Receber, sem filtro de
+ *   data): `calcularValorAReceberItem`, em domain/contasRegras.js.
  */
 
 import { chaveMes } from "./chaveMes";
@@ -38,6 +49,11 @@ export function isParcelaAberta(parcela) {
 
 /**
  * Valor pendente a pagar de uma saída (posição de hoje).
+ *
+ * Correção 26: canônica do conceito. Usada pelo FinanceiroContext
+ * (saldo projetado da Home), por `totaisPendentesDespesas`, por
+ * `mesesHorizonteProjecao` e (via delegação) por
+ * utils/financeiro.js.
  */
 export function valorAPagarItem(item) {
   if (item?.tipoMovimento !== "saida") return 0;
@@ -63,6 +79,15 @@ export function valorAPagarItem(item) {
 
 /**
  * Valor a receber de uma entrada futura (data estritamente após o limite informado).
+ *
+ * Correção 26: canônica do conceito. Usada pelo FinanceiroContext
+ * (saldo projetado da Home), por `totaisPendentesDespesas`, por
+ * `mesesHorizonteProjecao` e (via delegação) por
+ * utils/financeiro.js. A data é lida com `dataDoItemDespesa`
+ * (só `Number(...)`, ver comentário acima) — Timestamp do
+ * Firestore e string de data valem 0, ou seja, o lançamento não
+ * conta como futuro. Divergência conhecida, mantida de propósito
+ * desde a correção 23.
  */
 export function valorAReceberItem(item, limiteTs = fimDoDiaDespesaTs()) {
   if (item?.tipoMovimento !== "entrada") return 0;
@@ -79,6 +104,11 @@ export function valorAReceberItem(item, limiteTs = fimDoDiaDespesaTs()) {
 
 /**
  * Totais pendentes de hoje (Home / FinanceiroContext).
+ *
+ * Correção 26: canônica do conceito. É esta que o
+ * FinanceiroContext chama para `totalAReceber` / `totalAPagar` /
+ * `saldoProjetado` da Home. `totaisPendentes` (utils/financeiro.js)
+ * só delega para cá.
  */
 export function totaisPendentesDespesas(lista, limiteHoje = fimDoDiaDespesaTs()) {
   let aReceber = 0;

@@ -1,11 +1,21 @@
 /**
  * Regras puras de Contas a Pagar e a Receber (sem React, RN ou Firestore).
+ *
+ * Correção 26: o critério de "parcela aberta" é único e vive em
+ * domain/despesasFuturasRegras.js (`isParcelaAberta`); `montarItensAPagar`
+ * e `proximaParcelaAberta` usam ele em vez de reimplementar o filtro.
+ * `calcularValorAReceberItem` continua separado de propósito: é o
+ * conceito "lista de contas a receber" (tudo que falta, sem filtro
+ * de data), diferente do "a receber futuro / posição de hoje" da
+ * canônica (`valorAReceberItem`, em despesasFuturasRegras.js).
  */
 import { arred } from "./saldoRegras";
 import {
   agruparParcelamentosPorMeses,
+  isParcelaAberta,
   totaisPendentesDespesas,
 } from "./despesasFuturasRegras";
+import { paraTs } from "../utils/dates";
 import { classificarCategoriaDespesa } from "./categoriaDespesaRegras";
 
 export { agruparParcelamentosPorMeses, totaisPendentesDespesas };
@@ -33,8 +43,12 @@ export function normalizarCategoriaBemSaida(item) {
 
 export function proximaParcelaAberta(item) {
   const parcelas = Array.isArray(item?.parcelas) ? item.parcelas : [];
+  // Correção 26: mesmo critério canônico de parcela aberta
+  // (`isParcelaAberta`): parcela com status "aberta" mas com `pago`,
+  // `dataPagamento` ou `pagoEm` não é mais a "próxima" — antes ela
+  // travava a baixa das parcelas seguintes.
   const abertas = parcelas
-    .filter((p) => p.status === "aberta" || !p.status)
+    .filter((p) => isParcelaAberta(p))
     .sort((a, b) => (Number(a.numero) || 0) - (Number(b.numero) || 0));
   return abertas[0] || null;
 }
@@ -78,7 +92,15 @@ export function montarItensAPagar(dadosFinancas) {
 
     if (parcelas.length > 0) {
       parcelas.forEach((p) => {
-        if (p.status !== "aberta") return;
+        // Correção 26: critério canônico de parcela aberta
+        // (`isParcelaAberta`, domain/despesasFuturasRegras.js), o
+        // mesmo que o total "a pagar" da Home usa. Antes o filtro
+        // era `p.status !== "aberta"`: (a) parcela sem status NÃO
+        // aparecia na lista, mas CONTAVA no total da Home; (b)
+        // parcela "aberta" com `dataPagamento`/`pago` aparecia
+        // como pagável, mas NÃO contava no total. Agora lista e
+        // total usam o mesmo critério.
+        if (!isParcelaAberta(p)) return;
         lista.push({
           ...baseItem,
           isParcela: true,
@@ -112,6 +134,28 @@ export function montarItensAPagar(dadosFinancas) {
   });
 }
 
+/**
+ * Valor a receber de uma entrada, para a LISTA da tela A Receber.
+ *
+ * Correção 26: conceito DIFERENTE do `valorAReceberItem` canônico
+ * (domain/despesasFuturasRegras.js) e por isso NÃO unificado:
+ * a tela A Receber lista tudo que ainda falta — inclusive
+ * vencido e sem data — enquanto a canônica só conta entradas
+ * FUTURAS (data > fim do dia de hoje). Unificar sumiria com os
+ * recebíveis vencidos da tela. DÚVIDA DE PRODUTO registrada (ver
+ * relatório): se a intenção da tela for mostrar só o futuro,
+ * aí sim ela deve delegar para a canônica; sem essa confirmação,
+ * o comportamento atual foi preservado.
+ *
+ * Outras diferenças preservadas:
+ * - sem exclusão de "Saldo inicial": na prática não faz falta,
+ *   porque o Saldo inicial é sempre gravado com
+ *   `valorRecebidoTotal === valorTotal` e status "quitada"
+ *   (services/configuracoesService.js), então a falta é 0;
+ * - fallback `item.valor`: quando `valorTotal` é 0/ausente (item
+ *   antigo, só com o campo `valor`) e nada foi recebido, a falta
+ *   é `item.valor`. Sem ele, esses itens sumiriam da tela.
+ */
 export function calcularValorAReceberItem(item) {
   if (!item || item.tipoMovimento !== "entrada") return 0;
   const total = Number(item.valorTotal) || 0;
@@ -123,7 +167,12 @@ export function calcularValorAReceberItem(item) {
 }
 
 export function isEntradaFuturaItem(item, limiteHoje) {
-  const dataRef = Number(item?.data || item?.vencimento || 0);
+  // Correção 26: leitura de data com `paraTs` (utils/dates.js),
+  // que trata número, Date, Timestamp do Firestore e string
+  // "DD/MM/AAAA". Antes era `Number(...)`: Timestamp virava NaN
+  // e a entrada futura era marcada como não-futura (`isFuturo:
+  // false`) na lista. Só afeta a flag de exibição, não o valor.
+  const dataRef = paraTs(item?.data || item?.vencimento || 0);
   if (!dataRef || !limiteHoje) return false;
   return dataRef > limiteHoje;
 }
