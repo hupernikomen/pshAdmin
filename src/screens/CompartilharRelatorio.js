@@ -15,8 +15,14 @@
  *
  * A seleção de meses usa uma telinha flutuante delicada, ancorada ao
  * campo (mesmo estilo do AppPicker): cartão pequeno com sombra suave,
+<<<<<<< HEAD
  * sem escurecer a tela e sem o seletor grande do Android. O QR usa
  * uma telinha central (é um conteúdo para olhar, não um seletor).
+=======
+ * só com a largura necessária e sem escurecer a tela, sem o seletor
+ * grande do Android. O QR usa uma telinha central (é um conteúdo para
+ * olhar, não um seletor).
+>>>>>>> 2290e09054b864441b4ca2faabebedebe399f761
  *
  * Os dados de cada mês são calculados EXATAMENTE como em Reports.js
  * (mesmo `intervalo`, `montarHistoricoPeriodo`, `calcularCaixinhasAteData`
@@ -432,6 +438,7 @@ export default function CompartilharRelatorio({ navigation }) {
     );
   }
 
+<<<<<<< HEAD
   // Geometria da telinha de meses, ancorada ao campo "Meses".
   const janela = Dimensions.get("window");
   const larguraPopupMeses = ancoraMeses
@@ -442,6 +449,22 @@ export default function CompartilharRelatorio({ navigation }) {
         12,
         Math.min(ancoraMeses.x, janela.width - larguraPopupMeses - 12)
       )
+=======
+  // Geometria da telinha de meses, ancorada ao campo "Meses": largura
+  // só para o maior mês (nunca a largura toda da tela), alinhada à
+  // direita do campo, como o menu do AppPicker.
+  const janela = Dimensions.get("window");
+  const maiorMes = mesesDisponiveis.reduce(
+    (m, mes) => Math.max(m, mes.rotulo.length),
+    0
+  );
+  const larguraPopupMeses = Math.min(
+    320,
+    Math.max(240, maiorMes * 8.5 + 70)
+  );
+  const direitaPopupMeses = ancoraMeses
+    ? Math.max(0, janela.width - (ancoraMeses.x + ancoraMeses.width))
+>>>>>>> 2290e09054b864441b4ca2faabebedebe399f761
     : 0;
   const topoPopupMeses = ancoraMeses
     ? ancoraMeses.paraCima
@@ -602,11 +625,16 @@ export default function CompartilharRelatorio({ navigation }) {
               ancoraMeses
                 ? {
                     position: "absolute",
+<<<<<<< HEAD
                     left: esquerdaPopupMeses,
+=======
+                    right: direitaPopupMeses,
+>>>>>>> 2290e09054b864441b4ca2faabebedebe399f761
                     top: topoPopupMeses,
                     width: larguraPopupMeses,
                     maxHeight: Math.min(420, ancoraMeses.alturaEstimada),
                   }
+<<<<<<< HEAD
                 : { width: "92%", maxWidth: 400 },
             ]}
             onPress={() => {}}
@@ -617,6 +645,12 @@ export default function CompartilharRelatorio({ navigation }) {
             >
               Selecionar meses
             </AppText>
+=======
+                : { width: 280, maxWidth: "92%" },
+            ]}
+            onPress={() => {}}
+          >
+>>>>>>> 2290e09054b864441b4ca2faabebedebe399f761
             <ScrollView
               style={styles.modalLista}
               showsVerticalScrollIndicator
@@ -934,4 +968,8 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     textAlign: "center",
   },
+<<<<<<< HEAD
 });
+=======
+});
+>>>>>>> 2290e09054b864441b4ca2faabebedebe399f761

@@ -278,10 +278,16 @@ const AppPicker = forwardRef(function AppPicker(
               <ScrollView
                 style={styles.popupLista}
                 contentContainerStyle={styles.popupListaContent}
+<<<<<<< HEAD
                 showsVerticalScrollIndicator={false}
                 keyboardShouldPersistTaps="handled"
                 nestedScrollEnabled
                 
+=======
+                showsVerticalScrollIndicator
+                keyboardShouldPersistTaps="handled"
+                nestedScrollEnabled
+>>>>>>> 2290e09054b864441b4ca2faabebedebe399f761
               >
                 {!!clearLabel && (
                   <Pressable
