@@ -7,6 +7,8 @@ import { classificarCategoriaDespesa } from "./categoriaDespesaRegras";
 import { arred } from "../utils/money";
 import { normalizarTexto } from "../utils/text";
 
+/** @typedef {import("./tipos").Registro} Registro */
+
 // Correção 23: delega ao `arred` único (utils/money.js) —
 // implementação idêntica à anterior.
 export function arredRelatorio(v) {
@@ -41,6 +43,9 @@ export function classificarCategoriaSaida(item) {
 
 /**
  * Gera a série mensal de dízimos para `mesesChaves` (ex.: ["2026-05", ..., "2026-10"]).
+ * @param {Registro[]} lista
+ * @param {string[]} [mesesChaves] - Chaves `AAAA-MM` (ver `chaveMes`).
+ * @returns {Record<string, number>} Mapa chave do mês → total de dízimos.
  */
 export function mapearDizimosPorMeses(lista, mesesChaves = []) {
   const mapa = {};

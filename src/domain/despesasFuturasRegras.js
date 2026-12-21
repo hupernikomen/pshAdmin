@@ -18,6 +18,9 @@ import { chaveMes } from "./chaveMes";
 import { arred } from "../utils/money";
 import { fimDoDiaTs } from "../utils/dates";
 
+/** @typedef {import("./tipos").Registro} Registro */
+/** @typedef {import("./tipos").Parcela} Parcela */
+
 // Correção 23: delega ao `arred` único (utils/money.js) —
 // implementação idêntica à anterior.
 export function arredDespesa(v) {
@@ -55,6 +58,8 @@ export function isParcelaAberta(parcela) {
  * (saldo projetado da Home), por `totaisPendentesDespesas`, por
  * `mesesHorizonteProjecao` e (via delegação) por
  * utils/financeiro.js.
+ * @param {Registro} item
+ * @returns {number} Falta a pagar (0 quando quitada ou sem pendência).
  */
 export function valorAPagarItem(item) {
   if (item?.tipoMovimento !== "saida") return 0;
@@ -89,6 +94,9 @@ export function valorAPagarItem(item) {
  * Firestore e string de data valem 0, ou seja, o lançamento não
  * conta como futuro. Divergência conhecida, mantida de propósito
  * desde a correção 23.
+ * @param {Registro} item
+ * @param {number} [limiteTs] - Fim do dia de hoje em ms.
+ * @returns {number} Falta a receber (0 quando não é entrada futura).
  */
 export function valorAReceberItem(item, limiteTs = fimDoDiaDespesaTs()) {
   if (item?.tipoMovimento !== "entrada") return 0;
@@ -109,6 +117,9 @@ export function valorAReceberItem(item, limiteTs = fimDoDiaDespesaTs()) {
  * Correção 26: canônica do conceito. É esta que o
  * FinanceiroContext chama para `totalAReceber` / `totalAPagar` /
  * `saldoProjetado` da Home.
+ * @param {Registro[]} lista - Histórico COMPLETO da igreja.
+ * @param {number} [limiteHoje] - Fim do dia de hoje em ms.
+ * @returns {{ totalAReceber: number, totalAPagar: number }}
  */
 export function totaisPendentesDespesas(lista, limiteHoje = fimDoDiaDespesaTs()) {
   let aReceber = 0;

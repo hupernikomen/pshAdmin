@@ -20,6 +20,7 @@ import {
   deleteDoc,
   getDoc,
   onSnapshot,
+  documentId,
 } from "firebase/firestore";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AuthContext } from "./AuthContext";
@@ -276,15 +277,42 @@ export function IgrejaProvider({ children }) {
         })
       );
 
+      // CORREÇÃO 32 — leitura em lote das igrejas do usuário.
+      // Antes: um `getDoc` SEQUENCIAL por igreja (N leituras, N
+      // idas ao servidor, uma após a outra). Agora: uma única query
+      // `where(documentId(), "in", ids)` por lote de até 30 ids
+      // (limite do operador `in` do Firestore), ou seja, 1 leitura
+      // em lote para o caso comum (o usuário pertence a poucas
+      // igrejas; cada lote é 1 round-trip em vez de 30).
+      // Comportamento preservado: igrejas sem documento são
+      // ignoradas; erro de rede aborta o carregamento como antes
+      // (o `catch` externo marca `semConexao`).
       const lista = [];
+      const ids = membros.map((m) => m.igrejaId).filter(Boolean);
 
-      for (const m of membros) {
-        try {
-          const ref = doc(db, "igrejas", m.igrejaId);
-          const snap = await getDoc(ref);
-          if (!snap.exists()) continue;
+      if (ids.length > 0) {
+        const LIMITE_IN = 30;
+        const dadosPorIgreja = new Map();
 
-          const data = snap.data();
+        for (let i = 0; i < ids.length; i += LIMITE_IN) {
+          const lote = ids.slice(i, i + LIMITE_IN);
+          try {
+            const qIgrejas = query(
+              collection(db, "igrejas"),
+              where(documentId(), "in", lote)
+            );
+            const snapIgrejas = await getDocs(qIgrejas);
+            snapIgrejas.forEach((d) => dadosPorIgreja.set(d.id, d.data()));
+          } catch (e) {
+            console.log("Erro ao ler igrejas em lote:", e);
+            if (isErroRede(e)) throw e;
+          }
+        }
+
+        for (const m of membros) {
+          const data = dadosPorIgreja.get(m.igrejaId);
+          if (!data) continue;
+
           const exclusaoPrevistaEm = Number(data.exclusaoPrevistaEm) || 0;
           const exclusaoAgendadaEm = Number(data.exclusaoAgendadaEm) || 0;
 
@@ -309,11 +337,6 @@ export function IgrejaProvider({ children }) {
               data.relatorioExpiraEm ?? data.dataExpiracaoPremium ?? null,
             privacidade: resolverPrivacidade(data.privacidade),
           });
-        } catch (e) {
-          console.log("Erro ao ler igreja:", m.igrejaId, e);
-          if (isErroRede(e)) {
-            throw e;
-          }
         }
       }
 

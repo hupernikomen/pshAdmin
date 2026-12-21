@@ -5,6 +5,8 @@
 import { arred } from "../utils/money";
 import { normalizarTextoSemTrim } from "../utils/text";
 
+/** @typedef {import("./tipos").Registro} Registro */
+
 // Correção 23: delega ao `arred` único (utils/money.js) —
 // implementação idêntica à anterior.
 export function arredDizimo(v) {
@@ -39,6 +41,11 @@ export function inicioMediaDizimos(createdAt) {
 
 /**
  * Soma dízimos realizados em um mês/ano específicos até `limiteTs`.
+ * @param {Registro[]} lista
+ * @param {number} mes - Mês 0-based (0 = janeiro, como `Date.getMonth()`).
+ * @param {number} ano - Ano (ex.: 2026).
+ * @param {number} [limiteTs] - Ignora recebimentos após este ms.
+ * @returns {number} Total de dízimos do mês.
  */
 export function totalDizimosNoMes(lista, mes, ano, limiteTs) {
   return arredDizimo(
@@ -75,6 +82,9 @@ export function totalDizimosNoMes(lista, mes, ano, limiteTs) {
 
 /**
  * Calcula a média mensal de dízimos nos meses fechados anteriores ao mês/ano atual.
+ * @param {{ lista: Registro[], mesAtual: number, anoAtual: number, limiteTs?: number, igrejaCreatedAt?: number }} args
+ *   `mesAtual` é 0-based (0 = janeiro).
+ * @returns {number} Média mensal (0 sem meses fechados).
  */
 export function calcularMediaDizimosFechados({
   lista,

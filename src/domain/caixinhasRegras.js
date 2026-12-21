@@ -38,6 +38,9 @@ import { chaveMes } from "./chaveMes";
 import { arred } from "../utils/money";
 import { normalizarTexto } from "../utils/text";
 
+/** @typedef {import("./tipos").Registro} Registro */
+/** @typedef {import("./tipos").Caixinha} Caixinha */
+
 export const NOME_RESERVA_EMERGENCIA = "Reserva de emergência";
 
 // Correção 23: delega ao `arred` único (utils/money.js) —
@@ -118,6 +121,11 @@ export function calcularTotalReservado(caixinhas) {
  * Isso é equivalente a somar o saldo inicial + todos os movimentos até
  * `fimTs`, mas continua correto mesmo quando um depósito antigo não tem
  * registro de movimento (nesse caso a soma do zero perderia esse valor).
+ * @param {Caixinha[]} caixinhas
+ * @param {Registro[]} registros - Histórico COMPLETO (os movimentos são
+ *   casados por `caixinhaId` ou por `nomeCaixinha`/`caixinhaNome`).
+ * @param {number} fimTs - Fim do período em ms.
+ * @returns {Caixinha[]} Caixinhas com `valor` = saldo acumulado até `fimTs`.
  */
 export function calcularCaixinhasAteData(caixinhas, registros, fimTs) {
   const movsCaixinha = (registros || []).filter(isMovimentoCaixinha);
@@ -200,6 +208,9 @@ export function calcularCaixinhasAteData(caixinhas, registros, fimTs) {
 
 /**
  * Monta os dados do card/lembrete mensal da Reserva de emergência para a data de referência.
+ * @param {Caixinha[]} caixinhas
+ * @param {Date | number} [dataRef]
+ * @returns {{ id: string, caixinhaId: string, nome: string, diaAgendado: number, valorMensal: number, cicloAtual: string } | null}
  */
 export function obterLembreteReservaEmergencia(caixinhas, dataRef = new Date()) {
   const agora = dataRef instanceof Date ? dataRef : new Date(dataRef);

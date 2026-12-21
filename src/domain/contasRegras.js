@@ -18,6 +18,9 @@ import {
 import { paraTs } from "../utils/dates";
 import { classificarCategoriaDespesa } from "./categoriaDespesaRegras";
 
+/** @typedef {import("./tipos").Registro} Registro */
+/** @typedef {import("./tipos").Parcela} Parcela */
+
 export { agruparParcelamentosPorMeses, totaisPendentesDespesas };
 
 export function normalizarCondicaoSaida(item) {
@@ -155,6 +158,8 @@ export function montarItensAPagar(dadosFinancas) {
  * - fallback `item.valor`: quando `valorTotal` é 0/ausente (item
  *   antigo, só com o campo `valor`) e nada foi recebido, a falta
  *   é `item.valor`. Sem ele, esses itens sumiriam da tela.
+ * @param {Registro} item
+ * @returns {number} Falta a receber (0 quando não há pendência).
  */
 export function calcularValorAReceberItem(item) {
   if (!item || item.tipoMovimento !== "entrada") return 0;

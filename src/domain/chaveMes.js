@@ -25,6 +25,8 @@
  * Aceita Date, timestamp (ms), objeto estilo Firestore Timestamp
  * (`toMillis()` / `{ seconds, nanoseconds }`) ou string conversível.
  * Devolve "" quando a data é inválida.
+ * @param {Date | number | import("./tipos").TimestampLike | string} [data]
+ * @returns {string} Chave `AAAA-MM` ou "".
  */
 export function chaveMes(data = new Date()) {
   let d;
@@ -52,6 +54,8 @@ export function chaveMes(data = new Date()) {
 /**
  * Índice 0–11 do mês de uma chave `AAAA-MM` (para indexar arrays como
  * `MESES_CURTO`, que são 0-based). Devolve -1 quando a chave é inválida.
+ * @param {string} chave - Chave `AAAA-MM`.
+ * @returns {number} Índice 0–11 ou -1.
  */
 export function indiceMesChave(chave) {
   const m = /^(\d{4})-(\d{2})$/.exec(String(chave || ""));

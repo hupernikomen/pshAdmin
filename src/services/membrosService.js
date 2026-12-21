@@ -9,7 +9,6 @@
 import {
   collection,
   addDoc,
-  getDoc,
   getDocs,
   doc,
   updateDoc,
@@ -73,22 +72,50 @@ export async function sincronizarUltimoAcessoMembro({ igrejaId, userId, email })
   if (!igrejaId || !userId) return;
 
   try {
-    const qMembros = query(
-      collection(db, "membros"),
-      where("igrejaId", "==", igrejaId)
-    );
-    const snap = await getDocs(qMembros);
+    // CORREÇÃO 32 — antes esta função baixava TODOS os membros da
+    // igreja (`getDocs` sem filtro) para achar um só. Agora a busca
+    // é dirigida: por `uid` e, se não achar, por `email`. As queries
+    // usam UM campo cada (índice automático) e o filtro por
+    // `igrejaId` é feito no cliente — uma query composta
+    // (`igrejaId` + `uid`) exigiria índice composto no console.
     const emailUser = String(email || "").trim().toLowerCase();
+    let docMembro = null;
 
-    const docMembro = snap.docs.find((d) => {
-      const data = d.data() || {};
-      const uidMembro = String(data.uid || data.userId || "").trim();
-      const emailMembro = String(data.email || "").trim().toLowerCase();
-      return (
-        (uidMembro && uidMembro === userId) ||
-        (emailUser && emailMembro === emailUser)
+    const qUid = query(
+      collection(db, "membros"),
+      where("uid", "==", userId)
+    );
+    const snapUid = await getDocs(qUid);
+    docMembro =
+      snapUid.docs.find((d) => (d.data() || {}).igrejaId === igrejaId) ||
+      null;
+
+    if (!docMembro) {
+      // CORREÇÃO 32 (ajuste do coordenador) — o código antigo também
+      // aceitava o uid no campo `userId` (`data.uid || data.userId`);
+      // sem esta 2ª busca, um membro que só tenha `userId` deixaria
+      // de ser encontrado. Só roda quando a busca por `uid` erra.
+      const qUserId = query(
+        collection(db, "membros"),
+        where("userId", "==", userId)
       );
-    });
+      const snapUserId = await getDocs(qUserId);
+      docMembro =
+        snapUserId.docs.find(
+          (d) => (d.data() || {}).igrejaId === igrejaId
+        ) || null;
+    }
+
+    if (!docMembro && emailUser) {
+      const qEmail = query(
+        collection(db, "membros"),
+        where("email", "==", emailUser)
+      );
+      const snapEmail = await getDocs(qEmail);
+      docMembro =
+        snapEmail.docs.find((d) => (d.data() || {}).igrejaId === igrejaId) ||
+        null;
+    }
 
     if (docMembro) {
       await updateDoc(doc(db, "membros", docMembro.id), {
@@ -120,47 +147,23 @@ export async function buscarInfoUltimoAcesso(igrejaId) {
       if (!ts) continue;
 
       if (!maisRecente || ts > maisRecente.ts) {
-        let nome = String(
+        // CORREÇÃO 32 — removidas as consultas à coleção `usuarios`
+        // (por `uid` e por `email`). Nenhum código deste repositório
+        // ESCREVE em `usuarios` (grep em `src/` e `functions/` em
+        // 21/12/2026: só estas duas leituras e comentários em
+        // `functions/index.js` dizendo que ela nunca é apagada), então
+        // as consultas sempre erravam — 1 `getDoc` + 1 query por
+        // membro com `ultimoAcesso`, sem nunca devolver um nome. O
+        // nome agora vem só do doc do membro (`nome`/`displayName`/
+        // `usuarioNome`) e, como antes, do prefixo do e-mail.
+        const nome = String(
           data.nome || data.displayName || data.usuarioNome || ""
         ).trim();
-        const uid = String(data.uid || data.userId || "").trim();
         const email = String(data.email || "").trim();
-
-        if (!nome && uid) {
-          try {
-            const uSnap = await getDoc(doc(db, "usuarios", uid));
-            if (uSnap.exists()) {
-              const uData = uSnap.data() || {};
-              nome = String(
-                uData.nome || uData.displayName || uData.name || ""
-              ).trim();
-            }
-          } catch {}
-        }
-
-        if (!nome && email) {
-          try {
-            const qUsers = query(
-              collection(db, "usuarios"),
-              where("email", "==", email)
-            );
-            const uQuery = await getDocs(qUsers);
-            if (!uQuery.empty) {
-              const uData = uQuery.docs[0].data() || {};
-              nome = String(
-                uData.nome || uData.displayName || uData.name || ""
-              ).trim();
-            }
-          } catch {}
-        }
-
-        if (!nome && email) {
-          nome = email.split("@")[0];
-        }
 
         maisRecente = {
           ts,
-          nome: nome || "Membro",
+          nome: nome || (email ? email.split("@")[0] : "") || "Membro",
         };
       }
     }
