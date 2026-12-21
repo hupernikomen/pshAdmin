@@ -30,6 +30,9 @@ export const PLAN_CONFIG = {
   VALOR_RELATORIO_PIX: 1.0,
   DIAS_GRATIS_INICIAIS: 90,
   DIAS_LIBERACAO_RELATORIO: 15,
+  // Prazo de exclusão da igreja (correção 11): ÚNICA fonte do valor.
+  // `configuracoesService.js` (agendamento) e `Settings.js` (mensagem e
+  // prévia) leem daqui; não há fallback local em nenhum dos dois.
   DIAS_EXCLUSAO_IGREJA: 7,
 
   // Limite de tempo para editar um registro (72 horas em milissegundos).

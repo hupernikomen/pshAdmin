@@ -31,7 +31,10 @@ import {
 import AppText from "../componentes/AppText";
 import AppTextInput from "../componentes/AppTextInput";
 
-const DIAS_EXCLUSAO = PLAN_CONFIG.DIAS_EXCLUSAO_IGREJA || 3;
+// Correção 11: o prazo de exclusão tem UMA fonte, `PLAN_CONFIG.DIAS_EXCLUSAO_IGREJA`
+// (7 dias). Não há fallback local: se o appConfig não definir, o erro aparece
+// em vez de um segundo valor silencioso.
+const DIAS_EXCLUSAO = PLAN_CONFIG.DIAS_EXCLUSAO_IGREJA;
 const MS_DIAS_EXCLUSAO = DIAS_EXCLUSAO * 24 * 60 * 60 * 1000;
 
 // ATENÇÃO (exclusão por inatividade, correção 9): o "30 dias" dos

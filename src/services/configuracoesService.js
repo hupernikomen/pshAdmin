@@ -15,7 +15,10 @@ import { arred, parseNumero } from "../utils/financeiro";
 import { PLAN_CONFIG } from "../constants/appConfig";
 
 const CHAVE_CONFIG_CAIXA_QR = "@tig_config_caixa_qr";
-const DIAS_EXCLUSAO = PLAN_CONFIG.DIAS_EXCLUSAO_IGREJA || 3;
+// Correção 11: o prazo de exclusão tem UMA fonte, `PLAN_CONFIG.DIAS_EXCLUSAO_IGREJA`
+// (7 dias). Não há fallback local: se o appConfig não definir, o erro aparece
+// em vez de um segundo valor silencioso.
+const DIAS_EXCLUSAO = PLAN_CONFIG.DIAS_EXCLUSAO_IGREJA;
 const MS_DIAS_EXCLUSAO = DIAS_EXCLUSAO * 24 * 60 * 60 * 1000;
 
 export const PRIVACIDADE_PADRAO = {
