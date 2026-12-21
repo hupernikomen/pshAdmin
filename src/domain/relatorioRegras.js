@@ -40,13 +40,6 @@ export function classificarCategoriaSaida(item) {
 }
 
 /**
- * Calcula o caixa livre subtraindo o total reservado em caixinhas do saldo atual.
- */
-export function calcularCaixaLivreRelatorio(saldoAtual, totalReservas) {
-  return arredRelatorio((Number(saldoAtual) || 0) - (Number(totalReservas) || 0));
-}
-
-/**
  * Gera a série mensal de dízimos para `mesesChaves` (ex.: ["2026-05", ..., "2026-10"]).
  */
 export function mapearDizimosPorMeses(lista, mesesChaves = []) {

@@ -20,7 +20,6 @@ import { paraTs, fimDoDiaTs, dataDoItem } from "./dates";
 import {
   valorAReceberItem as valorAReceberItemCanonico,
   valorAPagarItem as valorAPagarItemCanonico,
-  totaisPendentesDespesas,
 } from "../domain/despesasFuturasRegras";
 
 export { arred, paraTs, fimDoDiaTs, dataDoItem };
@@ -44,11 +43,6 @@ export function parseNumero(txt) {
   }
   const n = Number(s);
   return Number.isFinite(n) ? arred(n) : 0;
-}
-
-/** Alias usado em partes antigas do código */
-export function dataDoMovimento(item) {
-  return dataDoItem(item);
 }
 
 /**
@@ -86,64 +80,6 @@ export function valorAReceberItem(item) {
  */
 export function valorAPagarItem(item) {
   return valorAPagarItemCanonico(item);
-}
-
-/**
- * A receber do relatório: só o que já era devido até o fim do período.
- * Lançamento com data depois desse fim não entra em mês anterior.
- * Não delega para valorAReceberItem: aquela é a posição "de hoje"
- * (só lança ts > fim do dia de hoje) e zeraria qualquer período passado.
- *
- * Correção 26: conceito diferente ("até o fim do período", não
- * "posição de hoje") — esta é a canônica dele e NÃO foi unificada
- * com valorAReceberItem. Mantida intacta.
- */
-export function valorAReceberAte(item, fimTs) {
-  if (item?.tipoMovimento !== "entrada") return 0;
-  if (item?.tipo === "Saldo inicial") return 0;
-  if (item?.status === "quitada") return 0;
-
-  const ts = dataDoItem(item);
-  if (!ts || ts > fimTs) return 0;
-
-  const total = Number(item.valorTotal) || 0;
-  const recebido = Number(item.valorRecebidoTotal) || 0;
-  const falta = arred(total - recebido);
-  return falta > 0 ? falta : 0;
-}
-
-/**
- * A pagar do relatório: parcela aberta só entra se o vencimento
- * for até o fim do período. Parcela de novembro não altera setembro.
- *
- * Correção 26: conceito diferente ("até o fim do período") — esta
- * é a canônica dele e NÃO foi unificada com valorAPagarItem.
- * Mantida intacta.
- */
-export function valorAPagarAte(item, fimTs) {
-  if (item?.tipoMovimento !== "saida") return 0;
-
-  const parcelas = Array.isArray(item.parcelas) ? item.parcelas : [];
-  if (parcelas.length > 0) {
-    return arred(
-      parcelas.reduce((acc, p) => {
-        const aberta = p.status === "aberta" || !p.status;
-        if (!aberta) return acc;
-        const ts = paraTs(p.vencimento || p.data);
-        if (!ts || ts > fimTs) return acc;
-        return acc + (Number(p.valor) || 0);
-      }, 0)
-    );
-  }
-
-  if (item?.status === "quitada") return 0;
-  const ts = dataDoItem(item);
-  if (!ts || ts > fimTs) return 0;
-
-  const total = Number(item.valorTotal) || 0;
-  const pago = Number(item.valorPagoTotal) || 0;
-  const falta = arred(total - pago);
-  return falta > 0 ? falta : 0;
 }
 
 export function isEntradaFutura(item, limiteHoje = fimDoDiaTs()) {
@@ -223,18 +159,3 @@ export function calcularSaldoRealizado(lista) {
   return arred(total);
 }
 
-/**
- * Totais de pendências de hoje (Home). Não usar no relatório por mês.
- *
- * Correção 26: delegação fina para a canônica
- * (`totaisPendentesDespesas`, domain/despesasFuturasRegras.js).
- * Mesmo formato de retorno ({ totalAReceber, totalAPagar }) e
- * mesma semântica; a única diferença é a leitura de data e o
- * critério de parcela aberta, herdados da canônica (ver
- * valorAReceberItem/valorAPagarItem acima). Sem chamador direto
- * no app hoje (a Home usa `totaisPendentesDespesas` via
- * FinanceiroContext) — mantida para não quebrar importadores.
- */
-export function totaisPendentes(lista) {
-  return totaisPendentesDespesas(lista);
-}

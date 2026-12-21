@@ -6,11 +6,12 @@
  * `isParcelaAberta` são a única implementação desses conceitos. As
  * cópias em utils/financeiro.js viraram delegações finas para cá, e
  * domain/contasRegras.js usa `isParcelaAberta` para montar a lista
- * de contas a pagar. Conceitos DIFERENTES que continuam separados:
- * - "até o fim do período" (relatório): `valorAReceberAte` /
- *   `valorAPagarAte`, em utils/financeiro.js;
+ * de contas a pagar. Conceito DIFERENTE que continua separado:
  * - "lista de contas a receber" (tela A Receber, sem filtro de
  *   data): `calcularValorAReceberItem`, em domain/contasRegras.js.
+ * (O conceito "até o fim do período" — `valorAReceberAte` /
+ * `valorAPagarAte` em utils/financeiro.js — foi removido na
+ * correção 30 por não ter chamadores.)
  */
 
 import { chaveMes } from "./chaveMes";
@@ -107,8 +108,7 @@ export function valorAReceberItem(item, limiteTs = fimDoDiaDespesaTs()) {
  *
  * Correção 26: canônica do conceito. É esta que o
  * FinanceiroContext chama para `totalAReceber` / `totalAPagar` /
- * `saldoProjetado` da Home. `totaisPendentes` (utils/financeiro.js)
- * só delega para cá.
+ * `saldoProjetado` da Home.
  */
 export function totaisPendentesDespesas(lista, limiteHoje = fimDoDiaDespesaTs()) {
   let aReceber = 0;
