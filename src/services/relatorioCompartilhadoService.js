@@ -23,7 +23,8 @@ import {
   setDoc,
   where,
 } from "firebase/firestore";
-import { deleteObject, ref, uploadString } from "firebase/storage";
+import { deleteObject, ref, uploadBytes } from "firebase/storage";
+import RNFS from "react-native-fs";
 import { db, storage } from "../firebaseConnection";
 import { uint8ArrayToBase64 } from "../utils/relatorioPdf";
 
@@ -32,7 +33,7 @@ import { uint8ArrayToBase64 } from "../utils/relatorioPdf";
 // saída do `firebase deploy --only functions` — ela NÃO pode ser
 // inventada nem adivinhada. Enquanto estiver vazia, a tela bloqueia a
 // geração da partilha com um aviso.
-export const BACKEND_VISUALIZACAO_URL = "https://us-central1-psh-admin-8c0f7.cloudfunctions.net/verRelatorio";
+export const BACKEND_VISUALIZACAO_URL = "";
 
 /**
  * Cria uma partilha de relatório.
@@ -69,17 +70,33 @@ export async function criarPartilha({ igrejaId, criadoPor, meses, pdfBytes }) {
   const shareId = doc(collection(db, "relatoriosCompartilhados")).id;
   const arquivoPath = `relatorios/${shareId}.pdf`;
 
-  // Upload como string base64, NÃO como Uint8Array: o React Native não
-  // aceita Blob criado a partir de ArrayBuffer/Uint8Array ("Creating
-  // blobs from 'ArrayBuffer' and 'ArrayBufferView' are not supported")
-  // e o SDK do Storage converte Uint8Array para Blob internamente —
-  // foi exatamente o erro que quebrava a geração do link. O upload
-  // como base64 não passa por Blob e o arquivo no Storage é idêntico
-  // (o `contentType` continua `application/pdf`).
+  // Upload via arquivo temporário + fetch, NÃO via Uint8Array nem
+  // via base64 direto no SDK. O React Native não aceita Blob criado
+  // a partir de ArrayBuffer/Uint8Array ("Creating blobs from
+  // 'ArrayBuffer' and 'ArrayBufferView' are not supported") e o SDK
+  // do Storage cria o Blob internamente tanto para
+  // uploadBytes(Uint8Array) quanto para uploadString(base64) — os
+  // dois caminhos quebram do mesmo jeito. O único caminho que
+  // funciona neste app é o mesmo dos recibos: Blob vindo de
+  // fetch(uri). Por isso os bytes vão para um arquivo temporário em
+  // base64, o fetch lê esse arquivo como Blob e o upload usa o Blob.
+  // O arquivo temporário é apagado no final, com ou sem erro.
+  const caminhoTemp = `${RNFS.CachesDirectoryPath}/relatorio-${shareId}.pdf`;
   const base64 = uint8ArrayToBase64(pdfBytes);
-  await uploadString(ref(storage, arquivoPath), base64, "base64", {
-    contentType: "application/pdf",
-  });
+  await RNFS.writeFile(caminhoTemp, base64, "base64");
+  let blob = null;
+  try {
+    const resp = await fetch(`file://${caminhoTemp}`);
+    blob = await resp.blob();
+    await uploadBytes(ref(storage, arquivoPath), blob, {
+      contentType: "application/pdf",
+    });
+  } finally {
+    if (blob && blob.close) blob.close();
+    try {
+      await RNFS.unlink(caminhoTemp);
+    } catch (_) {}
+  }
 
   await setDoc(doc(db, "relatoriosCompartilhados", shareId), {
     igrejaId,
