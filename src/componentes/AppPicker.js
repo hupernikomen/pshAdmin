@@ -15,13 +15,18 @@ import {
   Animated,
   Modal,
   ScrollView,
+  Dimensions,
 } from "react-native";
 import { useTheme } from "@react-navigation/native";
 import Ionicons from "react-native-vector-icons/Ionicons";
 import AppText from "./AppText";
 
 /**
- * Componente de seleção com aparência inspirada no AppTextInput e modal embutido.
+ * Componente de seleção com aparência inspirada no AppTextInput e
+ * telinha flutuante delicada (estilo menu suspenso): ao abrir, mede a
+ * posição do campo na tela e mostra as opções num cartão pequeno
+ * ancorado logo abaixo dele (ou acima, quando não há espaço embaixo),
+ * sem o fundo escuro nem o cartão central grande. Tocar fora fecha.
  *
  * Props principais:
  * - label: string
@@ -57,12 +62,28 @@ const AppPicker = forwardRef(function AppPicker(
 ) {
   const { colors, dark } = useTheme();
   const [aberto, setAberto] = useState(false);
+  // Posição do campo na tela, medida na hora de abrir: é ela que
+  // ancora a telinha flutuante.
+  const [ancora, setAncora] = useState(null);
+  const campoRef = useRef(null);
 
   const abrirModal = useCallback(() => {
     if (disabled) return;
-    setAberto(true);
-    onOpen?.();
-  }, [disabled, onOpen]);
+    // Mede o campo e só então abre, para a telinha já nascer no lugar.
+    campoRef.current?.measureInWindow((x, y, width, height) => {
+      const janela = Dimensions.get("window");
+      const alturaEstimada = Math.min(
+        320,
+        (options?.length || 0) * 52 + (clearLabel ? 52 : 0) + 56
+      );
+      const espacoAbaixo = janela.height - (y + height + 8);
+      // Pouco espaço embaixo e mais espaço em cima: abre para cima.
+      const paraCima = espacoAbaixo < 180 && y > espacoAbaixo;
+      setAncora({ x, y, width, height, paraCima, alturaEstimada });
+      setAberto(true);
+      onOpen?.();
+    });
+  }, [disabled, onOpen, options, clearLabel]);
 
   const fecharModal = useCallback(() => {
     setAberto(false);
@@ -147,9 +168,22 @@ const AppPicker = forwardRef(function AppPicker(
       />
     );
 
+  // Geometria da telinha flutuante, calculada a partir da âncora.
+  const janela = Dimensions.get("window");
+  const larguraPopup = ancora ? Math.min(ancora.width, 340) : 0;
+  const esquerdaPopup = ancora
+    ? Math.max(12, Math.min(ancora.x, janela.width - larguraPopup - 12))
+    : 0;
+  const topoPopup = ancora
+    ? ancora.paraCima
+      ? Math.max(12, ancora.y - ancora.alturaEstimada - 8)
+      : ancora.y + ancora.height + 8
+    : 0;
+
   return (
     <>
       <Pressable
+        ref={campoRef}
         onPress={abrirModal}
         disabled={disabled}
         style={[
@@ -214,103 +248,112 @@ const AppPicker = forwardRef(function AppPicker(
         animationType="fade"
         onRequestClose={fecharModal}
       >
+        {/* Fundo transparente (sem escurecer a tela): tocar fora fecha. */}
         <Pressable style={styles.modalOverlay} onPress={fecharModal}>
-          <Pressable
-            style={[
-              styles.modalCard,
-              { backgroundColor: card },
-              modalCardStyle,
-            ]}
-            onPress={() => {}}
-          >
-            <AppText
-              variant="bold"
-              style={[styles.modalTitle, { color: text }]}
+          {ancora ? (
+            <Pressable
+              style={[
+                styles.popup,
+                {
+                  backgroundColor: card,
+                  left: esquerdaPopup,
+                  top: topoPopup,
+                  width: larguraPopup,
+                  maxHeight: Math.min(320, ancora.alturaEstimada),
+                },
+                modalCardStyle,
+              ]}
+              onPress={() => {}}
             >
-              {modalTitle || label || "Selecionar"}
-            </AppText>
+              <AppText
+                variant="bold"
+                style={[styles.popupTitulo, { color: text }]}
+              >
+                {modalTitle || label || "Selecionar"}
+              </AppText>
 
-            <ScrollView
-              style={styles.modalList}
-              contentContainerStyle={styles.modalListContent}
-              showsVerticalScrollIndicator
-              keyboardShouldPersistTaps="handled"
-              nestedScrollEnabled
-            >
-              {!!clearLabel && (
-                <Pressable
-                  style={[
-                    styles.modalItem,
-                    options.length > 0 && {
-                      borderBottomWidth: StyleSheet.hairlineWidth,
-                      borderBottomColor: separator,
-                    },
-                  ]}
-                  onPress={handleClear}
-                >
-                  <AppText
-                    variant="medium"
-                    style={[styles.modalItemText, { color: muted }]}
-                  >
-                    {clearLabel}
-                  </AppText>
-                  {(value === null || value === undefined || value === "") && (
-                    <Ionicons name="checkmark" size={18} color={principal} />
-                  )}
-                </Pressable>
-              )}
-
-              {options.map((opt, index) => {
-                const ativo = opt.value === value;
-                const ultimo = index === options.length - 1;
-                const itemDesabilitado = Boolean(opt.disabled);
-
-                return (
+              <ScrollView
+                style={styles.popupLista}
+                contentContainerStyle={styles.popupListaContent}
+                showsVerticalScrollIndicator
+                keyboardShouldPersistTaps="handled"
+                nestedScrollEnabled
+              >
+                {!!clearLabel && (
                   <Pressable
-                    key={String(opt.value ?? index)}
-                    disabled={itemDesabilitado}
                     style={[
-                      styles.modalItem,
-                      !ultimo && {
+                      styles.popupItem,
+                      options.length > 0 && {
                         borderBottomWidth: StyleSheet.hairlineWidth,
                         borderBottomColor: separator,
                       },
-                      itemDesabilitado && styles.itemDisabled,
                     ]}
-                    onPress={() => handleSelectOption(opt)}
+                    onPress={handleClear}
                   >
-                    <View style={styles.modalItemLeft}>
-                      <AppText
-                        variant="medium"
-                        style={[styles.modalItemText, { color: text }]}
-                      >
-                        {opt.label}
-                      </AppText>
-                      {!!opt.subtitle && (
-                        <AppText
-                          variant="regular"
-                          style={[styles.modalItemSub, { color: muted }]}
-                        >
-                          {opt.subtitle}
-                        </AppText>
-                      )}
-                      {!!opt.description && (
-                        <AppText
-                          variant="regular"
-                          style={[styles.modalItemDesc, { color: muted }]}
-                        >
-                          {opt.description}
-                        </AppText>
-                      )}
-                    </View>
-                    {ativo && (
+                    <AppText
+                      variant="medium"
+                      style={[styles.popupItemText, { color: muted }]}
+                    >
+                      {clearLabel}
+                    </AppText>
+                    {(value === null || value === undefined || value === "") && (
                       <Ionicons name="checkmark" size={18} color={principal} />
                     )}
                   </Pressable>
-                );
-              })}
-            </ScrollView>
-          </Pressable>
+                )}
+
+                {options.map((opt, index) => {
+                  const ativo = opt.value === value;
+                  const ultimo = index === options.length - 1;
+                  const itemDesabilitado = Boolean(opt.disabled);
+
+                  return (
+                    <Pressable
+                      key={String(opt.value ?? index)}
+                      disabled={itemDesabilitado}
+                      style={[
+                        styles.popupItem,
+                        !ultimo && {
+                          borderBottomWidth: StyleSheet.hairlineWidth,
+                          borderBottomColor: separator,
+                        },
+                        itemDesabilitado && styles.itemDisabled,
+                      ]}
+                      onPress={() => handleSelectOption(opt)}
+                    >
+                      <View style={styles.popupItemLeft}>
+                        <AppText
+                          variant="medium"
+                          style={[styles.popupItemText, { color: text }]}
+                        >
+                          {opt.label}
+                        </AppText>
+                        {!!opt.subtitle && (
+                          <AppText
+                            variant="regular"
+                            style={[styles.popupItemSub, { color: muted }]}
+                          >
+                            {opt.subtitle}
+                          </AppText>
+                        )}
+                        {!!opt.description && (
+                          <AppText
+                            variant="regular"
+                            style={[styles.popupItemDesc, { color: muted }]}
+                          >
+                            {opt.description}
+                          </AppText>
+                        )}
+                      </View>
+                      {ativo && (
+                        <Ionicons name="checkmark" size={18} color={principal} />
+                      )}
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </Pressable>
+          ) : null}
         </Pressable>
       </Modal>
     </>
@@ -356,51 +399,55 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: 20,
   },
+  // Sem escurecer: a telinha flutua sobre a tela como está.
   modalOverlay: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.55)",
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 20,
   },
-  modalCard: {
-    width: "100%",
-    maxWidth: 400,
-    borderRadius: 20,
-    padding: 16,
-    maxHeight: "80%",
+  // Cartão pequeno ancorado ao campo, com sombra suave (o "delicado").
+  popup: {
+    position: "absolute",
+    borderRadius: 14,
+    padding: 12,
+    // Sombra no iOS.
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.18,
+    shadowRadius: 12,
+    // Sombra no Android.
+    elevation: 8,
   },
-  modalTitle: {
-    fontSize: 17,
-    marginBottom: 8,
+  popupTitulo: {
+    fontSize: 15,
+    marginBottom: 6,
+    paddingHorizontal: 4,
   },
-  modalList: {
-    maxHeight: 360,
+  popupLista: {
+    maxHeight: 260,
   },
-  modalListContent: {
+  popupListaContent: {
     paddingBottom: 4,
   },
-  modalItem: {
+  popupItem: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingVertical: 14,
+    paddingVertical: 12,
     paddingHorizontal: 4,
     gap: 12,
   },
-  modalItemLeft: {
+  popupItemLeft: {
     flex: 1,
     paddingRight: 8,
   },
-  modalItemText: {
+  popupItemText: {
     fontSize: 15,
   },
-  modalItemSub: {
+  popupItemSub: {
     marginTop: 2,
     fontSize: 12,
     lineHeight: 16,
   },
-  modalItemDesc: {
+  popupItemDesc: {
     marginTop: 3,
     fontSize: 12,
     lineHeight: 16,

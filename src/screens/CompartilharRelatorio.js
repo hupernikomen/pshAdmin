@@ -13,9 +13,10 @@
  * - Só admin/tesoureiro (`podeEditarFinanceiro()`) podem compartilhar;
  *   membros de leitura veem apenas um aviso.
  *
- * A seleção de meses e o QR usam telinhas flutuantes (Modal
- * transparente, cartão central pequeno, no mesmo estilo do AppPicker):
- * nada de lista gigante na tela nem do seletor grande do Android.
+ * A seleção de meses usa uma telinha flutuante delicada, ancorada ao
+ * campo (mesmo estilo do AppPicker): cartão pequeno com sombra suave,
+ * sem escurecer a tela e sem o seletor grande do Android. O QR usa
+ * uma telinha central (é um conteúdo para olhar, não um seletor).
  *
  * Os dados de cada mês são calculados EXATAMENTE como em Reports.js
  * (mesmo `intervalo`, `montarHistoricoPeriodo`, `calcularCaixinhasAteData`
@@ -31,6 +32,7 @@ import {
   TouchableOpacity,
   Pressable,
   Modal,
+  Dimensions,
   StyleSheet,
   ActivityIndicator,
 } from "react-native";
@@ -91,6 +93,10 @@ export default function CompartilharRelatorio({ navigation }) {
   // Telinha flutuante de seleção dos meses (estilo AppPicker).
   const [modalMeses, setModalMeses] = useState(false);
   const [selecaoTemp, setSelecaoTemp] = useState([]);
+  // Posição do campo "Meses" na tela, medida na hora de abrir: é ela
+  // que ancora a telinha flutuante.
+  const [ancoraMeses, setAncoraMeses] = useState(null);
+  const campoMesesRef = useRef(null);
   // Telinha flutuante com o QR code ({ url, meses } ou null).
   const [qrModal, setQrModal] = useState(null);
   const selecaoInicialAplicada = useRef(false);
@@ -219,7 +225,24 @@ export default function CompartilharRelatorio({ navigation }) {
 
   function abrirModalMeses() {
     setSelecaoTemp([...selecionados]);
-    setModalMeses(true);
+    // Mede o campo e só então abre, para a telinha já nascer ancorada
+    // logo abaixo dele (ou acima, quando não há espaço embaixo).
+    campoMesesRef.current?.measureInWindow((x, y, width, height) => {
+      if (!width || !height) {
+        setAncoraMeses(null);
+        setModalMeses(true);
+        return;
+      }
+      const janela = Dimensions.get("window");
+      const alturaEstimada = Math.min(
+        420,
+        mesesDisponiveis.length * 44 + 130
+      );
+      const espacoAbaixo = janela.height - (y + height + 8);
+      const paraCima = espacoAbaixo < 200 && y > espacoAbaixo;
+      setAncoraMeses({ x, y, width, height, paraCima, alturaEstimada });
+      setModalMeses(true);
+    });
   }
 
   function alternarMesTemp(chave) {
@@ -409,6 +432,23 @@ export default function CompartilharRelatorio({ navigation }) {
     );
   }
 
+  // Geometria da telinha de meses, ancorada ao campo "Meses".
+  const janela = Dimensions.get("window");
+  const larguraPopupMeses = ancoraMeses
+    ? Math.min(ancoraMeses.width, 340)
+    : Math.min(janela.width - 40, 400);
+  const esquerdaPopupMeses = ancoraMeses
+    ? Math.max(
+        12,
+        Math.min(ancoraMeses.x, janela.width - larguraPopupMeses - 12)
+      )
+    : 0;
+  const topoPopupMeses = ancoraMeses
+    ? ancoraMeses.paraCima
+      ? Math.max(12, ancoraMeses.y - ancoraMeses.alturaEstimada - 8)
+      : ancoraMeses.y + ancoraMeses.height + 8
+    : 0;
+
   return (
     <View style={[styles.container, { backgroundColor: bg }]}>
       <ScrollView
@@ -432,6 +472,7 @@ export default function CompartilharRelatorio({ navigation }) {
 
           {/* Campo que abre a telinha flutuante de meses. */}
           <Pressable
+            ref={campoMesesRef}
             onPress={abrirModalMeses}
             style={[styles.campoMeses, { backgroundColor: card, borderColor: border }]}
           >
@@ -542,7 +583,8 @@ export default function CompartilharRelatorio({ navigation }) {
         </View>
       </ScrollView>
 
-      {/* Telinha flutuante de seleção dos meses (estilo AppPicker). */}
+      {/* Telinha flutuante de seleção dos meses (estilo AppPicker):
+          cartão pequeno ancorado ao campo, sem escurecer a tela. */}
       <Modal
         visible={modalMeses}
         transparent
@@ -550,11 +592,23 @@ export default function CompartilharRelatorio({ navigation }) {
         onRequestClose={() => setModalMeses(false)}
       >
         <Pressable
-          style={styles.modalOverlay}
+          style={styles.mesesOverlay}
           onPress={() => setModalMeses(false)}
         >
           <Pressable
-            style={[styles.modalCard, { backgroundColor: card }]}
+            style={[
+              styles.mesesPopup,
+              { backgroundColor: card },
+              ancoraMeses
+                ? {
+                    position: "absolute",
+                    left: esquerdaPopupMeses,
+                    top: topoPopupMeses,
+                    width: larguraPopupMeses,
+                    maxHeight: Math.min(420, ancoraMeses.alturaEstimada),
+                  }
+                : { width: "92%", maxWidth: 400 },
+            ]}
             onPress={() => {}}
           >
             <AppText
@@ -799,6 +853,22 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     padding: 16,
     maxHeight: "80%",
+  },
+  // Telinha de meses: sem escurecer a tela, ancorada ao campo "Meses",
+  // com sombra suave (o "delicado", no estilo do AppPicker).
+  mesesOverlay: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  mesesPopup: {
+    borderRadius: 14,
+    padding: 12,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.18,
+    shadowRadius: 12,
+    elevation: 8,
   },
   modalTitulo: {
     fontSize: 17,
