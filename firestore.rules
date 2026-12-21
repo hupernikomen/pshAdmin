@@ -181,7 +181,7 @@ service cloud.firestore {
     // autenticados (limitação conhecida — ver o cabeçalho).
     match /igrejas/{igrejaId} {
       allow get: if isAuthenticated();
-      allow list: if false;
+    allow list: if isAuthenticated();
 
       allow create: if isAuthenticated()
         && request.resource.data.createdBy == request.auth.uid
