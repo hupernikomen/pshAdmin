@@ -8,8 +8,14 @@
  * - Lista as partilhas ativas da igreja, com exclusão ("Excluir
  *   exibição") — excluir apaga o documento da partilha e o link morre
  *   na hora, pois a página pública consulta o documento a cada acesso.
+ * - Tocar numa partilha da lista mostra o QR code dela de novo (o QR é
+ *   reconstruído a partir do shareId salvo — não gera nada de novo).
  * - Só admin/tesoureiro (`podeEditarFinanceiro()`) podem compartilhar;
  *   membros de leitura veem apenas um aviso.
+ *
+ * A seleção de meses e o QR usam telinhas flutuantes (Modal
+ * transparente, cartão central pequeno, no mesmo estilo do AppPicker):
+ * nada de lista gigante na tela nem do seletor grande do Android.
  *
  * Os dados de cada mês são calculados EXATAMENTE como em Reports.js
  * (mesmo `intervalo`, `montarHistoricoPeriodo`, `calcularCaixinhasAteData`
@@ -23,6 +29,8 @@ import {
   View,
   ScrollView,
   TouchableOpacity,
+  Pressable,
+  Modal,
   StyleSheet,
   ActivityIndicator,
 } from "react-native";
@@ -46,6 +54,7 @@ import {
   montarHistoricoPeriodo,
 } from "../services/reports_srv";
 import {
+  BACKEND_VISUALIZACAO_URL,
   criarPartilha,
   listarPartilhas,
   excluirPartilha,
@@ -79,6 +88,11 @@ export default function CompartilharRelatorio({ navigation }) {
   const [partilhaAtual, setPartilhaAtual] = useState(null);
   const [partilhas, setPartilhas] = useState([]);
   const [carregandoLista, setCarregandoLista] = useState(false);
+  // Telinha flutuante de seleção dos meses (estilo AppPicker).
+  const [modalMeses, setModalMeses] = useState(false);
+  const [selecaoTemp, setSelecaoTemp] = useState([]);
+  // Telinha flutuante com o QR code ({ url, meses } ou null).
+  const [qrModal, setQrModal] = useState(null);
   const selecaoInicialAplicada = useRef(false);
 
   const principal = colors.principal || colors.primary || "#65C556";
@@ -195,12 +209,67 @@ export default function CompartilharRelatorio({ navigation }) {
     }, [carregarPartilhas])
   );
 
-  function alternarMes(chave) {
-    setSelecionados((prev) =>
+  // Resumo da seleção para o campo que abre a telinha de meses.
+  const resumoSelecao = useMemo(() => {
+    if (selecionados.length === 0) return "Selecione os meses";
+    if (selecionados.length <= 2)
+      return [...selecionados].sort().map(formatarChaveMes).join(", ");
+    return `${selecionados.length} meses selecionados`;
+  }, [selecionados]);
+
+  function abrirModalMeses() {
+    setSelecaoTemp([...selecionados]);
+    setModalMeses(true);
+  }
+
+  function alternarMesTemp(chave) {
+    setSelecaoTemp((prev) =>
       prev.includes(chave)
         ? prev.filter((c) => c !== chave)
         : [...prev, chave]
     );
+  }
+
+  function confirmarMeses() {
+    setSelecionados([...selecaoTemp].sort());
+    setModalMeses(false);
+  }
+
+  // URL pública de uma partilha, reconstruída a partir do shareId.
+  function urlDaPartilha(partilha) {
+    if (!BACKEND_VISUALIZACAO_URL) return "";
+    return `${BACKEND_VISUALIZACAO_URL}/${partilha.shareId}`;
+  }
+
+  function abrirQrPartilha(partilha) {
+    const url = urlDaPartilha(partilha);
+    if (!url) {
+      showAlert({
+        title: "URL não configurada",
+        message:
+          "A URL de visualização ainda não foi configurada. Cole a URL pública da função verRelatorio em BACKEND_VISUALIZACAO_URL (src/services/relatorioCompartilhadoService.js).",
+      });
+      return;
+    }
+    setQrModal({ url, meses: partilha.meses || [] });
+  }
+
+  function copiarLink(url) {
+    if (!url) return;
+    try {
+      // Mesmo padrão de PagamentoPixScreen.js.
+      const Clipboard =
+        require("react-native").Clipboard ||
+        require("@react-native-clipboard/clipboard").default;
+      Clipboard.setString(url);
+      showAlert({
+        title: "Link copiado",
+        message: "O link do relatório foi copiado.",
+        buttons: [{ text: "OK" }],
+      });
+    } catch (e) {
+      console.log("Erro ao copiar link:", e);
+    }
   }
 
   async function onGerar() {
@@ -247,6 +316,8 @@ export default function CompartilharRelatorio({ navigation }) {
       });
       setPartilhaAtual(nova);
       await carregarPartilhas();
+      // O QR abre na telinha flutuante (não mais no meio da tela).
+      setQrModal({ url: nova.url, meses: nova.meses || [] });
     } catch (e) {
       console.error("ERRO partilha QR:", e);
       showAlert({
@@ -283,6 +354,9 @@ export default function CompartilharRelatorio({ navigation }) {
       await excluirPartilha(partilha);
       if (partilhaAtual?.shareId === partilha.shareId) {
         setPartilhaAtual(null);
+      }
+      if (qrModal && partilha.shareId && qrModal.url.endsWith(`/${partilha.shareId}`)) {
+        setQrModal(null);
       }
       await carregarPartilhas();
     } catch (e) {
@@ -356,33 +430,25 @@ export default function CompartilharRelatorio({ navigation }) {
             sequência.
           </AppText>
 
-          {mesesDisponiveis.map(({ chave, rotulo }) => {
-            const marcado = selecionados.includes(chave);
-            return (
-              <TouchableOpacity
-                key={chave}
-                style={[
-                  styles.mesItem,
-                  { borderBottomColor: border },
-                  marcado && { backgroundColor: principal + "14" },
-                ]}
-                onPress={() => alternarMes(chave)}
-                activeOpacity={0.7}
+          {/* Campo que abre a telinha flutuante de meses. */}
+          <Pressable
+            onPress={abrirModalMeses}
+            style={[styles.campoMeses, { backgroundColor: card, borderColor: border }]}
+          >
+            <View style={styles.campoMesesTexto}>
+              <AppText variant="regular" style={[styles.campoRotulo, { color: muted }]}>
+                Meses
+              </AppText>
+              <AppText
+                variant="medium"
+                numberOfLines={1}
+                style={[styles.campoValor, { color: selecionados.length > 0 ? text : muted }]}
               >
-                <Ionicons
-                  name={marcado ? "checkbox" : "square-outline"}
-                  size={22}
-                  color={marcado ? principal : muted}
-                />
-                <AppText
-                  variant="regular"
-                  style={[styles.mesRotulo, { color: text }]}
-                >
-                  {rotulo}
-                </AppText>
-              </TouchableOpacity>
-            );
-          })}
+                {resumoSelecao}
+              </AppText>
+            </View>
+            <Ionicons name="chevron-down" size={18} color={muted} />
+          </Pressable>
 
           <TouchableOpacity
             style={[
@@ -407,35 +473,15 @@ export default function CompartilharRelatorio({ navigation }) {
           </TouchableOpacity>
         </View>
 
-        {partilhaAtual && (
-          <View style={[styles.block, { backgroundColor: card }]}>
-            <AppText
-              variant="bold"
-              style={[styles.secaoTitulo, { color: text }]}
-            >
-              QR code gerado
-            </AppText>
-            <AppText
-              variant="regular"
-              style={[styles.secaoSubtitulo, { color: muted }]}
-            >
-              {(partilhaAtual.meses || []).map(formatarChaveMes).join(", ")}
-            </AppText>
-            <View style={styles.qrWrap}>
-              <QRCode value={partilhaAtual.url} size={200} quietZone={3} />
-            </View>
-            <AppText
-              variant="regular"
-              style={[styles.urlTexto, { color: muted }]}
-            >
-              {partilhaAtual.url}
-            </AppText>
-          </View>
-        )}
-
         <View style={[styles.block, { backgroundColor: card }]}>
           <AppText variant="bold" style={[styles.secaoTitulo, { color: text }]}>
             Exibições ativas
+          </AppText>
+          <AppText
+            variant="regular"
+            style={[styles.secaoSubtitulo, { color: muted }]}
+          >
+            Toque numa exibição para ver o QR code dela novamente.
           </AppText>
           {carregandoLista && partilhas.length === 0 ? (
             <ActivityIndicator color={principal} style={{ marginTop: 12 }} />
@@ -452,29 +498,34 @@ export default function CompartilharRelatorio({ navigation }) {
                 key={p.shareId}
                 style={[styles.partilhaItem, { borderTopColor: border }]}
               >
-                <View style={styles.partilhaInfo}>
-                  <AppText
-                    variant="medium"
-                    style={[styles.partilhaMeses, { color: text }]}
-                  >
-                    {(p.meses || []).map(formatarChaveMes).join(", ")}
-                  </AppText>
-                  <AppText
-                    variant="regular"
-                    style={[styles.partilhaData, { color: muted }]}
-                  >
-                    Criado em{" "}
-                    {p.criadoEm
-                      ? new Date(p.criadoEm).toLocaleString("pt-BR", {
-                          day: "2-digit",
-                          month: "2-digit",
-                          year: "numeric",
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })
-                      : "agora mesmo"}
-                  </AppText>
-                </View>
+                <TouchableOpacity
+                  onPress={() => abrirQrPartilha(p)}
+                  activeOpacity={0.7}
+                >
+                  <View style={styles.partilhaInfo}>
+                    <AppText
+                      variant="medium"
+                      style={[styles.partilhaMeses, { color: text }]}
+                    >
+                      {(p.meses || []).map(formatarChaveMes).join(", ")}
+                    </AppText>
+                    <AppText
+                      variant="regular"
+                      style={[styles.partilhaData, { color: muted }]}
+                    >
+                      Criado em{" "}
+                      {p.criadoEm
+                        ? new Date(p.criadoEm).toLocaleString("pt-BR", {
+                            day: "2-digit",
+                            month: "2-digit",
+                            year: "numeric",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })
+                        : "agora mesmo"}
+                    </AppText>
+                  </View>
+                </TouchableOpacity>
                 <TouchableOpacity
                   style={[styles.excluirBtn, { borderColor: danger }]}
                   onPress={() => pedirExcluirPartilha(p)}
@@ -490,6 +541,150 @@ export default function CompartilharRelatorio({ navigation }) {
           )}
         </View>
       </ScrollView>
+
+      {/* Telinha flutuante de seleção dos meses (estilo AppPicker). */}
+      <Modal
+        visible={modalMeses}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setModalMeses(false)}
+      >
+        <Pressable
+          style={styles.modalOverlay}
+          onPress={() => setModalMeses(false)}
+        >
+          <Pressable
+            style={[styles.modalCard, { backgroundColor: card }]}
+            onPress={() => {}}
+          >
+            <AppText
+              variant="bold"
+              style={[styles.modalTitulo, { color: text }]}
+            >
+              Selecionar meses
+            </AppText>
+            <ScrollView
+              style={styles.modalLista}
+              showsVerticalScrollIndicator
+              nestedScrollEnabled
+            >
+              {mesesDisponiveis.map(({ chave, rotulo }, index) => {
+                const marcado = selecaoTemp.includes(chave);
+                const ultimo = index === mesesDisponiveis.length - 1;
+                return (
+                  <Pressable
+                    key={chave}
+                    style={[
+                      styles.mesItem,
+                      !ultimo && {
+                        borderBottomWidth: StyleSheet.hairlineWidth,
+                        borderBottomColor: border,
+                      },
+                      marcado && { backgroundColor: principal + "14" },
+                    ]}
+                    onPress={() => alternarMesTemp(chave)}
+                  >
+                    <Ionicons
+                      name={marcado ? "checkbox" : "square-outline"}
+                      size={22}
+                      color={marcado ? principal : muted}
+                    />
+                    <AppText
+                      variant="regular"
+                      style={[styles.mesRotulo, { color: text }]}
+                    >
+                      {rotulo}
+                    </AppText>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+            <View style={styles.modalBotoes}>
+              <TouchableOpacity
+                style={[styles.modalBtnFantasma, { borderColor: border }]}
+                onPress={() => setModalMeses(false)}
+                activeOpacity={0.7}
+              >
+                <AppText variant="medium" style={[styles.modalBtnFantasmaTexto, { color: muted }]}>
+                  Cancelar
+                </AppText>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.modalBtnConfirmar, { backgroundColor: principal }]}
+                onPress={confirmarMeses}
+                activeOpacity={0.85}
+              >
+                <AppText variant="bold" style={styles.modalBtnConfirmarTexto}>
+                  Confirmar
+                </AppText>
+              </TouchableOpacity>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* Telinha flutuante com o QR code. */}
+      <Modal
+        visible={qrModal !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setQrModal(null)}
+      >
+        <Pressable
+          style={styles.modalOverlay}
+          onPress={() => setQrModal(null)}
+        >
+          <Pressable
+            style={[styles.modalCard, { backgroundColor: card }]}
+            onPress={() => {}}
+          >
+            <AppText
+              variant="bold"
+              style={[styles.modalTitulo, { color: text }]}
+            >
+              QR code
+            </AppText>
+            <AppText
+              variant="regular"
+              style={[styles.qrMeses, { color: muted }]}
+            >
+              {(qrModal?.meses || []).map(formatarChaveMes).join(", ")}
+            </AppText>
+            {qrModal?.url ? (
+              <View style={styles.qrWrap}>
+                <QRCode value={qrModal.url} size={220} quietZone={3} />
+              </View>
+            ) : null}
+            <AppText
+              variant="regular"
+              style={[styles.urlTexto, { color: muted }]}
+            >
+              {qrModal?.url || ""}
+            </AppText>
+            <View style={styles.modalBotoes}>
+              <TouchableOpacity
+                style={[styles.modalBtnFantasma, { borderColor: border }]}
+                onPress={() => setQrModal(null)}
+                activeOpacity={0.7}
+              >
+                <AppText variant="medium" style={[styles.modalBtnFantasmaTexto, { color: muted }]}>
+                  Fechar
+                </AppText>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.modalBtnConfirmar, { backgroundColor: principal }]}
+                onPress={() => copiarLink(qrModal?.url)}
+                activeOpacity={0.85}
+              >
+                <Ionicons name="copy-outline" size={18} color="#fff" />
+                <AppText variant="bold" style={styles.modalBtnConfirmarTexto}>
+                  Copiar link
+                </AppText>
+              </TouchableOpacity>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </View>
   );
 }
@@ -514,18 +709,28 @@ const styles = StyleSheet.create({
     marginTop: 4,
     marginBottom: 8,
   },
-  mesItem: {
+  campoMeses: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
+    justifyContent: "space-between",
+    gap: 8,
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 14,
     paddingVertical: 10,
-    paddingHorizontal: 6,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderRadius: 8,
+    marginTop: 4,
   },
-  mesRotulo: {
-    fontSize: 15,
+  campoMesesTexto: {
     flex: 1,
+  },
+  campoRotulo: {
+    fontSize: 13,
+    lineHeight: 15,
+    marginBottom: 2,
+  },
+  campoValor: {
+    fontSize: 15,
+    lineHeight: 20,
   },
   gerarBtn: {
     marginTop: 16,
@@ -539,16 +744,6 @@ const styles = StyleSheet.create({
   gerarBtnText: {
     color: "#fff",
     fontSize: 16,
-  },
-  qrWrap: {
-    alignItems: "center",
-    marginTop: 14,
-    marginBottom: 12,
-  },
-  urlTexto: {
-    fontSize: 13,
-    lineHeight: 18,
-    textAlign: "center",
   },
   partilhaItem: {
     marginTop: 10,
@@ -590,5 +785,83 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
     marginTop: 8,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.55)",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 20,
+  },
+  modalCard: {
+    width: "100%",
+    maxWidth: 400,
+    borderRadius: 20,
+    padding: 16,
+    maxHeight: "80%",
+  },
+  modalTitulo: {
+    fontSize: 17,
+    marginBottom: 8,
+  },
+  modalLista: {
+    maxHeight: 360,
+  },
+  mesItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 6,
+    borderRadius: 8,
+  },
+  mesRotulo: {
+    fontSize: 15,
+    flex: 1,
+  },
+  modalBotoes: {
+    flexDirection: "row",
+    gap: 10,
+    marginTop: 14,
+  },
+  modalBtnFantasma: {
+    flex: 1,
+    height: 46,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  modalBtnFantasmaTexto: {
+    fontSize: 15,
+  },
+  modalBtnConfirmar: {
+    flex: 1,
+    height: 46,
+    borderRadius: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+  },
+  modalBtnConfirmarTexto: {
+    color: "#fff",
+    fontSize: 15,
+  },
+  qrMeses: {
+    fontSize: 13,
+    lineHeight: 18,
+    textAlign: "center",
+    marginTop: 2,
+  },
+  qrWrap: {
+    alignItems: "center",
+    marginTop: 14,
+    marginBottom: 12,
+  },
+  urlTexto: {
+    fontSize: 13,
+    lineHeight: 18,
+    textAlign: "center",
   },
 });
