@@ -31,7 +31,7 @@ import { db, storage } from "../firebaseConnection";
 // saída do `firebase deploy --only functions` — ela NÃO pode ser
 // inventada nem adivinhada. Enquanto estiver vazia, a tela bloqueia a
 // geração da partilha com um aviso.
-export const BACKEND_VISUALIZACAO_URL = "";
+export const BACKEND_VISUALIZACAO_URL = "https://us-central1-psh-admin-8c0f7.cloudfunctions.net/verRelatorio";
 
 /**
  * Cria uma partilha de relatório.
