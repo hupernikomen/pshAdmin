@@ -1,5 +1,5 @@
 import {
-  dataDoItem,
+  fimDoDiaTs,
   valorAReceberItem,
   valorAPagarItem,
   valorRealizadoEntradaAte,
@@ -66,6 +66,8 @@ export function obterPendenciasHoje(lista) {
   return {
     aReceber,
     aPagar,
-    dataReferencia: dataDoItem,
+    // Timestamp do fim do dia de hoje, o mesmo corte usado por
+    // valorAReceberItem para definir a posição "de hoje".
+    dataReferencia: fimDoDiaTs(),
   };
 }
