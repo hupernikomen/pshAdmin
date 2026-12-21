@@ -6,7 +6,7 @@
  * - Mapeia as devoluções de valores para as Caixinhas em caso de exclusão do lançamento.
  * - Gerencia a remoção de recibos salvos no Firebase Storage.
  */
-import { doc, getDoc, updateDoc } from "firebase/firestore";
+import { doc, getDoc, increment, updateDoc } from "firebase/firestore";
 import { ref, deleteObject } from "firebase/storage";
 import { db, storage } from "../firebaseConnection";
 import { arred, parseNumero } from "../utils/financeiro";
@@ -36,13 +36,19 @@ export function alinharDatasLista(lista, dataAntiga, dataNova) {
   });
 }
 
+// CORREÇÃO 8 — definição única de "parcela paga": status "paga" ou
+// "quitada", ou a flag `pago`. É a mesma condição que
+// `alinharParcelasPagas` já usava; agora num só lugar, para
+// `recalcularParcelas` e `somarParcelasPagas` usarem a mesma regra.
+function ehParcelaPaga(p) {
+  return p?.status === "paga" || p?.status === "quitada" || p?.pago;
+}
+
 export function alinharParcelasPagas(parcelas, dataAntiga, dataNova) {
   if (!Array.isArray(parcelas) || parcelas.length === 0) return parcelas;
-  const pagas = parcelas.filter(
-    (p) => p?.status === "paga" || p?.status === "quitada" || p?.pago
-  );
+  const pagas = parcelas.filter((p) => ehParcelaPaga(p));
   return parcelas.map((p) => {
-    const paga = p?.status === "paga" || p?.status === "quitada" || p?.pago;
+    const paga = ehParcelaPaga(p);
     if (!paga) return p;
     const ts = Number(p.dataPagamento || p.pagoEm || 0);
     const unica = pagas.length === 1;
@@ -53,14 +59,110 @@ export function alinharParcelasPagas(parcelas, dataAntiga, dataNova) {
   });
 }
 
+// Soma real dos valores de uma lista de pagamentos/recebimentos.
+// É a única fonte do total pago/recebido: o campo `valorPagoTotal` /
+// `valorRecebidoTotal` do registro deve ser esta soma, nunca o total
+// novo atribuído direto (correção 8).
+export function somarValoresLista(lista) {
+  if (!Array.isArray(lista) || lista.length === 0) return 0;
+  return arred(lista.reduce((s, p) => s + (Number(p?.valor) || 0), 0));
+}
+
+// Soma dos valores das parcelas já pagas (ver `ehParcelaPaga`).
+export function somarParcelasPagas(parcelas) {
+  if (!Array.isArray(parcelas) || parcelas.length === 0) return 0;
+  return arred(
+    parcelas.reduce(
+      (s, p) => (ehParcelaPaga(p) ? s + (Number(p?.valor) || 0) : s),
+      0
+    )
+  );
+}
+
+// CORREÇÃO 8 — produz, num único caminho, a lista final de
+// pagamentos/recebimentos de um registro editado e o total pago/
+// recebido real (a soma da lista). Antes, dois trechos do `salvar()`
+// se contradiziam: um sobrescrevia o valor do primeiro pagamento com
+// o novo total e outro (`alinharDatasLista` sobre a lista original)
+// descartava essa alteração — e o total era atribuído direto ao novo
+// total, mesmo com o registro só parcialmente pago.
+//
+// - Cada entrada da lista É um pagamento já feito: seu valor nunca é
+//   reescrito, só a data é realinhada (mesma regra de antes, via
+//   `alinharDatasLista`).
+// - Exceção: pagamento único que cobre o total antigo (registro sem
+//   parcelas, com uma só entrada igual ao total) — nesse caso a
+//   entrada É o total, e editar o total edita o pagamento.
+//   (`ehPagamentoUnicoTotal` é calculado pela tela.)
+export function ajustarListaPagamentos(
+  listaOriginal,
+  { dataAntiga, dataNova, novoTotal, ehPagamentoUnicoTotal = false } = {}
+) {
+  const lista = Array.isArray(listaOriginal) ? listaOriginal : [];
+  if (lista.length === 0) return { lista: [], total: 0 };
+
+  if (ehPagamentoUnicoTotal) {
+    const listaFinal = [
+      { ...lista[0], valor: arred(novoTotal), data: dataNova },
+    ];
+    return { lista: listaFinal, total: arred(novoTotal) };
+  }
+
+  const listaFinal = alinharDatasLista(lista, dataAntiga, dataNova);
+  return { lista: listaFinal, total: somarValoresLista(listaFinal) };
+}
+
+// CORREÇÃO 8 — redistribui o novo total SOMENTE entre as parcelas em
+// aberto. Parcelas já pagas mantêm valor e data originais: antes, o
+// novo total era dividido por todas as parcelas, mudando valores
+// históricos já pagos. Se o total não mudou, nada é recalculado.
+// Se o novo total for menor que o já pago, lança erro explícito em
+// vez de criar valor negativo; se todas as parcelas já estiverem
+// pagas e o total aumentar, também lança erro — não há parcela em
+// aberto para absorver a diferença. (O `salvar()` da tela já bloqueia
+// o primeiro caso antes de chegar aqui; o erro aqui é a segunda
+// trava de segurança.)
 export function recalcularParcelas(parcelasAntigas, novoValorTotal) {
   if (!Array.isArray(parcelasAntigas) || parcelasAntigas.length === 0) return [];
-  const n = parcelasAntigas.length;
-  const base = arred(novoValorTotal / n);
 
-  return parcelasAntigas.map((p, index) => {
-    const valorAjustado =
-      index === n - 1 ? arred(novoValorTotal - base * (n - 1)) : base;
+  const somaTotalAntiga = arred(
+    parcelasAntigas.reduce((s, p) => s + (Number(p?.valor) || 0), 0)
+  );
+  if (arred(novoValorTotal) === somaTotalAntiga) {
+    return parcelasAntigas.map((p) => ({ ...p }));
+  }
+
+  const somaPagas = somarParcelasPagas(parcelasAntigas);
+  const restante = arred(novoValorTotal - somaPagas);
+
+  if (restante < 0) {
+    throw new Error(
+      "O novo total é menor que o valor já pago nas parcelas. O total não pode ser menor que o já pago."
+    );
+  }
+
+  const abertas = parcelasAntigas.filter((p) => !ehParcelaPaga(p));
+  if (abertas.length === 0) {
+    if (restante > 0) {
+      throw new Error(
+        "Todas as parcelas já foram pagas. Não é possível aumentar o total de um registro totalmente quitado por parcelas."
+      );
+    }
+    // Total igual ao já pago e nada em aberto: nada muda.
+    return parcelasAntigas.map((p) => ({ ...p }));
+  }
+
+  const n = abertas.length;
+  const base = arred(restante / n);
+  let indiceAberta = 0;
+
+  return parcelasAntigas.map((p) => {
+    if (ehParcelaPaga(p)) return { ...p };
+    indiceAberta += 1;
+    const ehUltimaAberta = indiceAberta === n;
+    const valorAjustado = ehUltimaAberta
+      ? arred(restante - base * (n - 1))
+      : base;
     return {
       ...p,
       valor: valorAjustado,
@@ -190,12 +292,15 @@ export async function devolverParaCaixinhas(itemAtual, DepositarNaCaixinha) {
     if (typeof DepositarNaCaixinha === "function") {
       await DepositarNaCaixinha(caixinhaId, valor);
     } else {
+      // CORREÇÃO 7 — o acréscimo é feito com `increment` no servidor,
+      // sem ler o saldo antes: duas devoluções simultâneas não perdem
+      // valores. A leitura continua só para pular caixinhas que não
+      // existem mais (mesmo comportamento de antes).
       const refDoc = doc(db, "caixinhas", caixinhaId);
       const snap = await getDoc(refDoc);
       if (!snap.exists()) continue;
-      const atual = Number(snap.data().valor) || 0;
       await updateDoc(refDoc, {
-        valor: arred(atual + valor),
+        valor: increment(valor),
         atualizadoEm: Date.now(),
       });
     }

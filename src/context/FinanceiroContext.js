@@ -24,7 +24,9 @@ import {
   doc,
   collection,
   getDocs,
+  increment,
   query,
+  runTransaction,
   where,
   addDoc,
   updateDoc,
@@ -189,18 +191,20 @@ export function FinanceiroProvider({ children }) {
     }
   }
 
-  async function registrarMovimentoCaixinhaHistorico({
-    igrejaId,
-    caixinha,
-    acaoCaixinha,
-    valor,
-  }) {
+  // CORREÇÃO 7 — quando recebe a transação (`tx`), o lançamento no
+  // histórico é criado DENTRO dela, junto com o ajuste do saldo da
+  // caixinha. Sem `tx` o comportamento é o de antes (addDoc avulso),
+  // usado por CriarCaixinha.
+  async function registrarMovimentoCaixinhaHistorico(
+    { igrejaId, caixinha, acaoCaixinha, valor },
+    tx = null
+  ) {
     const userId = getUserId();
     const agora = Date.now();
     const nomeCaixinha = String(caixinha?.nome || "Caixinha").trim();
     const ehRetirada = acaoCaixinha === "retirar";
 
-    await addDoc(collection(db, "registros"), {
+    const payload = {
       igrejaId,
       idUsuario: userId,
       tipoMovimento: "caixinha",
@@ -219,7 +223,14 @@ export function FinanceiroProvider({ children }) {
       data: agora,
       reg: agora,
       createdAt: agora,
-    });
+    };
+
+    if (tx) {
+      tx.set(doc(collection(db, "registros")), payload);
+      return;
+    }
+
+    await addDoc(collection(db, "registros"), payload);
   }
 
   async function ResumoFinanceiro() {
@@ -373,15 +384,29 @@ export function FinanceiroProvider({ children }) {
     const cx = caixinhas.find((c) => c.id === caixinhaId);
     if (!cx) throw new Error("Caixinha não encontrada.");
 
-    await updateDoc(doc(db, "caixinhas", caixinhaId), {
-      valor: arredondarMoney((Number(cx.valor) || 0) + v),
-    });
+    // CORREÇÃO 7 — ajuste do saldo e lançamento no histórico na mesma
+    // transação, com `increment` no servidor: dois depósitos
+    // simultâneos não perdem valores e não existe saldo atualizado sem
+    // o lançamento correspondente.
+    await runTransaction(db, async (tx) => {
+      const cxRef = doc(db, "caixinhas", caixinhaId);
+      const cxSnap = await tx.get(cxRef);
+      if (!cxSnap.exists()) throw new Error("Caixinha não encontrada.");
 
-    await registrarMovimentoCaixinhaHistorico({
-      igrejaId,
-      caixinha: cx,
-      acaoCaixinha: "guardar",
-      valor: v,
+      tx.update(cxRef, { valor: increment(v) });
+
+      await registrarMovimentoCaixinhaHistorico(
+        {
+          igrejaId,
+          caixinha: {
+            id: caixinhaId,
+            nome: cxSnap.data()?.nome || cx.nome,
+          },
+          acaoCaixinha: "guardar",
+          valor: v,
+        },
+        tx
+      );
     });
 
     await Promise.all([CarregarCaixinhas(), HistoricoMovimentos()]);
@@ -398,18 +423,34 @@ export function FinanceiroProvider({ children }) {
     const cx = caixinhas.find((c) => c.id === caixinhaId);
     if (!cx) throw new Error("Caixinha não encontrada.");
 
-    const atual = Number(cx.valor) || 0;
-    if (v > atual + 0.001) throw new Error("Saldo insuficiente na caixinha.");
+    // CORREÇÃO 7 — leitura do saldo, validação e débito dentro da
+    // transação: o "saldo insuficiente" é verificado no valor atual do
+    // banco (não no estado da tela) e duas retiradas simultâneas não
+    // deixam o saldo negativo nem perdem valores.
+    await runTransaction(db, async (tx) => {
+      const cxRef = doc(db, "caixinhas", caixinhaId);
+      const cxSnap = await tx.get(cxRef);
+      if (!cxSnap.exists()) throw new Error("Caixinha não encontrada.");
 
-    await updateDoc(doc(db, "caixinhas", caixinhaId), {
-      valor: arredondarMoney(atual - v),
-    });
+      const atual = Number(cxSnap.data()?.valor) || 0;
+      if (v > atual + 0.001) {
+        throw new Error("Saldo insuficiente na caixinha.");
+      }
 
-    await registrarMovimentoCaixinhaHistorico({
-      igrejaId,
-      caixinha: cx,
-      acaoCaixinha: "retirar",
-      valor: v,
+      tx.update(cxRef, { valor: increment(-v) });
+
+      await registrarMovimentoCaixinhaHistorico(
+        {
+          igrejaId,
+          caixinha: {
+            id: caixinhaId,
+            nome: cxSnap.data()?.nome || cx.nome,
+          },
+          acaoCaixinha: "retirar",
+          valor: v,
+        },
+        tx
+      );
     });
 
     await Promise.all([CarregarCaixinhas(), HistoricoMovimentos()]);

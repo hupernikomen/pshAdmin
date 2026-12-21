@@ -67,8 +67,102 @@
 //      no log (`firebase functions:log`) se o webhook liberou o
 //      relatório e se a tela de pagamento mostra a confirmação.
 
+// CORREÇÃO 9 — Exclusão de igreja só no servidor, completa e nunca na leitura
+// ---------------------------------------------------------------------------
+// ANTES: `src/utils/igreja.js` (`excluirIgrejaDefinitivo`) apagava
+// `registros`, `caixinhas` e `membros` com `deleteDoc` um a um, direto
+// do app, sem batch e sem apagar `despesasFixas`, `caixasQr`,
+// `produtosQr`, `configuracoesCaixaQr`, `lixeira`, `gastosProjetados`
+// nem `acessosQr`; e `carregarIgrejasDoUsuario` (IgrejaContext) chamava
+// essa exclusão automaticamente durante o carregamento, quando
+// `exclusaoPrevistaEm` já tinha passado. Uma igreja podia sumir no
+// login, pela metade e sem volta.
+//
+// DEPOIS:
+// - Nova rotina `excluirIgrejaCompleta` (só no servidor): apaga TODAS
+//   as coleções da igreja em lotes (respeitando o limite de 500
+//   escritas por batch), o documento da igreja por último, e grava um
+//   registro de auditoria em `auditoriaExclusoes` (quem pediu, quando,
+//   quantos documentos por coleção). É idempotente: rodar duas vezes
+//   não dá erro e não toca em dados de outra igreja. A coleção
+//   `usuarios` NUNCA é apagada.
+// - Nova função agendada `limpezaIgrejasExcluidas` (todo dia, 03:00,
+//   horário de Brasília): varre as igrejas com `exclusaoPrevistaEm`
+//   vencida e exclui cada uma com a mesma rotina. É ela que executa
+//   as exclusões agendadas pelo app — nenhuma leitura do app apaga
+//   mais nada.
+// - Nova função `excluirIgreja` (HTTPS, POST): exclusão imediata e
+//   manual, autenticada — exige o ID token do Firebase e que o
+//   chamador seja `admin` da igreja (membro em `membros`). O app
+//   (`src/utils/igreja.js`) passa a chamar esta função em vez de
+//   apagar documentos direto.
+// - O agendamento (`agendarExclusaoIgreja`) e o cancelamento
+//   (`cancelarExclusaoIgreja`) continuam iguais: só marcam/desmarcam
+//   a data. O prazo continua o que o agendamento já usa hoje (item 11
+//   da auditoria, a ser corrigido separadamente, não aqui).
+//
+// PASSOS QUE SÓ VOCÊ PODE FAZER (o código sozinho não basta):
+//   1. Publicar as funções:
+//        firebase deploy --only functions
+//      (os segredos MP_ACCESS_TOKEN e MP_WEBHOOK_SECRET continuam
+//       valendo — não precisa gravar de novo. O deploy pode pedir
+//       para ativar a API do Cloud Scheduler, necessária para a
+//       função agendada — confirme a ativação quando perguntado.)
+//   2. Copiar a URL da NOVA função `excluirIgreja` no console do
+//      Firebase → Build → Functions e colar em
+//      `src/utils/igreja.js`, na constante `BACKEND_EXCLUSAO_URL`.
+//      Sem ela, o app não consegue pedir exclusão imediata ao
+//      servidor (a limpeza agendada diária continua funcionando).
+//   3. Conferir no console do Firebase → Build → Functions que as
+//      quatro funções existem: `mercadoPagoPagamentos`,
+//      `mercadoPagoWebhook`, `excluirIgreja` e
+//      `limpezaIgrejasExcluidas`.
+//
+// TESTE SEM APAGAR UMA IGREJA DE VERDADE:
+//   - Crie uma igreja de teste, agende a exclusão em Configurações
+//     e cancele antes do prazo: nada pode sumir e o login seguinte
+//     tem que mostrar a igreja normalmente (antes, o carregamento
+//     apagava a igreja quando o prazo vencia).
+//   - Para testar a exclusão de fato, use a igreja de teste com o
+//     prazo já vencido e force a execução da função agendada no
+//     console do Google Cloud → Cloud Scheduler → job da
+//     `limpezaIgrejasExcluidas` → "Forçar execução"; confira no log
+//     (`firebase functions:log`) e na coleção `auditoriaExclusoes`
+//     o que foi apagado. Ou chame a função `excluirIgreja` direto
+//     com a igreja de teste (só um admin dela consegue).
+//
+// NOVA FUNCIONALIDADE — Exclusão por inatividade (30 dias)
+// --------------------------------------------------------
+// A varredura diária `limpezaIgrejasExcluidas` também exclui igrejas
+// sem nenhuma movimentação há mais de DIAS_INATIVIDADE_EXCLUSAO dias
+// (abaixo), usando a mesma rotina `excluirIgrejaCompleta` (lotes,
+// auditoria em `auditoriaExclusoes`, motivo "inatividade_30_dias").
+// "Movimentação" é o registro mais recente da igreja em `registros`
+// (maior entre `createdAt`/`data`/`reg`); se a igreja não tiver
+// nenhum registro, vale a data de criação dela — ou seja, uma igreja
+// recém-criada tem 30 dias de carência. Igrejas com exclusão já
+// agendada (`exclusaoPrevistaEm`) seguem o caminho que já existe e
+// não passam pela regra de inatividade.
+// O prazo de 30 dias NÃO tem controle no app (`src/constants/appConfig.js`):
+// a ÚNICA fonte do prazo é a constante DIAS_INATIVIDADE_EXCLUSAO
+// abaixo, no servidor, onde a exclusão é executada. O aviso na
+// criação da igreja (tela de Configurações) mostra a regra em texto
+// direto ("30 dias"). Se o prazo aqui mudar um dia, o texto do aviso
+// precisa ser atualizado junto.
+// O usuário é avisado na criação da igreja (tela de Configurações).
+//
+// TESTE SEM APAGAR UMA IGREJA DE VERDADE:
+//   - Crie uma igreja de teste e não faça nenhuma movimentação nela:
+//     o log da varredura diária vai mostrar que ela seria excluída
+//     por inatividade (veja o passo a passo no fim deste arquivo e
+//     no relatório da entrega). Para testar a exclusão de fato sem
+//     esperar 30 dias, mude DIAS_INATIVIDADE_EXCLUSAO para 0 (zero)
+//     temporariamente, publique, force a execução e volte o valor
+//     para 30 antes de publicar de novo — só com igrejas de teste.
+
 const crypto = require("crypto");
 const { onRequest } = require("firebase-functions/v2/https");
+const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { defineSecret } = require("firebase-functions/params");
 const admin = require("firebase-admin");
 
@@ -89,6 +183,14 @@ const VALOR_RELATORIO_PIX = 1.0;
 const DIAS_LIBERACAO_RELATORIO = 15;
 const MS_POR_DIA = 24 * 60 * 60 * 1000;
 
+// Exclusão por inatividade (nova funcionalidade): igrejas sem nenhuma
+// movimentação por este prazo são excluídas pela varredura diária.
+// É a ÚNICA fonte do prazo (não existe constante equivalente no
+// appConfig — o servidor não lê o appConfig e o aviso na criação da
+// igreja mostra "30 dias" em texto direto). Se mudar o prazo aqui,
+// atualize o texto do aviso em `src/screens/Settings.js` junto.
+const DIAS_INATIVIDADE_EXCLUSAO = 30;
+
 // URL pública do webhook (a mesma configurada em
 // Mercado Pago Developers → Webhooks). Os pagamentos criados aqui
 // carregam essa URL, para o Mercado Pago avisar o webhook quando
@@ -102,6 +204,164 @@ function paraMs(valor) {
   if (typeof valor.toMillis === "function") return valor.toMillis();
   const n = Number(valor);
   return Number.isFinite(n) ? n : 0;
+}
+
+// ---------------------------------------------------------------------------
+// Exclusão de igreja — SÓ no servidor (correção 9).
+// ---------------------------------------------------------------------------
+// Coleções que guardam dados de uma igreja, todas com o campo
+// `igrejaId` no documento (confirmado no código do app). A coleção
+// `configuracoesCaixaQr` não está aqui porque o documento dela tem o
+// próprio `igrejaId` como ID — é apagada direto, abaixo.
+// A coleção `usuarios` NUNCA é apagada: o usuário pode pertencer a
+// outras igrejas.
+// O documento da igreja (`igrejas`) é apagado POR ÚLTIMO: se algo
+// falhar no meio, a igreja continua existindo (com a exclusão ainda
+// agendada) e a próxima execução retoma de onde parou.
+const COLECOES_POR_IGREJA = [
+  "registros",
+  "caixinhas",
+  "membros",
+  "despesasFixas",
+  "caixasQr",
+  "produtosQr",
+  "lixeira",
+  "gastosProjetados",
+  "acessosQr",
+];
+
+// Limite de escritas por batch do Firestore.
+const LIMITE_ESCRITAS_BATCH = 500;
+
+// Apaga todos os documentos de uma coleção cujo `igrejaId` seja o
+// informado, em lotes de até 500 escritas por batch. Devolve quantos
+// documentos foram apagados.
+async function apagarColecaoPorIgreja(nomeColecao, igrejaId) {
+  let apagados = 0;
+
+  for (;;) {
+    const snap = await db
+      .collection(nomeColecao)
+      .where("igrejaId", "==", igrejaId)
+      .limit(LIMITE_ESCRITAS_BATCH)
+      .get();
+
+    if (snap.empty) break;
+
+    const lote = db.batch();
+    snap.docs.forEach((d) => lote.delete(d.ref));
+    await lote.commit();
+    apagados += snap.size;
+
+    // Se veio menos que o limite, não há mais nada nesta coleção.
+    if (snap.size < LIMITE_ESCRITAS_BATCH) break;
+  }
+
+  return apagados;
+}
+
+// Apaga uma igreja por completo, no servidor. Rotina única usada pela
+// função agendada e pela exclusão manual — nunca pelo app direto.
+//   solicitadoPor: uid de quem pediu (ou o `exclusaoSolicitadaPor`
+//     gravado no agendamento) — só para a auditoria.
+//   motivo: "exclusao_agendada_vencida", "manual" ou "inatividade_30_dias".
+//   ultimaMovimentacaoEm: ms da última movimentação (só no motivo de
+//     inatividade) — vai para a auditoria, para saber por que a igreja
+//     foi considerada inativa.
+// É idempotente: se a igreja já não existir e não restar nenhum
+// documento dela, devolve `jaExcluida: true` sem apagar nada e sem
+// gravar outra auditoria. Se uma execução anterior parou no meio, a
+// próxima retoma e apaga o que restou.
+async function excluirIgrejaCompleta(igrejaId, { solicitadoPor = null, motivo = "manual", ultimaMovimentacaoEm = null } = {}) {
+  if (!igrejaId) {
+    throw new Error("Igreja não identificada.");
+  }
+
+  const igrejaRef = db.collection("igrejas").doc(String(igrejaId));
+  const igrejaSnap = await igrejaRef.get();
+  const igrejaExiste = igrejaSnap.exists;
+  const nomeIgreja = igrejaExiste
+    ? String(igrejaSnap.data()?.nome || "Igreja")
+    : null;
+
+  const contagemPorColecao = {};
+  let totalExcluidos = 0;
+
+  for (const nomeColecao of COLECOES_POR_IGREJA) {
+    const apagados = await apagarColecaoPorIgreja(nomeColecao, String(igrejaId));
+    contagemPorColecao[nomeColecao] = apagados;
+    totalExcluidos += apagados;
+  }
+
+  // `configuracoesCaixaQr` usa o próprio igrejaId como ID do documento.
+  const configQrRef = db.collection("configuracoesCaixaQr").doc(String(igrejaId));
+  const configQrSnap = await configQrRef.get();
+  if (configQrSnap.exists) {
+    await configQrRef.delete();
+    contagemPorColecao.configuracoesCaixaQr = 1;
+    totalExcluidos += 1;
+  } else {
+    contagemPorColecao.configuracoesCaixaQr = 0;
+  }
+
+  if (igrejaExiste) {
+    await igrejaRef.delete();
+    contagemPorColecao.igrejas = 1;
+    totalExcluidos += 1;
+  } else {
+    contagemPorColecao.igrejas = 0;
+  }
+
+  // Nada a apagar e igreja já inexistente: execução repetida — não
+  // grava auditoria duplicada.
+  if (!igrejaExiste && totalExcluidos === 0) {
+    return {
+      igrejaId: String(igrejaId),
+      nomeIgreja: null,
+      jaExcluida: true,
+      contagemPorColecao,
+      totalExcluidos: 0,
+    };
+  }
+
+  // Registro de auditoria da exclusão (coleção só do servidor).
+  await db.collection("auditoriaExclusoes").add({
+    igrejaId: String(igrejaId),
+    nomeIgreja,
+    solicitadoPor: solicitadoPor || null,
+    motivo,
+    excluidaEm: Date.now(),
+    ultimaMovimentacaoEm: ultimaMovimentacaoEm || null,
+    contagemPorColecao,
+    totalExcluidos,
+  });
+
+  console.log(
+    `Igreja ${igrejaId} excluída (${motivo}): ${totalExcluidos} documento(s) — ` +
+      JSON.stringify(contagemPorColecao)
+  );
+
+  return {
+    igrejaId: String(igrejaId),
+    nomeIgreja,
+    jaExcluida: false,
+    contagemPorColecao,
+    totalExcluidos,
+  };
+}
+
+// Verifica se o chamador é `admin` da igreja (membro em `membros`
+// com o uid dele e papel "admin"). Usado só pela exclusão manual.
+async function chamadorEhAdminDaIgreja(uid, igrejaId) {
+  if (!uid || !igrejaId) return false;
+  const snap = await db
+    .collection("membros")
+    .where("igrejaId", "==", String(igrejaId))
+    .where("uid", "==", String(uid))
+    .limit(1)
+    .get();
+  if (snap.empty) return false;
+  return snap.docs[0].data()?.papel === "admin";
 }
 
 // Valida a assinatura do Mercado Pago.
@@ -478,3 +738,254 @@ exports.mercadoPagoWebhook = onRequest(
     return res.status(200).send("OK");
   }
 );
+
+// ---------------------------------------------------------------------------
+// Exclusão por inatividade — NOVA FUNCIONALIDADE (correção 9).
+// ---------------------------------------------------------------------------
+// "Movimentação" de uma igreja é o registro mais recente dela em
+// `registros`: o maior valor entre `createdAt`, `data` e `reg` de cada
+// documento, convertido com `paraMs` (número, Date ou Timestamp do
+// Firestore). A leitura é uma varredura paginada (500 por página) e
+// não precisa de índice composto no Firestore — a varredura roda uma
+// vez por dia no servidor e a quantidade de registros por igreja é
+// pequena para este app. Se a igreja não tiver nenhum registro, a
+// data de criação dela conta como última atividade (carência de 30
+// dias para igrejas recém-criadas).
+
+// Data (ms) da última movimentação da igreja, ou 0 se ela não tiver
+// nenhum registro em `registros`.
+async function obterUltimaMovimentacaoMs(igrejaId) {
+  let ultima = 0;
+  let ultimoDoc = null;
+
+  for (;;) {
+    let consulta = db
+      .collection("registros")
+      .where("igrejaId", "==", String(igrejaId))
+      .limit(LIMITE_ESCRITAS_BATCH);
+    if (ultimoDoc) {
+      consulta = consulta.startAfter(ultimoDoc);
+    }
+
+    const snap = await consulta.get();
+    if (snap.empty) break;
+
+    for (const d of snap.docs) {
+      const dados = d.data() || {};
+      const candidato = Math.max(
+        paraMs(dados.createdAt),
+        paraMs(dados.data),
+        paraMs(dados.reg)
+      );
+      if (candidato > ultima) ultima = candidato;
+    }
+
+    ultimoDoc = snap.docs[snap.docs.length - 1];
+    if (snap.size < LIMITE_ESCRITAS_BATCH) break;
+  }
+
+  return ultima;
+}
+
+// Data (ms) de criação da igreja, a partir do documento em `igrejas`
+// (o app grava `createdAt` em milissegundos; os outros campos são
+// os mesmos que o app aceita ao ler a data de criação).
+function obterCriacaoIgrejaMs(dadosIgreja) {
+  const candidato =
+    dadosIgreja?.createdAt ??
+    dadosIgreja?.criadoEm ??
+    dadosIgreja?.dataCriacao ??
+    dadosIgreja?.reg ??
+    null;
+  return paraMs(candidato);
+}
+
+// Segunda fase da varredura diária: exclui igrejas sem nenhuma
+// movimentação há mais de DIAS_INATIVIDADE_EXCLUSAO dias. Igrejas
+// com exclusão já agendada (`exclusaoPrevistaEm`) são puladas —
+// elas seguem o caminho da fase 1 e não passam por aqui. Uma falha
+// numa igreja não impede as outras.
+async function excluirIgrejasInativas(agora) {
+  const limiteMs = DIAS_INATIVIDADE_EXCLUSAO * MS_POR_DIA;
+  let verificadas = 0;
+  let excluidas = 0;
+  let ultimoDoc = null;
+
+  for (;;) {
+    let consulta = db.collection("igrejas").limit(LIMITE_ESCRITAS_BATCH);
+    if (ultimoDoc) {
+      consulta = consulta.startAfter(ultimoDoc);
+    }
+
+    const snap = await consulta.get();
+    if (snap.empty) break;
+
+    for (const d of snap.docs) {
+      verificadas += 1;
+      const dados = d.data() || {};
+
+      // Exclusão já agendada: segue a fase 1, não a de inatividade.
+      if (paraMs(dados.exclusaoPrevistaEm) > 0) {
+        continue;
+      }
+
+      const ultimaMovimentacao = await obterUltimaMovimentacaoMs(d.id);
+      const ultimaAtividade =
+        ultimaMovimentacao > 0
+          ? ultimaMovimentacao
+          : obterCriacaoIgrejaMs(dados);
+      const diasSemMovimento =
+        ultimaAtividade > 0
+          ? Math.max(0, Math.floor((agora - ultimaAtividade) / MS_POR_DIA))
+          : 0;
+
+      if (ultimaAtividade <= 0 || agora - ultimaAtividade <= limiteMs) {
+        console.log(
+          `limpezaIgrejasExcluidas: igreja ${d.id} ativa ` +
+            `(${diasSemMovimento} dia(s) sem movimento) — mantida.`
+        );
+        continue;
+      }
+
+      try {
+        await excluirIgrejaCompleta(d.id, {
+          solicitadoPor: "limpeza_inatividade",
+          motivo: "inatividade_30_dias",
+          ultimaMovimentacaoEm: ultimaMovimentacao > 0 ? ultimaMovimentacao : null,
+        });
+        excluidas += 1;
+      } catch (error) {
+        // Não interrompe a varredura: a igreja fica para a próxima
+        // execução diária.
+        console.error(`Erro ao excluir igreja inativa ${d.id} na limpeza:`, error);
+      }
+    }
+
+    ultimoDoc = snap.docs[snap.docs.length - 1];
+    if (snap.size < LIMITE_ESCRITAS_BATCH) break;
+  }
+
+  console.log(
+    `limpezaIgrejasExcluidas: inatividade — ${verificadas} igreja(s) verificada(s), ${excluidas} excluída(s) por inatividade.`
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Exclusão de igreja — agendada + manual (correção 9).
+// ---------------------------------------------------------------------------
+// Varredura diária das exclusões de igreja.
+// Roda todo dia às 03:00 (horário de Brasília), em duas fases:
+//   Fase 1 — exclusões agendadas que venceram (correção 9).
+//   Fase 2 — igrejas sem movimentação há mais de
+//     DIAS_INATIVIDADE_EXCLUSAO dias (nova funcionalidade).
+// Uma falha numa igreja não impede as outras (cada uma tem seu
+// próprio try/catch). Nenhuma leitura do app dispara exclusão.
+exports.limpezaIgrejasExcluidas = onSchedule(
+  { schedule: "0 3 * * *", timeZone: "America/Sao_Paulo" },
+  async () => {
+    const agora = Date.now();
+
+    // Fase 1 — exclusões agendadas que venceram.
+    const snap = await db
+      .collection("igrejas")
+      .where("exclusaoPrevistaEm", "<=", agora)
+      .get();
+
+    if (snap.empty) {
+      console.log("limpezaIgrejasExcluidas: nenhuma igreja com exclusão vencida.");
+    } else {
+      console.log(
+        `limpezaIgrejasExcluidas: ${snap.size} igreja(s) com exclusão vencida.`
+      );
+
+      for (const d of snap.docs) {
+        const dados = d.data() || {};
+        try {
+          await excluirIgrejaCompleta(d.id, {
+            solicitadoPor: dados.exclusaoSolicitadaPor || "agendamento",
+            motivo: "exclusao_agendada_vencida",
+          });
+        } catch (error) {
+          // Não interrompe a varredura: a igreja fica para a próxima
+          // execução diária (o prazo continua vencido).
+          console.error(`Erro ao excluir igreja ${d.id} na limpeza:`, error);
+        }
+      }
+    }
+
+    // Fase 2 — exclusão por inatividade.
+    await excluirIgrejasInativas(agora);
+  }
+);
+
+// POST / — exclusão imediata e manual de uma igreja.
+// Corpo: { igrejaId }.
+// Header: Authorization: Bearer <ID token do Firebase do usuário>.
+// Só um `admin` da igreja consegue excluir; qualquer outra pessoa
+// recebe 403 e nada é apagado. O app (`src/utils/igreja.js`) chama
+// esta função — ele nunca mais apaga documentos de igreja direto.
+exports.excluirIgreja = onRequest(async (req, res) => {
+  res.set("Access-Control-Allow-Origin", "*");
+  res.set("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  res.set("Access-Control-Allow-Methods", "POST, OPTIONS");
+  if (req.method === "OPTIONS") {
+    return res.status(204).send("");
+  }
+
+  if (req.method !== "POST") {
+    return res.status(405).json({ erro: "Use POST." });
+  }
+
+  const igrejaId = String(req.body?.igrejaId || "").trim();
+  if (!igrejaId) {
+    return res.status(400).json({ erro: "Igreja não identificada." });
+  }
+
+  // 1. Autentica o chamador pelo ID token do Firebase.
+  const authHeader = String(req.headers.authorization || "");
+  const token = authHeader.startsWith("Bearer ")
+    ? authHeader.slice("Bearer ".length).trim()
+    : "";
+  if (!token) {
+    return res.status(401).json({ erro: "Não autenticado." });
+  }
+
+  let uid;
+  try {
+    const decodificado = await admin.auth().verifyIdToken(token);
+    uid = decodificado?.uid;
+  } catch (error) {
+    console.warn("excluirIgreja: token inválido.", error?.message || error);
+    return res.status(401).json({ erro: "Não autenticado." });
+  }
+  if (!uid) {
+    return res.status(401).json({ erro: "Não autenticado." });
+  }
+
+  // 2. Só um admin da igreja pode excluir.
+  try {
+    const ehAdmin = await chamadorEhAdminDaIgreja(uid, igrejaId);
+    if (!ehAdmin) {
+      console.warn(`excluirIgreja: usuário ${uid} não é admin da igreja ${igrejaId}.`);
+      return res.status(403).json({ erro: "Apenas administradores da igreja podem excluí-la." });
+    }
+
+    // 3. Exclui no servidor (rotina única, idempotente).
+    const resultado = await excluirIgrejaCompleta(igrejaId, {
+      solicitadoPor: uid,
+      motivo: "manual",
+    });
+
+    return res.status(200).json({
+      ok: true,
+      jaExcluida: resultado.jaExcluida,
+      igrejaId: resultado.igrejaId,
+      nomeIgreja: resultado.nomeIgreja,
+      totalExcluidos: resultado.totalExcluidos,
+      contagemPorColecao: resultado.contagemPorColecao,
+    });
+  } catch (error) {
+    console.error(`Erro ao excluir igreja ${igrejaId}:`, error);
+    return res.status(500).json({ erro: "Não foi possível excluir a igreja." });
+  }
+});

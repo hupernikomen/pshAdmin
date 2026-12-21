@@ -5,6 +5,12 @@
  * - Suporta forma de recebimento (Pix ou Espécie) nas entradas, vinculação de ministérios,
  *   seleção de caixinhas elegíveis via Picker após o valor e upload de recibos.
  * - Trata preenchimento automático caso o lançamento venha de uma projeção de gastos ou vencimento.
+ * - MELHORIA PICKER CAIXINHA (21/12/2026, pedida pelo Wilson): o picker de
+ *   caixinha de origem aparece com debounce (~500ms após a última tecla) e
+ *   animação suave (LayoutAnimation, mesmo padrão de SwipeCard.js), sem dar
+ *   "pulos" na tela enquanto o usuário digita o valor; e a tela garante que
+ *   as caixinhas estejam carregadas ao abrir, para o picker não sumir por
+ *   lista vazia. Nenhuma regra de negócio mudou.
  */
 import { useState, useEffect, useMemo, useRef } from "react";
 import {
@@ -16,17 +22,29 @@ import {
   Platform,
   KeyboardAvoidingView,
   Keyboard,
+  LayoutAnimation,
+  UIManager,
 } from "react-native";
+
+// LayoutAnimation precisa ser habilitado no Android (mesmo padrão de
+// src/componentes/SwipeCard.js); sem isso a animação do picker não roda.
+if (
+  Platform.OS === "android" &&
+  UIManager.setLayoutAnimationEnabledExperimental
+) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
 import { useTheme, useNavigation, useRoute } from "@react-navigation/native";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { launchImageLibrary } from "react-native-image-picker";
 import { db } from "../firebaseConnection";
 import {
   collection,
-  addDoc,
   deleteDoc,
   doc,
   getDoc,
+  increment,
+  runTransaction,
   updateDoc,
 } from "firebase/firestore";
 import Load from "../componentes/Load";
@@ -141,17 +159,21 @@ export default function Registro() {
   const route = useRoute();
   const scrollViewRef = useRef(null);
 
+  // Guarda do carregamento das caixinhas na abertura (melhoria picker):
+  // garante que o efeito de carga rode no máximo uma vez por montagem.
+  const caixinhasVerificadasRef = useRef(false);
+
   // 👈 Consumindo do FinanceiroContext
   const {
     setAviso,
     load,
     setLoad,
+    financasProntas,
     HistoricoMovimentos,
     ResumoFinanceiro,
     CarregarDespesasFixas,
     caixinhas,
     saldoDisponivel,
-    RetirarDaCaixinha,
     CarregarCaixinhas,
     formatoMoeda,
   } = useFinanceiro();
@@ -267,6 +289,21 @@ export default function Registro() {
     return () => sub.remove();
   }, []);
 
+  // MELHORIA PICKER CAIXINHA — garante que a lista de caixinhas esteja
+  // carregada quando a tela abre. O FinanceiroContext carrega as caixinhas
+  // quando a igreja ativa muda, mas se a tela abrir antes disso terminar
+  // (ou se a carga inicial falhar), `caixinhas` chega vazia aqui e o picker
+  // nunca aparece. Só recarrega quando a carga inicial já terminou
+  // (`financasProntas`) e a lista continua vazia — se já houver caixinhas,
+  // não recarrega à toa.
+  useEffect(() => {
+    if (!financasProntas || caixinhasVerificadasRef.current) return;
+    caixinhasVerificadasRef.current = true;
+    if ((caixinhas || []).length === 0) {
+      CarregarCaixinhas?.();
+    }
+  }, [financasProntas, caixinhas, CarregarCaixinhas]);
+
   const isSaida = tipoMovimento === "saida";
   const listaTipos = isSaida ? CONDICOES_PAGAMENTO : TIPOS_ENTRADA;
   const igrejaId = getIgrejaId?.() || igrejaAtiva?.id || null;
@@ -296,20 +333,51 @@ export default function Registro() {
     return totalNum > 0 ? totalNum : 0;
   }, [tipo, previewParcela, totalNum]);
 
+  // MELHORIA PICKER CAIXINHA — valor de referência com debounce: o valor ao
+  // vivo muda a cada tecla digitada e faria o picker piscar (aparecer e
+  // sumir) enquanto o usuário digita. A elegibilidade e a visibilidade do
+  // picker usam este valor, atualizado só ~500ms após a última tecla. O
+  // salvamento e a validação final continuam usando o valor ao vivo
+  // (`totalNum`/`previewParcela`) — a validação de saldo insuficiente em
+  // `salvarRegistroComDebito` não muda.
+  const [valorReferenciaDebounced, setValorReferenciaDebounced] =
+    useState(0);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setValorReferenciaDebounced(valorReferenciaCaixinha);
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [valorReferenciaCaixinha]);
+
   const caixinhasElegiveis = useMemo(() => {
-    if (tipoMovimento !== "saida" || !(valorReferenciaCaixinha > 0)) {
+    if (tipoMovimento !== "saida" || !(valorReferenciaDebounced > 0)) {
       return [];
     }
     return (caixinhas || []).filter((c) => {
       const saldo = Number(c.valor) || 0;
-      return saldo > 0 && saldo + 0.001 >= valorReferenciaCaixinha;
+      return saldo > 0 && saldo + 0.001 >= valorReferenciaDebounced;
     });
-  }, [caixinhas, tipoMovimento, valorReferenciaCaixinha]);
+  }, [caixinhas, tipoMovimento, valorReferenciaDebounced]);
 
   const mostrarPickerCaixinha =
     tipoMovimento === "saida" &&
-    valorReferenciaCaixinha > 0 &&
+    valorReferenciaDebounced > 0 &&
     caixinhasElegiveis.length > 0;
+
+  // MELHORIA PICKER CAIXINHA — visibilidade animada: `pickerVisivel`
+  // espelha `mostrarPickerCaixinha`, mas a troca é animada com
+  // LayoutAnimation (mesmo padrão de `src/componentes/SwipeCard.js`), para o
+  // campo deslizar/aparecer de forma suave em vez de empurrar o resto da
+  // tela de repente. É `pickerVisivel` que decide a renderização do
+  // `<AppPicker>` abaixo.
+  const [pickerVisivel, setPickerVisivel] = useState(false);
+
+  useEffect(() => {
+    if (mostrarPickerCaixinha === pickerVisivel) return;
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setPickerVisivel(mostrarPickerCaixinha);
+  }, [mostrarPickerCaixinha, pickerVisivel]);
 
   useEffect(() => {
     if (!tipoMovimento) return;
@@ -326,7 +394,10 @@ export default function Registro() {
       return;
     }
 
-    if (!mostrarPickerCaixinha) {
+    // Observa a visibilidade efetiva do picker (debounce + animação): quando
+    // ele some, a seleção é limpa para nunca ficar inconsistente com a
+    // elegibilidade.
+    if (!pickerVisivel) {
       setOrigemPagamento("geral");
       setCaixinhaId(null);
       return;
@@ -339,7 +410,7 @@ export default function Registro() {
         setOrigemPagamento("geral");
       }
     }
-  }, [tipoMovimento, mostrarPickerCaixinha, caixinhaId, caixinhasElegiveis]);
+  }, [tipoMovimento, pickerVisivel, caixinhaId, caixinhasElegiveis]);
 
   function escolherTipo(t) {
     setTipo(t);
@@ -423,11 +494,64 @@ export default function Registro() {
     return true;
   }
 
-  async function debitarOrigemSeSaida(valorPagoAgora) {
-    if (tipoMovimento !== "saida") return;
-    if (origemPagamento === "caixinha" && caixinhaId && valorPagoAgora > 0) {
-      await RetirarDaCaixinha(caixinhaId, valorPagoAgora);
-    }
+  // CORREÇÃO 7 — cria o registro e debita a caixinha de origem na MESMA
+  // transação do Firestore: não existe mais registro sem débito nem
+  // débito sem registro. Se o débito falhar (caixinha sem saldo), a
+  // criação do registro é revertida junto. O upload do recibo continua
+  // fora da transação (o Storage não participa de transação do
+  // Firestore) e acontece antes, como já acontecia.
+  async function salvarRegistroComDebito(payloadRegistro, valorPagoAgora) {
+    const precisaDebitar =
+      tipoMovimento === "saida" &&
+      origemPagamento === "caixinha" &&
+      caixinhaId &&
+      valorPagoAgora > 0;
+
+    const registroRef = doc(collection(db, "registros"));
+    const movimentoRef = precisaDebitar
+      ? doc(collection(db, "registros"))
+      : null;
+
+    await runTransaction(db, async (tx) => {
+      tx.set(registroRef, payloadRegistro);
+
+      if (!precisaDebitar) return;
+
+      const cxRef = doc(db, "caixinhas", caixinhaId);
+      const cxSnap = await tx.get(cxRef);
+      if (!cxSnap.exists()) throw new Error("Caixinha não encontrada.");
+
+      const dadosCx = cxSnap.data() || {};
+      const atual = Number(dadosCx.valor) || 0;
+      if (valorPagoAgora > atual + 0.001) {
+        throw new Error("Saldo insuficiente na caixinha.");
+      }
+
+      tx.update(cxRef, { valor: increment(-valorPagoAgora) });
+
+      const agora = Date.now();
+      const nomeCaixinha = String(dadosCx.nome || "Caixinha").trim();
+      tx.set(movimentoRef, {
+        igrejaId,
+        idUsuario: uid,
+        tipoMovimento: "caixinha",
+        tipoRegistro: "caixinha",
+        isCaixinha: true,
+        acaoCaixinha: "retirar",
+        caixinhaId,
+        nomeCaixinha,
+        caixinhaNome: nomeCaixinha,
+        tipo: "Caixinha",
+        descricao: `Retirada · ${nomeCaixinha}`,
+        valor: arred(valorPagoAgora),
+        valorTotal: arred(valorPagoAgora),
+        data: agora,
+        reg: agora,
+        createdAt: agora,
+      });
+    });
+
+    return registroRef.id;
   }
 
   async function removerProjecaoVinculada() {
@@ -644,7 +768,7 @@ export default function Registro() {
           valorEfetivo: montado.valorPagoTotal,
         });
 
-        await addDoc(collection(db, "registros"), {
+        await salvarRegistroComDebito({
           igrejaId,
           idUsuario: uid,
           tipoMovimento: "saida",
@@ -674,9 +798,7 @@ export default function Registro() {
           projecaoId,
           reg: Date.now(),
           createdAt: Date.now(),
-        });
-
-        await debitarOrigemSeSaida(montado.valorPagoTotal);
+        }, montado.valorPagoTotal);
         await baixarOrigemVinculada({
           valorPagoAgora: montado.valorPagoTotal,
           dataPagTs: inicioDoDia(data),
@@ -780,8 +902,7 @@ export default function Registro() {
         base.ministerio = ministerio || null;
       }
 
-      await addDoc(collection(db, "registros"), base);
-      await debitarOrigemSeSaida(parcial);
+      await salvarRegistroComDebito(base, parcial);
       await baixarOrigemVinculada({
         valorPagoAgora: parcial,
         dataPagTs: inicioDoDia(data),
@@ -1041,7 +1162,7 @@ export default function Registro() {
                 </>
               )}
 
-              {mostrarPickerCaixinha && (
+              {pickerVisivel && (
                 <AppPicker
                   label="Caixinha de origem (opcional)"
                   value={caixinhaId}

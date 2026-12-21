@@ -34,6 +34,14 @@ import AppTextInput from "../componentes/AppTextInput";
 const DIAS_EXCLUSAO = PLAN_CONFIG.DIAS_EXCLUSAO_IGREJA || 3;
 const MS_DIAS_EXCLUSAO = DIAS_EXCLUSAO * 24 * 60 * 60 * 1000;
 
+// ATENÇÃO (exclusão por inatividade, correção 9): o "30 dias" dos
+// avisos abaixo está em TEXTO DIRETO, sem ler nenhuma constante do
+// AppConfig — por decisão do Wilson, o prazo não tem controle no
+// appConfig porque nada lá o usaria. A ÚNICA fonte do prazo é
+// DIAS_INATIVIDADE_EXCLUSAO em `functions/index.js` (lado do
+// servidor, onde a exclusão é executada). Se o prazo no servidor
+// mudar um dia, o texto dos avisos precisa ser atualizado junto.
+
 function formatarData(ts) {
   if (!ts) return "—";
   return new Date(ts).toLocaleDateString("pt-BR");
@@ -440,7 +448,7 @@ export default function Configuracoes() {
 
     showAlert({
       title: "Agendar exclusão",
-      message: `A igreja "${nomeIg}" será excluída permanentemente em ${DIAS_EXCLUSAO} dias (${prevista}).\n\nAté lá você pode cancelar a exclusão. Depois dessa data, registros, caixinhas e membros serão apagados e você poderá criar uma nova Igreja.`,
+      message: `A igreja "${nomeIg}" será excluída permanentemente em ${DIAS_EXCLUSAO} dias (${prevista}).\n\nAté lá você pode cancelar a exclusão. Depois dessa data, todos os dados da igreja serão apagados do servidor (registros, caixinhas, membros, despesas fixas, vendas e QR, projeções e lixeira) e você poderá criar uma nova Igreja.`,
       buttons: [
         { text: "Cancelar", style: "cancel" },
         {
@@ -610,6 +618,36 @@ export default function Configuracoes() {
             </AppText>
           )}
         </TouchableOpacity>
+
+        <View
+          style={[
+            styles.warningBanner,
+            {
+              backgroundColor: dark ? "#3e2723" : "#FFF3E0",
+            },
+          ]}
+        >
+          <AppText
+            variant="bold"
+            style={[
+              styles.warningTitle,
+              { color: dark ? "#FFB74D" : "#E65100" },
+            ]}
+          >
+            Atenção: exclusão por inatividade
+          </AppText>
+          <AppText
+            variant="regular"
+            style={[
+              styles.warningText,
+              { color: dark ? "#FFCCBC" : "#BF360C" },
+            ]}
+          >
+            Igrejas sem nenhuma movimentação por 30 dias são excluídas
+            automaticamente, junto com todos os dados. Faça ao menos um
+            lançamento de tempos em tempos para manter a igreja ativa.
+          </AppText>
+        </View>
       </ScrollView>
     );
   }
@@ -889,33 +927,43 @@ export default function Configuracoes() {
                 </AppText>
               </>
             ) : (
-              <TouchableOpacity
-                style={[
-                  styles.deleteBtn,
-                  {
-                    backgroundColor: colors.card,
-                    borderColor: dark ? "#5d1f1f" : "#ffcdd2",
-                  },
-                  processandoExclusao && { opacity: 0.6 },
-                ]}
-                onPress={pedirAgendarExclusao}
-                disabled={processandoExclusao}
-                activeOpacity={0.85}
-              >
-                {processandoExclusao ? (
-                  <ActivityIndicator color={colors.negativo || "#C62828"} />
-                ) : (
-                  <AppText
-                    variant="medium"
-                    style={[
-                      styles.deleteBtnText,
-                      { color: colors.negativo || "#C62828" },
-                    ]}
-                  >
-                    Excluir igreja em {DIAS_EXCLUSAO} dias
-                  </AppText>
-                )}
-              </TouchableOpacity>
+              <>
+                <TouchableOpacity
+                  style={[
+                    styles.deleteBtn,
+                    {
+                      backgroundColor: colors.card,
+                      borderColor: dark ? "#5d1f1f" : "#ffcdd2",
+                    },
+                    processandoExclusao && { opacity: 0.6 },
+                  ]}
+                  onPress={pedirAgendarExclusao}
+                  disabled={processandoExclusao}
+                  activeOpacity={0.85}
+                >
+                  {processandoExclusao ? (
+                    <ActivityIndicator color={colors.negativo || "#C62828"} />
+                  ) : (
+                    <AppText
+                      variant="medium"
+                      style={[
+                        styles.deleteBtnText,
+                        { color: colors.negativo || "#C62828" },
+                      ]}
+                    >
+                      Excluir igreja em {DIAS_EXCLUSAO} dias
+                    </AppText>
+                  )}
+                </TouchableOpacity>
+
+                <AppText
+                  variant="regular"
+                  style={[styles.deleteHint, { color: muted }]}
+                >
+                  Igrejas sem nenhuma movimentação por 30 dias também são
+                  excluídas automaticamente, junto com todos os dados.
+                </AppText>
+              </>
             )}
           </View>
         )}
@@ -941,7 +989,7 @@ export default function Configuracoes() {
           >
             <Pressable
               style={[styles.modalCard, { backgroundColor: colors.card }]}
-              onPress={() => {}}
+              onPress={() => { }}
             >
               <AppText
                 variant="bold"
@@ -956,6 +1004,14 @@ export default function Configuracoes() {
               >
                 A igreja atual continuará agendada para exclusão até o prazo
                 previsto.
+              </AppText>
+
+              <AppText
+                variant="regular"
+                style={[styles.modalSub, { color: muted }]}
+              >
+                Atenção: igrejas sem nenhuma movimentação por 30 dias são
+                excluídas automaticamente, junto com todos os dados.
               </AppText>
 
               <AppTextInput
@@ -1014,7 +1070,7 @@ export default function Configuracoes() {
     </>
   );
 }
- 
+
 const styles = StyleSheet.create({
   container: {
     flex: 1,

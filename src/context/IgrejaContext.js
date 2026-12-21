@@ -23,7 +23,6 @@ import {
 } from "firebase/firestore";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AuthContext } from "./AuthContext";
-import { excluirIgrejaDefinitivo } from "../utils/igreja";
 import { agendarNotificacaoDoSistema } from "../services/notificacoes";
 import { PLAN_CONFIG } from "../constants/appConfig";
 
@@ -277,7 +276,6 @@ export function IgrejaProvider({ children }) {
         })
       );
 
-      const agora = Date.now();
       const lista = [];
 
       for (const m of membros) {
@@ -290,14 +288,12 @@ export function IgrejaProvider({ children }) {
           const exclusaoPrevistaEm = Number(data.exclusaoPrevistaEm) || 0;
           const exclusaoAgendadaEm = Number(data.exclusaoAgendadaEm) || 0;
 
-          if (exclusaoPrevistaEm > 0 && exclusaoPrevistaEm <= agora) {
-            try {
-              await excluirIgrejaDefinitivo(m.igrejaId);
-            } catch (eDel) {
-              console.log("Erro exclusão definitiva igreja:", m.igrejaId, eDel);
-            }
-            continue;
-          }
+          // CORREÇÃO 9 — nenhuma leitura apaga igreja. Antes, uma igreja
+          // com `exclusaoPrevistaEm` vencida era apagada aqui mesmo,
+          // durante o carregamento (sem confirmação, no login). Agora
+          // ela continua na lista, com o estado "exclusão agendada"
+          // (a tela de Configurações já mostra isso), e a exclusão de
+          // fato é feita só no servidor, pela função agendada diária.
 
           lista.push({
             igrejaId: m.igrejaId,

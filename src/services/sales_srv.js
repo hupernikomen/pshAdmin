@@ -11,6 +11,7 @@ import {
   increment,
   limit,
   query,
+  runTransaction,
   setDoc,
   updateDoc,
   where,
@@ -1178,16 +1179,21 @@ export async function aprovarOuRejeitarCaixaQr({
   const caixaRef = doc(db, "caixasQr", caixa.id);
 
   if (acao === "rejeitar") {
-    await deleteDoc(caixaRef);
-    return { status: "rejeitado", totalConfirmado: 0, qtdDepois: 0 };
+    // CORREÇÃO 7 — a rejeição verifica o status dentro da transação:
+    // um caixa já aprovado não pode mais ser excluído, e rejeitar um
+    // caixa que já foi excluído não dá erro (idempotente).
+    return await runTransaction(db, async (tx) => {
+      const snap = await tx.get(caixaRef);
+      if (!snap.exists()) {
+        return { status: "rejeitado", totalConfirmado: 0, qtdDepois: 0 };
+      }
+      if (snap.data()?.status === "aprovado") {
+        throw new Error("Caixa já aprovado e lançado no financeiro.");
+      }
+      tx.delete(caixaRef);
+      return { status: "rejeitado", totalConfirmado: 0, qtdDepois: 0 };
+    });
   }
-
-  const totalEspecie = arredondarDois(caixa.totalEspecie);
-  const totalPix = arredondarDois(caixa.totalPix);
-  const totalConfirmado = arredondarDois(totalEspecie + totalPix);
-  const lancamentosDepois = Array.isArray(caixa.lancamentosDepois)
-    ? caixa.lancamentosDepois
-    : [];
 
   const dataHoje = new Date(agora);
   const dataHojeTs = tsDoDia(dataHoje);
@@ -1198,93 +1204,136 @@ export async function aprovarOuRejeitarCaixaQr({
   );
   const dataPrazo30DiasTs = tsDoDia(dataPrazo30Dias);
 
-  if (totalConfirmado > 0) {
-    const detalhesForma = [
-      totalEspecie > 0
-        ? `Espécie ${totalEspecie.toLocaleString("pt-BR", {
-            style: "currency",
-            currency: "BRL",
-          })}`
-        : null,
-      totalPix > 0
-        ? `PIX ${totalPix.toLocaleString("pt-BR", {
-            style: "currency",
-            currency: "BRL",
-          })}`
-        : null,
-    ]
-      .filter(Boolean)
-      .join(" + ");
+  // Nome resolvido ANTES da transação (lê `acessosQr`, fora dela).
+  const nomeRefCaixa = await resolverNomeCaixaLiberacaoQr(caixa);
 
-    const nomeRefCaixa = await resolverNomeCaixaLiberacaoQr(caixa);
+  // CORREÇÃO 7 — a aprovação inteira (lançamento de entrada, contas
+  // "A receber" e marcação do caixa como aprovado) acontece numa única
+  // transação, lendo o status atual do caixa dentro dela: aprovar o
+  // mesmo caixa duas vezes não duplica os lançamentos — a segunda
+  // chamada só devolve o resultado da primeira, sem escrever nada.
+  return await runTransaction(db, async (tx) => {
+    const snap = await tx.get(caixaRef);
+    if (!snap.exists()) {
+      throw new Error("Caixa não encontrado para aprovação.");
+    }
 
-    await addDoc(collection(db, "registros"), {
-      igrejaId: caixa.igrejaId,
-      idUsuario: userId,
-      tipoMovimento: "entrada",
-      tipo: "Vendas",
-      descricao: `Fechamento de ${nomeRefCaixa}`,
-      observacao: `${detalhesForma}`,
-      valorTotal: totalConfirmado,
-      valorRecebidoTotal: totalConfirmado,
-      valoresRecebidos: [
-        {
-          id: `cx_${caixa.id}_${agora}`,
-          valor: totalConfirmado,
-          data: dataHojeTs,
-        },
-      ],
-      status: "quitada",
-      origemCaixaQrId: caixa.id,
-      data: dataHojeTs,
-      reg: agora,
-      createdAt: agora,
+    const dados = snap.data() || {};
+
+    if (dados.status === "aprovado") {
+      const totalJa = arredondarDois(
+        arredondarDois(dados.totalEspecie) + arredondarDois(dados.totalPix)
+      );
+      const qtdDepoisJa = (
+        Array.isArray(dados.lancamentosDepois) ? dados.lancamentosDepois : []
+      ).filter((l) => arredondarDois(l?.total) > 0).length;
+      return {
+        status: "aprovado",
+        totalConfirmado: totalJa,
+        qtdDepois: qtdDepoisJa,
+        jaAprovado: true,
+      };
+    }
+
+    if (dados.status !== STATUS_CAIXA_AGUARDANDO_APROVACAO) {
+      throw new Error("Caixa não está aguardando aprovação.");
+    }
+
+    // Totais lidos do documento atualizado do banco, não do objeto
+    // recebido (que pode estar desatualizado).
+    const totalEspecie = arredondarDois(dados.totalEspecie);
+    const totalPix = arredondarDois(dados.totalPix);
+    const totalConfirmado = arredondarDois(totalEspecie + totalPix);
+    const lancamentosDepois = Array.isArray(dados.lancamentosDepois)
+      ? dados.lancamentosDepois
+      : [];
+
+    if (totalConfirmado > 0) {
+      const detalhesForma = [
+        totalEspecie > 0
+          ? `Espécie ${totalEspecie.toLocaleString("pt-BR", {
+              style: "currency",
+              currency: "BRL",
+            })}`
+          : null,
+        totalPix > 0
+          ? `PIX ${totalPix.toLocaleString("pt-BR", {
+              style: "currency",
+              currency: "BRL",
+            })}`
+          : null,
+      ]
+        .filter(Boolean)
+        .join(" + ");
+
+      tx.set(doc(collection(db, "registros")), {
+        igrejaId: dados.igrejaId || caixa.igrejaId,
+        idUsuario: userId,
+        tipoMovimento: "entrada",
+        tipo: "Vendas",
+        descricao: `Fechamento de ${nomeRefCaixa}`,
+        observacao: `${detalhesForma}`,
+        valorTotal: totalConfirmado,
+        valorRecebidoTotal: totalConfirmado,
+        valoresRecebidos: [
+          {
+            id: `cx_${caixa.id}_${agora}`,
+            valor: totalConfirmado,
+            data: dataHojeTs,
+          },
+        ],
+        status: "quitada",
+        origemCaixaQrId: caixa.id,
+        data: dataHojeTs,
+        reg: agora,
+        createdAt: agora,
+      });
+    }
+
+    let qtdDepoisCriados = 0;
+    for (let idx = 0; idx < lancamentosDepois.length; idx++) {
+      const lanc = lancamentosDepois[idx] || {};
+      const valorLanc = arredondarDois(lanc.total);
+      if (valorLanc <= 0) continue;
+
+      const comprador = String(lanc.nomeComprador || "Comprador").trim();
+      const resumoItens =
+        Array.isArray(lanc.itens) && lanc.itens.length > 0
+          ? lanc.itens.map((it) => `${it.quantidade || 1}x ${it.nome}`).join(", ")
+          : "Venda caixa QR";
+
+      const tsItem = agora + idx + 1;
+      tx.set(doc(collection(db, "registros")), {
+        igrejaId: dados.igrejaId || caixa.igrejaId,
+        idUsuario: userId,
+        tipoMovimento: "entrada",
+        tipo: "A receber",
+        descricao: `${comprador} · ${resumoItens}`,
+        nomeComprador: comprador,
+        valorTotal: valorLanc,
+        valorRecebidoTotal: 0,
+        valoresRecebidos: [],
+        status: "aberta",
+        origemCaixaQrId: caixa.id,
+        origemLancamentoId: lanc.id || null,
+        data: dataPrazo30DiasTs,
+        reg: tsItem,
+        createdAt: tsItem,
+      });
+      qtdDepoisCriados += 1;
+    }
+
+    tx.update(caixaRef, {
+      status: "aprovado",
+      aprovadoEm: agora,
+      aprovadoPor: userId,
+      atualizadoEm: agora,
     });
-  }
 
-  let qtdDepoisCriados = 0;
-  for (let idx = 0; idx < lancamentosDepois.length; idx++) {
-    const lanc = lancamentosDepois[idx] || {};
-    const valorLanc = arredondarDois(lanc.total);
-    if (valorLanc <= 0) continue;
-
-    const comprador = String(lanc.nomeComprador || "Comprador").trim();
-    const resumoItens =
-      Array.isArray(lanc.itens) && lanc.itens.length > 0
-        ? lanc.itens.map((it) => `${it.quantidade || 1}x ${it.nome}`).join(", ")
-        : "Venda caixa QR";
-
-    const tsItem = agora + idx + 1;
-    await addDoc(collection(db, "registros"), {
-      igrejaId: caixa.igrejaId,
-      idUsuario: userId,
-      tipoMovimento: "entrada",
-      tipo: "A receber",
-      descricao: `${comprador} · ${resumoItens}`,
-      nomeComprador: comprador,
-      valorTotal: valorLanc,
-      valorRecebidoTotal: 0,
-      valoresRecebidos: [],
-      status: "aberta",
-      origemCaixaQrId: caixa.id,
-      origemLancamentoId: lanc.id || null,
-      data: dataPrazo30DiasTs,
-      reg: tsItem,
-      createdAt: tsItem,
-    });
-    qtdDepoisCriados += 1;
-  }
-
-  await updateDoc(caixaRef, {
-    status: "aprovado",
-    aprovadoEm: agora,
-    aprovadoPor: userId,
-    atualizadoEm: agora,
+    return {
+      status: "aprovado",
+      totalConfirmado,
+      qtdDepois: qtdDepoisCriados,
+    };
   });
-
-  return {
-    status: "aprovado",
-    totalConfirmado,
-    qtdDepois: qtdDepoisCriados,
-  };
 }

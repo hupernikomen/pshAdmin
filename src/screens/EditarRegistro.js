@@ -9,6 +9,7 @@
  *   — regras verificadas aqui em carregar(), salvar() e confirmarExcluir(),
  *   para não bastar abrir a tela direto com qualquer id (correções 6 e 12).
  * - Trata o recálculo automático de parcelas e alinhamento de datas em pagamentos parciais.
+ * - Valores pagos/recebidos nunca são reescritos pela edição do total: só o pagamento único que é o total muda junto; parcelas pagas mantêm valor e data, e o total pago é a soma real dos pagamentos (correção 8).
  * - Gerencia a exclusão segura do registro, incluindo estorno de valores para caixinhas e remoção de recibos na nuvem.
  */
 import { useEffect, useState } from "react";
@@ -64,9 +65,11 @@ import {
   parseNumero,
   tsParaDate,
   formatarData,
-  alinharDatasLista,
   alinharParcelasPagas,
   recalcularParcelas,
+  ajustarListaPagamentos,
+  somarValoresLista,
+  somarParcelasPagas,
   simularSaldoLivreAposEdicao,
   devolverParaCaixinhas,
   removerReciboDoStorage,
@@ -417,12 +420,35 @@ export default function EditarRegistro() {
     const pagoAtual =
       Number(item.valorPagoTotal || item.valorRecebidoTotal || 0) || 0;
 
-    const ehQuitadoSimples =
-      (!item.parcelas || item.parcelas.length === 0) &&
-      (item.status === "quitada" ||
-        pagoAtual >= Number(item.valorTotal || 0) * 0.99);
+    // CORREÇÃO 8 — o já pago é o MAIOR entre as três visões do mesmo
+    // dinheiro (campo do registro, soma da lista de pagamentos e soma
+    // das parcelas pagas): se os dados divergirem por uma edição
+    // antiga, a trava usa o valor mais conservador. O total novo
+    // nunca pode ficar abaixo do já pago.
+    const listaPagamentos =
+      item.tipoMovimento === "entrada"
+        ? item.valoresRecebidos
+        : item.valoresPagos;
+    const somaListaPagamentos = somarValoresLista(listaPagamentos);
+    const somaParcelasPagas = somarParcelasPagas(item.parcelas);
+    const jaPago = Math.max(
+      pagoAtual,
+      somaListaPagamentos,
+      somaParcelasPagas
+    );
 
-    const novoValorEfetivo = ehQuitadoSimples ? novoTotal : pagoAtual;
+    // Único caso em que editar o total edita um pagamento: registro
+    // sem parcelas, com um só pagamento que cobre o total antigo —
+    // essa entrada É o total. Em qualquer outro caso (parcial, vários
+    // pagamentos ou parcelado), os pagamentos feitos mantêm o valor.
+    const ehPagamentoUnicoTotal =
+      valorAnterior > 0 &&
+      (!item.parcelas || item.parcelas.length === 0) &&
+      Array.isArray(listaPagamentos) &&
+      listaPagamentos.length === 1 &&
+      somaListaPagamentos >= valorAnterior * 0.99;
+
+    const novoValorEfetivo = ehPagamentoUnicoTotal ? novoTotal : jaPago;
 
     if (novoTotal < novoValorEfetivo) {
       showAlert({
@@ -487,16 +513,26 @@ export default function EditarRegistro() {
         atualizadoEm: Date.now(),
       };
 
+      // CORREÇÃO 8 — um único caminho produz a lista final de
+      // pagamentos/recebimentos e o total pago/recebido (a soma real
+      // da lista). Pagamentos já feitos mantêm o valor; só o
+      // pagamento único que é o total é reescrito com o novo total.
+      // Antes, dois trechos se contradiziam: um sobrescrevia o
+      // primeiro pagamento com o novo total e outro descartava essa
+      // alteração — e o total era atribuído direto ao novo total,
+      // mesmo com o registro só parcialmente pago.
       if (item.tipoMovimento === "entrada") {
+        const ajusteRecebidos = ajustarListaPagamentos(
+          item.valoresRecebidos,
+          { dataAntiga, dataNova, novoTotal, ehPagamentoUnicoTotal }
+        );
         if (
           Array.isArray(item.valoresRecebidos) &&
           item.valoresRecebidos.length > 0
         ) {
-          patch.valoresRecebidos = item.valoresRecebidos.map((r, index) =>
-            index === 0 ? { ...r, valor: novoTotal, data: dataNova } : r
-          );
+          patch.valoresRecebidos = ajusteRecebidos.lista;
         }
-        patch.valorRecebidoTotal = novoTotal;
+        patch.valorRecebidoTotal = ajusteRecebidos.total;
       } else if (item.tipoMovimento === "saida") {
         const condicaoFinal =
           tipo.trim() === "Parcelado" ? "Parcelado" : "À vista";
@@ -507,47 +543,22 @@ export default function EditarRegistro() {
         patch.ministerio = ministerio || null;
         patch.reciboUrl = reciboUrlFinal;
 
+        const ajustePagos = ajustarListaPagamentos(item.valoresPagos, {
+          dataAntiga,
+          dataNova,
+          novoTotal,
+          ehPagamentoUnicoTotal,
+        });
         if (Array.isArray(item.valoresPagos) && item.valoresPagos.length > 0) {
-          patch.valoresPagos = item.valoresPagos.map((p, index) =>
-            index === 0
-              ? {
-                  ...p,
-                  valor: novoTotal,
-                  data: dataNova,
-                  categoriaBem: categoriaFinal,
-                }
-              : p
-          );
+          patch.valoresPagos = ajustePagos.lista;
         }
-        patch.valorPagoTotal = novoTotal;
+        patch.valorPagoTotal = ajustePagos.total;
       }
 
       if (Array.isArray(item.parcelas) && item.parcelas.length > 0) {
         patch.parcelas = recalcularParcelas(item.parcelas, novoTotal);
         patch.parcelas = alinharParcelasPagas(
           patch.parcelas,
-          dataAntiga,
-          dataNova
-        );
-      }
-
-      if (
-        Array.isArray(item.valoresPagos) &&
-        item.valoresPagos.length > 1
-      ) {
-        patch.valoresPagos = alinharDatasLista(
-          item.valoresPagos,
-          dataAntiga,
-          dataNova
-        );
-      }
-
-      if (
-        Array.isArray(item.valoresRecebidos) &&
-        item.valoresRecebidos.length > 1
-      ) {
-        patch.valoresRecebidos = alinharDatasLista(
-          item.valoresRecebidos,
           dataAntiga,
           dataNova
         );
