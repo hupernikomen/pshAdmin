@@ -171,11 +171,16 @@ export function recalcularParcelas(parcelasAntigas, novoValorTotal) {
 }
 
 export function calcularSaldoLivreDisponivel(financeiroCtx) {
+  // CORREÇÃO 29 — `financeiroCtx?.resumoFinanceiro` saiu da lista de
+  // alvos: o estado foi removido do contexto porque nunca recebia
+  // valor (sempre `[]`) e `Number([][chave])` é NaN para todas as
+  // chaves abaixo — ele nunca devolvia um número. O primeiro alvo
+  // (o próprio contexto, que expõe `saldoDisponivel`) já resolve
+  // a chamada feita por EditarRegistro.js.
   const alvos = [
     financeiroCtx,
     financeiroCtx?.dadosFinancas,
     financeiroCtx?.resumo,
-    financeiroCtx?.resumoFinanceiro,
   ];
 
   const chavesDiretas = [

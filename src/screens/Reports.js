@@ -295,45 +295,10 @@ const styles = StyleSheet.create({
     fontSize: 19,
     letterSpacing: -0.2,
   },
-  menuBackdrop: {
-    flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.35)",
-  },
-  menuMesBox: {
-    position: "absolute",
-    right: 14,
-    width: 185,
-    maxHeight: 320,
-    borderRadius: 16,
-    borderWidth: 1,
-    paddingVertical: 6,
-    elevation: 8,
-  },
-  menuMesScroll: {
-    maxHeight: 270,
-  },
-  menuMesTitulo: {
-    fontSize: 11.5,
-    paddingHorizontal: 14,
-    paddingTop: 6,
-    paddingBottom: 4,
-  },
-  menuMesItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    marginHorizontal: 4,
-    borderRadius: 11,
-  },
-  menuMesTexto: {
-    fontSize: 14,
-  },
-  menuDivider: {
-    height: StyleSheet.hairlineWidth,
-    marginHorizontal: 10,
-  },
+  // CORREÇÃO 29 — estilos mortos removidos: menuBackdrop, menuMesBox,
+  // menuMesScroll, menuMesTitulo, menuMesItem, menuMesTexto e
+  // menuDivider eram do seletor de mês antigo; o seletor atual é o
+  // componente SeletorMesAno e nenhum `styles.menu*` era usado.
   block: {
     borderRadius: 18,
     padding: 14,

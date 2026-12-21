@@ -70,17 +70,18 @@ export function FinanceiroProvider({ children }) {
   const { igrejaAtiva, getIgrejaId, podeEditarFinanceiro } =
     useContext(IgrejaContext);
 
-  const [resumoFinanceiro, setResumoFinanceiro] = useState([]);
+  // CORREÇÃO 29 — estados mortos removidos: resumoFinanceiro,
+  // futurosTotal, dadosParcelas, usuarioDoAS, notificacao e aviso.
+  // Nenhum deles recebia valor no provider e nenhum consumidor os
+  // lia (o único uso era `financeiroCtx?.resumoFinanceiro` como
+  // alvo em editarRegistroService.js, que nunca devolvia número —
+  // ver comentário lá — e os dois `setAviso` de Registro.js
+  // escreviam num valor que nenhuma tela exibia).
   const [saldo, setSaldo] = useState(0);
   const [dadosFinancas, setDadosFinanceiros] = useState([]);
-  const [futurosTotal, setFuturosTotal] = useState(0);
-  const [dadosParcelas, setDadosParcelas] = useState([]);
   const [load, setLoad] = useState(false);
   const [swipedItemId, setSwipedItemId] = useState(null);
-  const [usuarioDoAS, setUsuarioDoAS] = useState(null);
-  const [notificacao, setNotificacao] = useState("");
   const [lixo, setLixo] = useState([]);
-  const [aviso, setAviso] = useState({});
 
   const [caixinhas, setCaixinhas] = useState([]);
   const [totalReservado, setTotalReservado] = useState(0);
@@ -96,10 +97,6 @@ export function FinanceiroProvider({ children }) {
 
   function getUserId() {
     return uid || user?.uid || null;
-  }
-
-  function podeGerarPdf() {
-    return Boolean(statusRelatorio.liberado);
   }
 
   useEffect(() => {
@@ -547,7 +544,6 @@ export function FinanceiroProvider({ children }) {
     <FinanceiroContext.Provider
       value={{
         dadosFinancas,
-        resumoFinanceiro,
         saldo,
         saldoDisponivel,
         totalReservado,
@@ -557,18 +553,10 @@ export function FinanceiroProvider({ children }) {
         saldoProjetado,
         caixinhas,
         despesasFixas,
-        futurosTotal,
-        dadosParcelas,
         lixo,
         load,
         setLoad,
         financasProntas,
-        usuarioDoAS,
-        setUsuarioDoAS,
-        aviso,
-        setAviso,
-        notificacao,
-        setNotificacao,
         swipedItemId,
         setSwipedItemId,
         HistoricoMovimentos,
@@ -585,7 +573,6 @@ export function FinanceiroProvider({ children }) {
         ExcluirCaixinha,
         ConfigurarReservaEmergencia,
         RegistrarDecisaoReservaMes,
-        podeGerarPdf,
         statusRelatorio,
       }}
     >

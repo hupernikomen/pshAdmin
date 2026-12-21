@@ -137,7 +137,6 @@ export default function Registro() {
 
   // 👈 Consumindo do FinanceiroContext
   const {
-    setAviso,
     load,
     setLoad,
     financasProntas,
@@ -784,10 +783,6 @@ export default function Registro() {
           CarregarCaixinhas?.(),
         ]);
 
-        setAviso({
-          titulo: "Sucesso",
-          mensagem: "Compra parcelada registrada!",
-        });
         navigation.goBack();
       } catch (e) {
         showAlert({
@@ -888,7 +883,6 @@ export default function Registro() {
         CarregarCaixinhas?.(),
       ]);
 
-      setAviso({ titulo: "Sucesso", mensagem: "Registro salvo!" });
       navigation.goBack();
     } catch (e) {
       showAlert({
