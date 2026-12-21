@@ -11,6 +11,7 @@ import {
   classificarCategoriaSaida,
   mapearDizimosPorMeses,
 } from "../domain/relatorioRegras";
+import { chaveMes, indiceMesChave } from "../domain/chaveMes";
 
 // Paleta inteiramente em Preto e Branco / Tons de Cinza
 const C = {
@@ -708,11 +709,7 @@ export async function exportarRelatorioPDF({
 
     for (let i = -5; i <= 0; i++) {
       const dAux = new Date(anoSelecionado, mesSelecionado + i, 1);
-      const key = `${dAux.getFullYear()}-${String(dAux.getMonth()).padStart(
-        2,
-        "0"
-      )}`;
-      listaMesesDizimos.push(key);
+      listaMesesDizimos.push(chaveMes(dAux));
     }
 
     const listaHistoricoGeral = dadosFinancas || historicoPeriodo || [];
@@ -725,8 +722,8 @@ export async function exportarRelatorioPDF({
 
     ensureLeft(16);
     listaMesesDizimos.forEach((kMes, idx) => {
-      const [anoStr, mStr] = kMes.split("-");
-      const mIdx = parseInt(mStr, 10);
+      const [anoStr] = kMes.split("-");
+      const mIdx = indiceMesChave(kMes);
       const nomeMesCurto = MESES_CURTO[mIdx];
       const anoCurto = anoStr.slice(-2);
       const labelM = `${nomeMesCurto}/${anoCurto}`;
@@ -817,11 +814,7 @@ export async function exportarRelatorioPDF({
 
   for (let i = 0; i < 3; i++) {
     const dAux = new Date(anoInicial, mesInicial + i, 1);
-    const key = `${dAux.getFullYear()}-${String(dAux.getMonth()).padStart(
-      2,
-      "0"
-    )}`;
-    listaMesesChaves.push(key);
+    listaMesesChaves.push(chaveMes(dAux));
   }
 
   const mapaDescricaoMes = agruparParcelamentosPorMeses(
@@ -858,8 +851,8 @@ export async function exportarRelatorioPDF({
       });
 
       listaMesesChaves.forEach((kMes, idx) => {
-        const [anoStr, mStr] = kMes.split("-");
-        const mIdx = parseInt(mStr, 10);
+        const [anoStr] = kMes.split("-");
+        const mIdx = indiceMesChave(kMes);
         const nomeMesCurto = MESES_CURTO[mIdx];
         const anoCurto = anoStr.slice(-2);
         const labelM = `${nomeMesCurto}/${anoCurto}`;

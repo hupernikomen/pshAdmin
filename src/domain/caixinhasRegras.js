@@ -34,6 +34,8 @@
  * em `src/domain/caixinhasRegras.js`.
  */
 
+import { chaveMes } from "./chaveMes";
+
 export const NOME_RESERVA_EMERGENCIA = "Reserva de emergência";
 
 export function arredCaixinha(v) {
@@ -62,12 +64,14 @@ export function normalizarNomeCaixinha(v) {
     .toLowerCase();
 }
 
+/**
+ * Chave do ciclo mensal da caixinha (`AAAA-MM`).
+ * Delegada ao helper único `chaveMes` (correção 18) — a saída é idêntica
+ * à versão anterior, então os valores já persistidos em
+ * `ultimoCicloReservaEmergencia` continuam válidos, sem migração.
+ */
 export function chaveMesCaixinha(data = new Date()) {
-  const d = data instanceof Date ? data : new Date(data);
-  if (Number.isNaN(d.getTime())) return "";
-  const ano = d.getFullYear();
-  const mes = String(d.getMonth() + 1).padStart(2, "0");
-  return `${ano}-${mes}`;
+  return chaveMes(data);
 }
 
 export function isReservaEmergencia(cx) {

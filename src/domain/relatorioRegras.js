@@ -2,6 +2,7 @@
  * Regras puras de Relatório Financeiro (sem React, sem RN/PDF-lib e sem dependência circular).
  */
 import { isMovimentoDizimo } from "./dizimosRegras";
+import { chaveMes } from "./chaveMes";
 
 export function arredRelatorio(v) {
   return Math.round((Number(v) || 0) * 100) / 100;
@@ -61,7 +62,7 @@ export function mapearDizimosPorMeses(lista, mesesChaves = []) {
     const dt = new Date(ts);
     if (Number.isNaN(dt.getTime())) return;
 
-    const keyMes = `${dt.getFullYear()}-${String(dt.getMonth()).padStart(2, "0")}`;
+    const keyMes = chaveMes(dt);
     if (!setMeses.has(keyMes)) return;
 
     const valor = Number(item?.valorRecebidoTotal) || 0;

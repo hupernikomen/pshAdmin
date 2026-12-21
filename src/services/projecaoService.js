@@ -9,6 +9,7 @@
  * - Diagnóstico de viabilidade (Saudável, Apertado ou Inviável) com detalhamento explícito.
  */
 import { arred, dataDoItem, parseNumero } from "../utils/financeiro";
+import { chaveMes } from "../domain/chaveMes";
 import {
   enriquecerDespesaFixa,
   despesaFixaJaPagaNoCiclo,
@@ -121,7 +122,7 @@ function listarMesesAnteriores(dadosFinancas, igrejaAtiva, anoRef, mesRef) {
       const anteriorAoAlvo = a < anoRef || (a === anoRef && m < mesRef);
       const anteriorAoHoje = a < anoAtual || (a === anoAtual && m < mesAtual);
       if (anteriorAoAlvo && anteriorAoHoje) {
-        mesesSet.add(`${a}-${String(m + 1).padStart(2, "0")}`);
+        mesesSet.add(chaveMes(new Date(a, m, 1)));
       }
     });
   });
@@ -133,7 +134,7 @@ function listarMesesAnteriores(dadosFinancas, igrejaAtiva, anoRef, mesRef) {
       let m = criado.getMonth();
       while (a < anoRef || (a === anoRef && m < mesRef)) {
         if (a < anoAtual || (a === anoAtual && m < mesAtual)) {
-          mesesSet.add(`${a}-${String(m + 1).padStart(2, "0")}`);
+          mesesSet.add(chaveMes(new Date(a, m, 1)));
         }
         m += 1;
         if (m > 11) {

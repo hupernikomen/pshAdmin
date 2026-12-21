@@ -2,6 +2,8 @@
  * Regras puras de Despesas Futuras, Parcelamentos e Projeção (sem React, sem Firestore e sem ciclo).
  */
 
+import { chaveMes } from "./chaveMes";
+
 export function arredDespesa(v) {
   return Math.round((Number(v) || 0) * 100) / 100;
 }
@@ -137,7 +139,7 @@ export function mesesHorizonteProjecao(lista, dataRef = new Date()) {
 
 /**
  * Agrupa parcelamentos e saídas pendentes por descrição ao longo de `mesesChaves`
- * (ex.: ["2026-11", "2026-00", ...]) e acumula o restante após o último mês.
+ * (ex.: ["2026-11", "2026-12", ...]) e acumula o restante após o último mês.
  */
 export function agruparParcelamentosPorMeses(lista, mesesChaves = []) {
   const mapaDescricaoMes = {};
@@ -163,10 +165,7 @@ export function agruparParcelamentosPorMeses(lista, mesesChaves = []) {
         const dt = new Date(ts);
         if (Number.isNaN(dt.getTime())) return;
 
-        const keyMes = `${dt.getFullYear()}-${String(dt.getMonth()).padStart(
-          2,
-          "0"
-        )}`;
+        const keyMes = chaveMes(dt);
         const entry = garantirEntrada(desc);
         const valorParcela = Number(p?.valor) || 0;
 
@@ -190,10 +189,7 @@ export function agruparParcelamentosPorMeses(lista, mesesChaves = []) {
       const dt = new Date(ts);
       if (Number.isNaN(dt.getTime())) return;
 
-      const keyMes = `${dt.getFullYear()}-${String(dt.getMonth()).padStart(
-        2,
-        "0"
-      )}`;
+      const keyMes = chaveMes(dt);
       const entry = garantirEntrada(desc);
 
       if (mesesChaves.includes(keyMes)) {
