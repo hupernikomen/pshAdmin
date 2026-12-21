@@ -24,12 +24,46 @@
 //
 // NUNCA coloque segredos (Access Token, chave de webhook) neste arquivo:
 // eles ficam só no servidor, como segredos das Cloud Functions.
+//
+// CORREÇÃO 25 — Regras de plano/expiração delegadas para o domínio.
+// --------------------------------------------------------------
+// ANTES: PLAN_CONFIG tinha a sua própria cópia da lógica de plano
+// (`ehAcessoVitalicio`, `obterDataExpiracaoMs`, `obterDataCriacaoIgrejaMs`,
+// `calcularVencimentoInicialRelatorioMs`, `verificarStatusRelatorio`,
+// `verificarStatus`), que divergia de `src/domain/planoRegras.js`:
+// só lia `relatorioExpiraEm` (o domínio também lê `expiraRelatorioEm` e
+// `liberadoRelatorioAte`) e não entendia Timestamp bruto
+// `{seconds, nanoseconds}`. A mesma igreja podia estar liberada no
+// relatório (`FinanceiroContext`/`Reports`, que usam o domínio) e
+// bloqueada no paywall (`PaywallScreen`/`PagamentoPixScreen`, que usam
+// PLAN_CONFIG) — ou vice-versa.
+//
+// DEPOIS: `src/domain/planoRegras.js` é a ÚNICA fonte da regra. As
+// constantes de plano e os métodos abaixo apenas delegam para ela,
+// mantendo nomes e assinaturas — nenhum chamador precisou mudar.
+// As constantes que NÃO são de plano (DIAS_EXCLUSAO_IGREJA,
+// TEMPO_EDICAO_RG, ULTIMOS_REGISTROS_EDITAVEIS, limites, PREMIUM_LOCK)
+// continuam definidas aqui, como antes.
+import {
+  VALOR_RELATORIO_PIX as VALOR_RELATORIO_PIX_REGRA,
+  DIAS_GRATIS_INICIAIS as DIAS_GRATIS_INICIAIS_REGRA,
+  DIAS_LIBERACAO_RELATORIO as DIAS_LIBERACAO_RELATORIO_REGRA,
+  isPlanoVitalicio,
+  obterExpiracaoRelatorioMs,
+  obterCriacaoIgrejaPlanoMs,
+  avaliarStatusRelatorioIgreja,
+  avaliarStatusPlano,
+  calcularVencimentoInicialRelatorioMs as calcularVencimentoInicialRegra,
+} from "../domain/planoRegras";
+
 export const BACKEND_PAGAMENTO_URL = "https://mercadopagopagamentos-3k7ecdoztq-uc.a.run.app";
 
 export const PLAN_CONFIG = {
-  VALOR_RELATORIO_PIX: 1.0,
-  DIAS_GRATIS_INICIAIS: 90,
-  DIAS_LIBERACAO_RELATORIO: 15,
+  // Correção 25: valores canônicos vindos de `domain/planoRegras.js`
+  // (mesmos valores de antes: R$ 1,00 / 90 dias / 15 dias).
+  VALOR_RELATORIO_PIX: VALOR_RELATORIO_PIX_REGRA,
+  DIAS_GRATIS_INICIAIS: DIAS_GRATIS_INICIAIS_REGRA,
+  DIAS_LIBERACAO_RELATORIO: DIAS_LIBERACAO_RELATORIO_REGRA,
   // Prazo de exclusão da igreja (correção 11): ÚNICA fonte do valor.
   // `configuracoesService.js` (agendamento) e `Settings.js` (mensagem e
   // prévia) leem daqui; não há fallback local em nenhum dos dois.
@@ -59,151 +93,56 @@ export const PLAN_CONFIG = {
     colorLight: "#EF6C00",
   },
 
+  // Correção 25: delega para `isPlanoVitalicio` (domain/planoRegras.js).
   ehAcessoVitalicio(igreja) {
-    if (!igreja) return false;
-
-    const temFlagVitalicio = Boolean(
-      igreja.acessoVitalicio ||
-        igreja.vitalicio ||
-        igreja.relatorioVitalicio
-    );
-
-    const expiraEmExplicitamenteNulo =
-      Object.prototype.hasOwnProperty.call(igreja, "relatorioExpiraEm") &&
-      igreja.relatorioExpiraEm === null;
-
-    return temFlagVitalicio || expiraEmExplicitamenteNulo;
+    return isPlanoVitalicio(igreja);
   },
 
+  // Correção 25: delega para `obterExpiracaoRelatorioMs`
+  // (domain/planoRegras.js). MUDANÇA DE COMPORTAMENTO (intencional,
+  // unificação): além de `relatorioExpiraEm`, passa a valer
+  // `expiraRelatorioEm` e `liberadoRelatorioAte`, e Timestamp bruto
+  // `{seconds, nanoseconds}` passa a ser entendido — antes esses casos
+  // voltavam 0 e a igreja caía no trial de 90 dias ou em BLOQUEADO.
   obterDataExpiracaoMs(igreja) {
-    if (!igreja) return 0;
-    const raw = igreja.relatorioExpiraEm ?? 0;
-    if (!raw) return 0;
-    if (typeof raw === "number") return raw;
-    if (typeof raw?.toMillis === "function") return raw.toMillis();
-    if (raw instanceof Date) return raw.getTime();
-    const parsed = Number(raw);
-    if (!Number.isNaN(parsed)) return parsed;
-    const dateParsed = Date.parse(raw);
-    return Number.isNaN(dateParsed) ? 0 : dateParsed;
+    return obterExpiracaoRelatorioMs(igreja);
   },
 
+  // Correção 25: delega para `obterCriacaoIgrejaPlanoMs`
+  // (domain/planoRegras.js). O contrato antigo (null quando ausente ou
+  // inválido) é preservado: 0 vira null. MUDANÇA DE COMPORTAMENTO
+  // (intencional, unificação): data de criação como string numérica
+  // ("1730000000000") ou como Timestamp bruto `{seconds, nanoseconds}`
+  // passa a ser entendida — antes voltava null e o trial era ignorado.
   obterDataCriacaoIgrejaMs(igreja) {
-    if (!igreja) return null;
-    const candidato =
-      igreja.createdAt ??
-      igreja.criadoEm ??
-      igreja.dataCriacao ??
-      igreja.reg ??
-      null;
-
-    if (!candidato) return null;
-    if (typeof candidato === "number") return candidato;
-    if (typeof candidato?.toMillis === "function") return candidato.toMillis();
-    if (candidato instanceof Date) return candidato.getTime();
-
-    const parsed = Date.parse(candidato);
-    return Number.isNaN(parsed) ? null : parsed;
+    const ms = obterCriacaoIgrejaPlanoMs(igreja);
+    return ms > 0 ? ms : null;
   },
 
+  // Correção 25: delega para `calcularVencimentoInicialRelatorioMs`
+  // (domain/planoRegras.js). Matemática idêntica à antiga
+  // (`baseMs + 90 dias`); nenhum comportamento muda.
   calcularVencimentoInicialRelatorioMs(baseMs = Date.now()) {
-    const msPorDia = 1000 * 60 * 60 * 24;
-    return Number(baseMs) + PLAN_CONFIG.DIAS_GRATIS_INICIAIS * msPorDia;
+    return calcularVencimentoInicialRegra(baseMs);
   },
 
   /**
-   * Retorna:
+   * Correção 25: delega para `avaliarStatusRelatorioIgreja`
+   * (domain/planoRegras.js). Mesma forma de retorno de antes:
    * - liberado: boolean
    * - modo: "VITALICIO" | "GRATIS_INICIAL" | "PAGO_ATIVO" | "BLOQUEADO"
    * - diasRestantes: number | null
    * - expiraEm: number | null
    */
   verificarStatusRelatorio(igreja, agoraMs = Date.now()) {
-    if (PLAN_CONFIG.ehAcessoVitalicio(igreja)) {
-      return {
-        liberado: true,
-        modo: "VITALICIO",
-        diasRestantes: null,
-        expiraEm: null,
-      };
-    }
-
-    const msPorDia = 1000 * 60 * 60 * 24;
-    const expiracaoMs = PLAN_CONFIG.obterDataExpiracaoMs(igreja);
-    const criacaoMs = PLAN_CONFIG.obterDataCriacaoIgrejaMs(igreja);
-
-    if (expiracaoMs > 0) {
-      if (expiracaoMs > agoraMs) {
-        const diasRestantes = Math.max(
-          1,
-          Math.ceil((expiracaoMs - agoraMs) / msPorDia)
-        );
-        const jaTevePagamento = Boolean(
-          igreja?.ultimoPagamentoRelatorioEm ||
-            igreja?.valorUltimoPagamentoRelatorio
-        );
-
-        return {
-          liberado: true,
-          modo: jaTevePagamento ? "PAGO_ATIVO" : "GRATIS_INICIAL",
-          diasRestantes,
-          expiraEm: expiracaoMs,
-        };
-      }
-
-      return {
-        liberado: false,
-        modo: "BLOQUEADO",
-        diasRestantes: 0,
-        expiraEm: expiracaoMs,
-      };
-    }
-
-    if (criacaoMs) {
-      const fimGratisMs =
-        criacaoMs + PLAN_CONFIG.DIAS_GRATIS_INICIAIS * msPorDia;
-      if (fimGratisMs > agoraMs) {
-        return {
-          liberado: true,
-          modo: "GRATIS_INICIAL",
-          diasRestantes: Math.max(
-            1,
-            Math.ceil((fimGratisMs - agoraMs) / msPorDia)
-          ),
-          expiraEm: fimGratisMs,
-        };
-      }
-    }
-
-    return {
-      liberado: false,
-      modo: "BLOQUEADO",
-      diasRestantes: 0,
-      expiraEm: null,
-    };
+    return avaliarStatusRelatorioIgreja(igreja, agoraMs);
   },
 
+  // Correção 25: delega para `avaliarStatusPlano`
+  // (domain/planoRegras.js). Mesma forma de retorno de antes
+  // (`{ isPremium, tipo, diasRestantes, textoStatus }`) e texto
+  // byte-idêntico ao antigo.
   verificarStatus(igreja) {
-    const rel = PLAN_CONFIG.verificarStatusRelatorio(igreja);
-    return {
-      isPremium: rel.liberado,
-      tipo:
-        rel.modo === "VITALICIO"
-          ? "VITALICIO"
-          : rel.modo === "GRATIS_INICIAL"
-          ? "TRIAL"
-          : rel.modo === "PAGO_ATIVO"
-          ? "PAGO"
-          : "EXPIRADO",
-      diasRestantes: rel.diasRestantes,
-      textoStatus:
-        rel.modo === "VITALICIO"
-          ? "Acesso vitalício"
-          : rel.liberado
-          ? `Relatórios liberados · Restam ${rel.diasRestantes} ${
-              rel.diasRestantes === 1 ? "dia" : "dias"
-            }.`
-          : "90 dias de relatório gratuito, após esse período será cobrado R$ 1,00 por 15 dias de geração de relatórios.",
-    };
+    return avaliarStatusPlano(igreja);
   },
 };

@@ -17,8 +17,16 @@
  * (`functions/index.js`), depois que o pagamento é aprovado e a
  * assinatura é validada. A tela PagamentoPixScreen aguarda a liberação
  * chegar pelo listener em tempo real do IgrejaContext.
+ *
+ * CORREÇÃO 25 — valor do pacote lido da fonte canônica.
+ * ---------------------------------------------------
+ * A cópia de `calcularNovaExpiracaoRelatorio` que a auditoria citava
+ * neste arquivo já não existia mais (removida na correção 4). O único
+ * dado de plano que restava aqui era `PLAN_CONFIG.VALOR_RELATORIO_PIX`;
+ * agora ele vem direto de `src/domain/planoRegras.js`, a única fonte
+ * da regra de plano — mesmo valor (R$ 1,00), nenhum comportamento muda.
  */
-import { PLAN_CONFIG } from "../constants/appConfig";
+import { VALOR_RELATORIO_PIX } from "../domain/planoRegras";
 import { gerarPagamentoPix, verificarStatusPagamento } from "./mercadoPagoService";
 
 export async function processarAssinaturaPix({
@@ -28,7 +36,7 @@ export async function processarAssinaturaPix({
 }) {
   return await gerarPagamentoPix({
     plano: "RELATORIO_15_DIAS",
-    valor: PLAN_CONFIG.VALOR_RELATORIO_PIX,
+    valor: VALOR_RELATORIO_PIX,
     emailUsuario,
     nomeIgreja,
     igrejaId,
