@@ -26,7 +26,7 @@
 // continua funcionando normalmente.
 import { auth } from "../firebaseConnection";
 
-const BACKEND_EXCLUSAO_URL = "";
+const BACKEND_EXCLUSAO_URL = "https://excluirigreja-3k7ecdoztq-uc.a.run.app";
 
 /**
  * Pede ao servidor a exclusão definitiva de uma igreja.
