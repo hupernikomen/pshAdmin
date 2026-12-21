@@ -1,5 +1,9 @@
 // src/services/historicoService.js
 
+// Correção 20: detecção única de dízimo — usa a função canônica
+// `isMovimentoDizimo` (normaliza acentos, exige entrada) em vez da
+// comparação exata `item.tipo === "Dízimo"`.
+import { isMovimentoDizimo } from "../domain/dizimosRegras";
 export function normalizarUri(uri) {
   if (!uri) return null;
   if (
@@ -209,7 +213,7 @@ export function montarLinhasHistorico(
     const isParcelada = totalParcelasRaw > 1;
     const totalParcelas = isParcelada ? totalParcelasRaw : null;
 
-    const isDizimo = item.tipo === "Dízimo";
+    const isDizimo = isMovimentoDizimo(item);
     const ocultarDizimista =
       isDizimo &&
       (Boolean(ocultarNomesApp) ||

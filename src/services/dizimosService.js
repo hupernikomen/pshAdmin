@@ -5,11 +5,14 @@
  * - Filtra os recebimentos e transações por mês e ano selecionados.
  * - Aplica regras de privacidade para ocultar o nome dos dizimistas (global ou por papel de leitor).
  */
+import { isMovimentoDizimo } from "../domain/dizimosRegras";
 import { dataDoItem } from "../utils/financeiro";
 
+// Correção 20: detecção única de dízimo. A canônica é `isMovimentoDizimo`
+// (normaliza acentos e exige entrada); esta função só delega a ela para
+// não tocar nos chamadores existentes.
 export function isDizimo(item) {
-  const t = String(item?.tipo || "").toLowerCase();
-  return t.includes("dizimo") || t.includes("dízimo");
+  return isMovimentoDizimo(item);
 }
 
 export function montarDizimosDoMes(lista, mes, ano, ocultarNomesApp, ocultarNomesLeitores, isLeitor) {
