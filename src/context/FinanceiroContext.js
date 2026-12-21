@@ -35,6 +35,9 @@ import {
 } from "firebase/firestore";
 import { AuthContext } from "./AuthContext";
 import { IgrejaContext } from "./IgrejaContext";
+// CORREÇÃO 27 — obterNomeMes vivia aqui com a lista de meses copiada;
+// a lista única está em constants/meses.js e esta função só delega.
+import { obterNomeMes } from "../constants/meses";
 import {
   arred as arredondarMoney,
   calcularSaldoRealizado,
@@ -516,23 +519,9 @@ export function FinanceiroProvider({ children }) {
     }
   }
 
-  function obterNomeMes(mes) {
-    const nomes = [
-      "Janeiro",
-      "Fevereiro",
-      "Março",
-      "Abril",
-      "Maio",
-      "Junho",
-      "Julho",
-      "Agosto",
-      "Setembro",
-      "Outubro",
-      "Novembro",
-      "Dezembro",
-    ];
-    return nomes[mes] || "";
-  }
+  // CORREÇÃO 27 — obterNomeMes delega para constants/meses.js (a lista
+  // de meses vivia copiada aqui, em Reports.js e em Dizimos.js).
+  // Mantida no valor do contexto para não tocar nos chamadores.
 
   const formatoMoeda = new Intl.NumberFormat("pt-BR", {
     minimumFractionDigits: 2,

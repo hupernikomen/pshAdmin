@@ -28,21 +28,9 @@ import { usePreferencias } from "../context/PreferenciasContext";
 
 // 👈 Importando o serviço isolado de dízimos
 import { montarDizimosDoMes } from "../services/dizimosService";
-
-const MESES = [
-  "Janeiro",
-  "Fevereiro",
-  "Março",
-  "Abril",
-  "Maio",
-  "Junho",
-  "Julho",
-  "Agosto",
-  "Setembro",
-  "Outubro",
-  "Novembro",
-  "Dezembro",
-];
+// CORREÇÃO 27 — MESES vivia copiado aqui, em Reports.js e no
+// FinanceiroContext.js; agora vem de constants/meses.js.
+import { MESES } from "../constants/meses";
 
 export default function Dizimos() {
   // 👈 Consumindo do FinanceiroContext

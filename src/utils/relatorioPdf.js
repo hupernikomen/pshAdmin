@@ -12,6 +12,9 @@ import {
   mapearDizimosPorMeses,
 } from "../domain/relatorioRegras";
 import { chaveMes, indiceMesChave } from "../domain/chaveMes";
+// CORREÇÃO 27 — MESES_CURTO vivia copiado aqui e em
+// componentes/SeletorMesAno.js; MESES vem da mesma lista única.
+import { MESES, MESES_CURTO } from "../constants/meses";
 
 // Paleta inteiramente em Preto e Branco / Tons de Cinza
 const C = {
@@ -21,21 +24,6 @@ const C = {
   card: rgb(0.96, 0.965, 0.97),
   black: rgb(0.12, 0.16, 0.2),
 };
-
-const MESES_CURTO = [
-  "Jan",
-  "Fev",
-  "Mar",
-  "Abr",
-  "Mai",
-  "Jun",
-  "Jul",
-  "Ago",
-  "Set",
-  "Out",
-  "Nov",
-  "Dez",
-];
 
 function safe(t) {
   return String(t ?? "")
@@ -104,20 +92,15 @@ function obterDataInicialDoPeriodo(labelPeriodo) {
 
   const texto = normalizarBuscaMes(labelPeriodo);
 
-  const mesesPorExtenso = [
-    { indice: 0, padrao: /\bjaneiro\b/ },
-    { indice: 1, padrao: /\bfevereiro\b/ },
-    { indice: 2, padrao: /\bmarco\b/ },
-    { indice: 3, padrao: /\babril\b/ },
-    { indice: 4, padrao: /\bmaio\b/ },
-    { indice: 5, padrao: /\bjunho\b/ },
-    { indice: 6, padrao: /\bjulho\b/ },
-    { indice: 7, padrao: /\bagosto\b/ },
-    { indice: 8, padrao: /\bsetembro\b/ },
-    { indice: 9, padrao: /\boutubro\b/ },
-    { indice: 10, padrao: /\bnovembro\b/ },
-    { indice: 11, padrao: /\bdezembro\b/ },
-  ];
+  // CORREÇÃO 27 — antes estas duas tabelas repetiam os nomes dos meses
+  // (por extenso e abreviados, sem acento e em minúsculo, para casar com
+  // o texto normalizado do período). Agora derivam da lista única de
+  // constants/meses.js: os padrões gerados são idênticos aos literais
+  // antigos (ex.: "Março" -> /\bmarco\b/, "Mar" -> /\bmar\b/).
+  const mesesPorExtenso = MESES.map((nome, indice) => ({
+    indice,
+    padrao: new RegExp(`\\b${normalizarBuscaMes(nome)}\\b`),
+  }));
 
   for (const item of mesesPorExtenso) {
     if (item.padrao.test(texto)) {
@@ -125,20 +108,10 @@ function obterDataInicialDoPeriodo(labelPeriodo) {
     }
   }
 
-  const mesesAbreviados = [
-    { indice: 0, padrao: /\bjan\b/ },
-    { indice: 1, padrao: /\bfev\b/ },
-    { indice: 2, padrao: /\bmar\b/ },
-    { indice: 3, padrao: /\babr\b/ },
-    { indice: 4, padrao: /\bmai\b/ },
-    { indice: 5, padrao: /\bjun\b/ },
-    { indice: 6, padrao: /\bjul\b/ },
-    { indice: 7, padrao: /\bago\b/ },
-    { indice: 8, padrao: /\bset\b/ },
-    { indice: 9, padrao: /\bout\b/ },
-    { indice: 10, padrao: /\bnov\b/ },
-    { indice: 11, padrao: /\bdez\b/ },
-  ];
+  const mesesAbreviados = MESES_CURTO.map((nome, indice) => ({
+    indice,
+    padrao: new RegExp(`\\b${normalizarBuscaMes(nome)}\\b`),
+  }));
 
   for (const item of mesesAbreviados) {
     if (item.padrao.test(texto)) {

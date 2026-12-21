@@ -55,21 +55,12 @@ import {
   filtrarSemBensDuraveis,
   analisarViabilidadeGasto,
 } from "../services/projecaoService";
-
-const MESES_CURTOS = [
-  "jan",
-  "fev",
-  "mar",
-  "abr",
-  "mai",
-  "jun",
-  "jul",
-  "ago",
-  "set",
-  "out",
-  "nov",
-  "dez",
-];
+// CORREÇÃO 27 — MESES_CURTOS ("jan", ...) vivia copiado aqui e
+// MESES_CURTO ("Jan", ...) em relatorioPdf.js e SeletorMesAno.js; agora há
+// uma única lista em constants/meses.js. Esta tela usava a versão
+// minúscula, por isso aplica `.toLowerCase()` no uso — os rótulos exibidos
+// continuam exatamente "jan/2026" etc.
+import { MESES_CURTO } from "../constants/meses";
 
 const TIPOS_SAIDA = [
   { id: "Fixa", exemplo: "Energia, internet, aluguel, prebenda, etc." },
@@ -417,7 +408,7 @@ export default function ProjecaoGastos() {
       showAlert({
         title: "Gasto fora da folga projetada",
         message: `${analiseModal.resumoStatus}\n\nSaldo estimado no fim de ${
-          MESES_CURTOS[analiseModal.mesAlvo]
+          MESES_CURTO[analiseModal.mesAlvo].toLowerCase()
         }/${analiseModal.anoAlvo}: ${fmtMoeda(analiseModal.saldoEstimadoFimMes)}.`,
         buttons: [
           { text: "Cancelar", style: "cancel" },
@@ -540,7 +531,7 @@ export default function ProjecaoGastos() {
   }
 
   function renderResumoDecisao(analise) {
-    const mesLabel = `${MESES_CURTOS[analise.mesAlvo]}/${analise.anoAlvo}`;
+    const mesLabel = `${MESES_CURTO[analise.mesAlvo].toLowerCase()}/${analise.anoAlvo}`;
     const janelaLabel = `dia ${analise.diaInicioJanelaRestante} ao ${analise.diaFimJanelaRestante}`;
 
     const corBadge =
@@ -711,7 +702,7 @@ export default function ProjecaoGastos() {
     return <Load />;
   }
 
-  const labelPeriodoAtual = `${MESES_CURTOS[mesSelecionado]}/${anoSelecionado}`;
+  const labelPeriodoAtual = `${MESES_CURTO[mesSelecionado].toLowerCase()}/${anoSelecionado}`;
 
   return (
     <View style={[styles.container, { backgroundColor: bg }]}>

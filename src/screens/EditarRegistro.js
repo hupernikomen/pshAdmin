@@ -28,7 +28,6 @@ import {
 } from "react-native";
 import { useNavigation, useRoute, useTheme } from "@react-navigation/native";
 import DateTimePicker from "@react-native-community/datetimepicker";
-import { launchImageLibrary } from "react-native-image-picker";
 import Ionicons from "react-native-vector-icons/Ionicons";
 import {
   doc,
@@ -56,6 +55,15 @@ import {
 import { montarLinhasHistorico } from "../services/transactions_srv";
 import { classificarCategoriaDespesa } from "../domain/categoriaDespesaRegras";
 import { MINISTERIOS } from "../constants/ministerios";
+// CORREÇÃO 27 — opções do registro e galeria de recibo num único lugar:
+// TIPOS_ENTRADA, CONDICOES_PAGAMENTO e NATUREZAS_DESPESA viviam copiados
+// aqui e em Registro.js; agora vêm de constants/opcoesRegistro.js.
+import {
+  TIPOS_ENTRADA,
+  CONDICOES_PAGAMENTO,
+  NATUREZAS_DESPESA,
+} from "../constants/opcoesRegistro";
+import { escolherImagemDaGaleria } from "../utils/reciboImagem";
 
 // 👈 Importando os hooks especializados
 import { useFinanceiro } from "../context/FinanceiroContext";
@@ -77,46 +85,6 @@ import {
   montarDevolucoesCaixinha,
 } from "../services/editarRegistroService";
 import { salvarImagemNoStorage } from "../services/registroService";
-
-const TIPOS_ENTRADA = [
-  { id: "Dízimo", exemplo: "" },
-  { id: "Oferta", exemplo: "Oferta de culto, oferta alçada, etc." },
-  { id: "Campanhas", exemplo: "Campanha de construção, arrecadações, etc." },
-  { id: "Vendas", exemplo: "Lanches, Materiais, etc" },
-  { id: "Outros", exemplo: "Doações, etc." },
-];
-
-const CONDICOES_PAGAMENTO = [
-  {
-    id: "À vista",
-    label: "À vista",
-    exemplo: "Pagamento único realizado na data do lançamento.",
-  },
-  {
-    id: "Parcelado",
-    label: "Parcelado",
-    exemplo: "Compras no cartão ou acordos divididos em parcelas.",
-  },
-];
-
-const NATUREZAS_DESPESA = [
-  {
-    id: "consumo",
-    label: "Consumo",
-    descricao: "Itens de circulação rápida e uso recorrente no dia a dia.",
-  },
-  {
-    id: "duravel",
-    label: "Durável",
-    descricao: "Bens que duram anos; não entram na base de consumo da projeção.",
-  },
-  {
-    id: "fixa",
-    label: "Fixa",
-    descricao:
-      "Despesa mensal contínua (energia, água, internet, aluguel, prebenda).",
-  },
-];
 
 function normalizarCondicaoSaidaParaTela(tipoBanco) {
   if (tipoBanco === "Parcelado" || tipoBanco === "Parcelada") {
@@ -315,19 +283,14 @@ export default function EditarRegistro() {
     }
   }
 
+  // CORREÇÃO 27 — a abertura da galeria vive em utils/reciboImagem.js
+  // (mesma implementação que Registro.js usava); aqui só aplicamos a URI
+  // ao estado de recibo desta tela e limpamos o marcador de remoção.
   async function escolherDaGaleria() {
     try {
-      const result = await launchImageLibrary({
-        mediaType: "photo",
-        quality: 0.3,
-        maxWidth: 1200,
-        maxHeight: 1200,
-        selectionLimit: 1,
-      });
-      if (result.didCancel || result.errorCode) return;
-      const asset = result.assets?.[0];
-      if (!asset?.uri) return;
-      setNovoReciboUri(asset.uri);
+      const uri = await escolherImagemDaGaleria();
+      if (!uri) return;
+      setNovoReciboUri(uri);
       setRemoverReciboMarcado(false);
     } catch (e) {
       showAlert({

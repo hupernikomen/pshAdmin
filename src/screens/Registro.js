@@ -36,7 +36,6 @@ if (
 }
 import { useTheme, useNavigation, useRoute } from "@react-navigation/native";
 import DateTimePicker from "@react-native-community/datetimepicker";
-import { launchImageLibrary } from "react-native-image-picker";
 import { db } from "../firebaseConnection";
 import {
   collection,
@@ -71,43 +70,15 @@ import {
   salvarImagemNoStorage,
 } from "../services/registroService";
 import { classificarCategoriaDespesa } from "../domain/categoriaDespesaRegras";
-
-const TIPOS_ENTRADA = [
-  { id: "Dízimo", exemplo: "" },
-  { id: "Oferta", exemplo: "Oferta de culto, oferta alçada, etc." },
-  { id: "Campanhas", exemplo: "Campanha de construção, arrecadações, etc." },
-  { id: "Vendas", exemplo: "Lanches, Materiais, etc" },
-  { id: "Outros", exemplo: "Doações, etc." },
-];
-
-const CONDICOES_PAGAMENTO = [
-  {
-    id: "À vista",
-    exemplo: "Pagamento único realizado na data do lançamento.",
-  },
-  {
-    id: "Parcelado",
-    exemplo: "Compras no cartão ou acordos divididos em parcelas.",
-  },
-];
-
-const NATUREZAS_DESPESA = [
-  {
-    id: "consumo",
-    label: "Consumo",
-    descricao: "Itens de circulação rápida e uso recorrente no dia a dia.",
-  },
-  {
-    id: "duravel",
-    label: "Durável",
-    descricao: "Bens que duram anos; não entram na base de consumo.",
-  },
-  {
-    id: "fixa",
-    label: "Fixa",
-    descricao: "Despesa mensal contínua (energia, água, internet, aluguel, prebenda).",
-  },
-];
+// CORREÇÃO 27 — opções do registro e galeria de recibo num único lugar:
+// TIPOS_ENTRADA, CONDICOES_PAGAMENTO e NATUREZAS_DESPESA viviam copiados
+// aqui e em EditarRegistro.js; agora vêm de constants/opcoesRegistro.js.
+import {
+  TIPOS_ENTRADA,
+  CONDICOES_PAGAMENTO,
+  NATUREZAS_DESPESA,
+} from "../constants/opcoesRegistro";
+import { escolherImagemDaGaleria } from "../utils/reciboImagem";
 
 const FORMAS_RECEBIMENTO = [
   { id: "Pix", label: "Pix", descricao: "Transferência ou chave Pix" },
@@ -438,19 +409,14 @@ export default function Registro() {
     return arred(saldoAtual - delta);
   }
 
+  // CORREÇÃO 27 — a abertura da galeria vive em utils/reciboImagem.js
+  // (mesma implementação que EditarRegistro.js usava); aqui só aplicamos
+  // a URI ao estado de recibo desta tela.
   async function escolherDaGaleria() {
     try {
-      const result = await launchImageLibrary({
-        mediaType: "photo",
-        quality: 0.3,
-        maxWidth: 1200,
-        maxHeight: 1200,
-        selectionLimit: 1,
-      });
-      if (result.didCancel || result.errorCode) return;
-      const asset = result.assets?.[0];
-      if (!asset?.uri) return;
-      setReciboUri(asset.uri);
+      const uri = await escolherImagemDaGaleria();
+      if (!uri) return;
+      setReciboUri(uri);
     } catch (error) {
       showAlert({ title: "Erro", message: "Não foi possível abrir a galeria." });
     }

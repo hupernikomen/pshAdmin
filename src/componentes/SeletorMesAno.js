@@ -1,11 +1,9 @@
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
 import { useTheme } from "@react-navigation/native";
 import Ionicons from "react-native-vector-icons/Ionicons";
-
-const MESES_CURTO = [
-  "Jan", "Fev", "Mar", "Abr", "Mai", "Jun",
-  "Jul", "Ago", "Set", "Out", "Nov", "Dez",
-];
+// CORREÇÃO 27 — MESES_CURTO vivia copiado aqui e em utils/relatorioPdf.js;
+// agora vem de constants/meses.js.
+import { MESES_CURTO } from "../constants/meses";
 
 export default function SeletorMesAno({
   mes,

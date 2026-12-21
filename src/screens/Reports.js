@@ -28,21 +28,9 @@ import {
   montarHistoricoPeriodo,
   formatarMensagemStatusRelatorio,
 } from "../services/reports_srv";
-
-const MESES = [
-  "Janeiro",
-  "Fevereiro",
-  "Março",
-  "Abril",
-  "Maio",
-  "Junho",
-  "Julho",
-  "Agosto",
-  "Setembro",
-  "Outubro",
-  "Novembro",
-  "Dezembro",
-];
+// CORREÇÃO 27 — MESES vivia copiado aqui, em Dizimos.js e no
+// FinanceiroContext.js; agora vem de constants/meses.js.
+import { MESES } from "../constants/meses";
 
 function CabecalhoRelatorio({ titulo = "Relatórios", paddingTop, colors }) {
   return (
