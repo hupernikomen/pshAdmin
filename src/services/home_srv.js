@@ -1,3 +1,10 @@
+/**
+ * CORREÇÃO 28 — este arquivo NÃO é uma fachada de reexportação: ele contém
+ * lógica própria da Home (totais do mês, pendências de hoje). A regra de
+ * projeção `mesesHorizonteProjecao` vive em
+ * `src/domain/despesasFuturasRegras.js` e deve ser importada direto de lá
+ * (como `src/screens/Home.js` já faz) — não reexportá-la daqui.
+ */
 import {
   fimDoDiaTs,
   valorAReceberItem,
@@ -5,9 +12,6 @@ import {
   valorRealizadoEntradaAte,
   valorRealizadoSaidaAte,
 } from "../utils/financeiro";
-import { mesesHorizonteProjecao } from "../domain/despesasFuturasRegras";
-
-export { mesesHorizonteProjecao };
 
 export function noMes(ts, mes, ano) {
   if (!ts) return false;

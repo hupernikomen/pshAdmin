@@ -42,7 +42,7 @@ import { useFinanceiro } from "../context/FinanceiroContext";
 import { useIgreja } from "../context/IgrejaContext";
 
 import { entradasNoMes, saidasNoMes } from "../services/home_srv";
-import { montarItensAPagar, podeBaixarParcela } from "../services/payables_srv";
+import { montarItensAPagar, podeBaixarParcela } from "../domain/contasRegras";
 import { enriquecerDespesaFixa } from "../services/despesasFixasService";
 import {
   buscarInfoUltimoAcesso,

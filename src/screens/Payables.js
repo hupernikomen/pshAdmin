@@ -49,7 +49,7 @@ import {
   temPrestacaoPaga,
   montarItensAPagar,
 } from "../domain/contasRegras";
-import { montarDevolucoesCaixinha } from "../services/payables_srv";
+import { montarDevolucoesCaixinha } from "../services/editarRegistroService";
 
 // CORREÇÃO 24 — parser único de valor monetário: a cópia local de
 // `parseNumero` foi removida; a tela agora usa o `parseNumero` de
