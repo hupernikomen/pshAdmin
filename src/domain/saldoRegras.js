@@ -1,7 +1,11 @@
 /**
  * Regras puras de cálculo de saldo (sem React, sem Firestore e sem dependência circular).
  * Centraliza saldo realizado, saldo anterior, saldo disponível (caixa livre) e projeção.
+ * A leitura de datas usa `paraTs` (utils/financeiro), que trata número, Date e
+ * Timestamp do Firestore — nunca `Number()` direto em campo de data (correção 19).
  */
+
+import { paraTs } from "../utils/financeiro";
 
 export function arred(v) {
   return Math.round((Number(v) || 0) * 100) / 100;
@@ -14,7 +18,7 @@ export function fimDoDiaTs(d = new Date()) {
 }
 
 export function dataDoItem(item) {
-  return Number(item?.data || item?.createdAt || item?.reg || 0) || 0;
+  return paraTs(item?.data || item?.createdAt || item?.reg) || 0;
 }
 
 /**
@@ -31,7 +35,7 @@ export function valorRealizadoEntradaAte(item, limiteTs, { incluirSaldoInicial =
 
   if (recebidos.length > 0) {
     return recebidos.reduce((acc, r) => {
-      const ts = Number(r.data || 0);
+      const ts = paraTs(r.data);
       if (ts && ts <= limiteTs) return acc + (Number(r.valor) || 0);
       return acc;
     }, 0);
@@ -51,7 +55,7 @@ export function valorRealizadoSaidaAte(item, limiteTs) {
   const pagos = Array.isArray(item.valoresPagos) ? item.valoresPagos : [];
   if (pagos.length > 0) {
     return pagos.reduce((acc, p) => {
-      const ts = Number(p.data || 0);
+      const ts = paraTs(p.data);
       if (ts && ts <= limiteTs) return acc + (Number(p.valor) || 0);
       return acc;
     }, 0);
@@ -63,7 +67,7 @@ export function valorRealizadoSaidaAte(item, limiteTs) {
   );
   if (pagas.length > 0) {
     return pagas.reduce((acc, p) => {
-      const ts = Number(p.dataPagamento || p.pagoEm || p.data || 0);
+      const ts = paraTs(p.dataPagamento || p.pagoEm || p.data);
       if (ts && ts <= limiteTs) return acc + (Number(p.valor) || 0);
       return acc;
     }, 0);

@@ -60,7 +60,7 @@ export function fimDoDiaTs(d = new Date()) {
 }
 
 export function dataDoItem(item) {
-  return Number(item?.data || item?.createdAt || item?.reg || 0) || 0;
+  return paraTs(item?.data || item?.createdAt || item?.reg) || 0;
 }
 
 /** Alias usado em partes antigas do código */
@@ -146,7 +146,7 @@ export function valorAPagarAte(item, fimTs) {
       parcelas.reduce((acc, p) => {
         const aberta = p.status === "aberta" || !p.status;
         if (!aberta) return acc;
-        const ts = Number(p.vencimento || p.data || 0) || 0;
+        const ts = paraTs(p.vencimento || p.data);
         if (!ts || ts > fimTs) return acc;
         return acc + (Number(p.valor) || 0);
       }, 0)
