@@ -32,7 +32,13 @@ import {
 // FinanceiroContext.js; agora vem de constants/meses.js.
 import { MESES } from "../constants/meses";
 
-function CabecalhoRelatorio({ titulo = "Relatórios", paddingTop, colors }) {
+function CabecalhoRelatorio({
+  titulo = "Relatórios",
+  paddingTop,
+  colors,
+  mostrarQr,
+  onPressQr,
+}) {
   return (
     <View style={[styles.topoCustom, { paddingTop }]}>
       <View style={styles.topoCentro}>
@@ -44,6 +50,19 @@ function CabecalhoRelatorio({ titulo = "Relatórios", paddingTop, colors }) {
           {titulo}
         </AppText>
       </View>
+      {mostrarQr && (
+        <TouchableOpacity
+          onPress={onPressQr}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          activeOpacity={0.7}
+        >
+          <Ionicons
+            name="qr-code-outline"
+            size={24}
+            color={colors.text}
+          />
+        </TouchableOpacity>
+      )}
     </View>
   );
 }
@@ -51,7 +70,7 @@ function CabecalhoRelatorio({ titulo = "Relatórios", paddingTop, colors }) {
 export default function Reports({ navigation }) {
   const { dadosFinancas, caixinhas, financasProntas, formatoMoeda } =
     useFinanceiro();
-  const { igrejaAtiva } = useIgreja();
+  const { igrejaAtiva, podeEditarFinanceiro } = useIgreja();
   const { ocultarNomesDoadores } = usePreferencias();
 
   const { showAlert } = useAppAlert();
@@ -190,6 +209,8 @@ export default function Reports({ navigation }) {
           titulo="Relatórios"
           paddingTop={topPaddingHeader}
           colors={colors}
+          mostrarQr={podeEditarFinanceiro()}
+          onPressQr={() => navigation.navigate("CompartilharRelatorio")}
         />
 
         <View style={[styles.block, { backgroundColor: card }]}>

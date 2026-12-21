@@ -21,6 +21,7 @@ import TrocarIgreja from "../screens/TrocarIgreja";
 import PaywallScreen from "../screens/PaywallScreen";
 import PagamentoPixScreen from "../screens/PagamentoPixScreen";
 import Sales from "../screens/Sales";
+import CompartilharRelatorio from "../screens/CompartilharRelatorio";
 import CriarProdutosVenda from "../screens/CriarProdutosVenda";
 import DespesasFixas from "../screens/DespesasFixas"
 
@@ -167,6 +168,12 @@ export default function Rotas() {
               name="DespesasFixas"
               component={DespesasFixas}
               options={{ title: "Despesas Fixas" }}
+            />
+
+            <Stack.Screen
+              name="CompartilharRelatorio"
+              component={CompartilharRelatorio}
+              options={{ title: "Compartilhar relatório" }}
             />
           </>
         )}

@@ -1,0 +1,157 @@
+/**
+ * RESPONSABILIDADE DESTE SERVIÇO:
+ * Partilha de relatórios por QR code (visualização pública, só leitura).
+ * - Cria uma partilha: sobe o PDF mesclado para o Storage e registra a
+ *   partilha no Firestore com um shareId aleatório.
+ * - Lista as partilhas ativas de uma igreja.
+ * - Exclui uma partilha: apaga primeiro o documento (o link morre na
+ *   hora) e depois o arquivo no Storage.
+ *
+ * O link público é servido pela Cloud Function `verRelatorio`, que lê o
+ * documento da partilha a cada acesso — se o documento não existir mais,
+ * a página mostra "indisponível". Por isso a exclusão do documento vem
+ * antes da exclusão do arquivo: o link morre no instante em que o
+ * documento some, mesmo que o arquivo ainda exista por alguns segundos.
+ */
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  query,
+  serverTimestamp,
+  setDoc,
+  where,
+} from "firebase/firestore";
+import { deleteObject, ref, uploadBytes } from "firebase/storage";
+import { db, storage } from "../firebaseConnection";
+
+// URL pública da Cloud Function `verRelatorio` (página que exibe o PDF
+// de uma partilha). O Wilson precisa colar aqui a URL que aparece na
+// saída do `firebase deploy --only functions` — ela NÃO pode ser
+// inventada nem adivinhada. Enquanto estiver vazia, a tela bloqueia a
+// geração da partilha com um aviso.
+export const BACKEND_VISUALIZACAO_URL = "";
+
+/**
+ * Cria uma partilha de relatório.
+ *
+ * O shareId é o auto-ID do Firestore (`doc(collection(...)).id`): o app
+ * não tem gerador de UUID e o auto-ID é aleatório e impossível de
+ * adivinhar, o que é o que importa aqui — o link só é conhecido por
+ * quem recebeu o QR code. O mesmo ID vira o nome do arquivo no
+ * Storage, para o arquivo e o documento andarem sempre juntos.
+ *
+ * @param {object} params
+ * @param {string} params.igrejaId - ID da igreja dona do relatório.
+ * @param {string} params.criadoPor - UID de quem criou a partilha.
+ * @param {string[]} params.meses - Chaves "AAAA-MM" cobertas, em ordem cronológica.
+ * @param {Uint8Array} params.pdfBytes - Bytes do PDF (já mesclado, se vários meses).
+ * @returns {Promise<{ shareId: string, url: string }>} ID da partilha e URL pública.
+ */
+export async function criarPartilha({ igrejaId, criadoPor, meses, pdfBytes }) {
+  if (!BACKEND_VISUALIZACAO_URL) {
+    throw new Error(
+      "A URL de visualização ainda não foi configurada. Peça ao administrador para colar a URL pública da função verRelatorio em BACKEND_VISUALIZACAO_URL (src/services/relatorioCompartilhadoService.js) — ela aparece na saída do comando firebase deploy --only functions."
+    );
+  }
+  if (!igrejaId) {
+    throw new Error("Igreja não identificada: não é possível compartilhar o relatório.");
+  }
+  if (!Array.isArray(meses) || meses.length === 0) {
+    throw new Error("Selecione ao menos um mês para compartilhar.");
+  }
+  if (!pdfBytes || pdfBytes.length === 0) {
+    throw new Error("O PDF do relatório está vazio e não pode ser compartilhado.");
+  }
+
+  const shareId = doc(collection(db, "relatoriosCompartilhados")).id;
+  const arquivoPath = `relatorios/${shareId}.pdf`;
+
+  await uploadBytes(ref(storage, arquivoPath), pdfBytes, {
+    contentType: "application/pdf",
+  });
+
+  await setDoc(doc(db, "relatoriosCompartilhados", shareId), {
+    igrejaId,
+    criadoPor: criadoPor || null,
+    criadoEm: serverTimestamp(),
+    meses,
+    arquivoPath,
+  });
+
+  return {
+    shareId,
+    url: `${BACKEND_VISUALIZACAO_URL}/${shareId}`,
+  };
+}
+
+/**
+ * Lista as partilhas de uma igreja, da mais recente para a mais antiga.
+ *
+ * A ordenação é feita NO CLIENTE (por `criadoEm` decrescente) para não
+ * exigir índice composto no Firestore — a consulta é só o filtro por
+ * `igrejaId`, que não precisa de índice.
+ *
+ * @param {string} igrejaId - ID da igreja.
+ * @returns {Promise<Array<{ shareId: string, meses: string[], criadoEm: number, criadoPor: string|null, arquivoPath: string }>>}
+ *   `criadoEm` é um timestamp em ms (0 quando o documento ainda não tem
+ *   o valor do servidor).
+ */
+export async function listarPartilhas(igrejaId) {
+  if (!igrejaId) return [];
+
+  const snap = await getDocs(
+    query(
+      collection(db, "relatoriosCompartilhados"),
+      where("igrejaId", "==", igrejaId)
+    )
+  );
+
+  const lista = [];
+  snap.forEach((d) => {
+    const dados = d.data() || {};
+    const ts = dados.criadoEm;
+    const criadoEmMs =
+      ts && typeof ts.toMillis === "function" ? ts.toMillis() : 0;
+    lista.push({
+      shareId: d.id,
+      meses: Array.isArray(dados.meses) ? dados.meses : [],
+      criadoEm: criadoEmMs,
+      criadoPor: dados.criadoPor || null,
+      arquivoPath: dados.arquivoPath || `relatorios/${d.id}.pdf`,
+    });
+  });
+
+  lista.sort((a, b) => b.criadoEm - a.criadoEm);
+  return lista;
+}
+
+/**
+ * Exclui uma partilha.
+ *
+ * Apaga PRIMEIRO o documento da partilha — é isso que mata o link, pois
+ * a página `verRelatorio` consulta o documento a cada acesso. Depois
+ * apaga o arquivo no Storage; se essa segunda exclusão falhar, só
+ * registra no console e continua, porque o link já está morto.
+ *
+ * @param {{ shareId: string, arquivoPath: string }} partilha - Partilha a excluir.
+ * @returns {Promise<boolean>} `true` ao concluir.
+ */
+export async function excluirPartilha(partilha) {
+  const shareId = partilha?.shareId;
+  if (!shareId) {
+    throw new Error("Partilha não identificada: não é possível excluir.");
+  }
+
+  await deleteDoc(doc(db, "relatoriosCompartilhados", shareId));
+
+  const arquivoPath = partilha.arquivoPath || `relatorios/${shareId}.pdf`;
+  try {
+    await deleteObject(ref(storage, arquivoPath));
+  } catch (e) {
+    console.log("Partilha excluída, mas o arquivo não pôde ser apagado:", e);
+  }
+
+  return true;
+}
