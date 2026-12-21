@@ -116,6 +116,8 @@ export function valorAPagarItem(item) {
 /**
  * A receber do relatório: só o que já era devido até o fim do período.
  * Lançamento com data depois desse fim não entra em mês anterior.
+ * Não delega para valorAReceberItem: aquela é a posição "de hoje"
+ * (só lança ts > fim do dia de hoje) e zeraria qualquer período passado.
  */
 export function valorAReceberAte(item, fimTs) {
   if (item?.tipoMovimento !== "entrada") return 0;
@@ -125,7 +127,10 @@ export function valorAReceberAte(item, fimTs) {
   const ts = dataDoItem(item);
   if (!ts || ts > fimTs) return 0;
 
-  return valorAReceberItem(item);
+  const total = Number(item.valorTotal) || 0;
+  const recebido = Number(item.valorRecebidoTotal) || 0;
+  const falta = arred(total - recebido);
+  return falta > 0 ? falta : 0;
 }
 
 /**
