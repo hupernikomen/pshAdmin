@@ -4,6 +4,9 @@ import Ionicons from "react-native-vector-icons/Ionicons";
 // CORREÇÃO 27 — MESES_CURTO vivia copiado aqui e em utils/relatorioPdf.js;
 // agora vem de constants/meses.js.
 import { MESES_CURTO } from "../constants/meses";
+// Chave de mês "AAAA-MM" (correção 18): a chave do modo de vários meses
+// é montada pela função canônica, nunca na mão.
+import { chaveMes } from "../domain/chaveMes";
 
 export default function SeletorMesAno({
   mes,
@@ -11,6 +14,14 @@ export default function SeletorMesAno({
   onChangeMes,
   onChangeAno,
   style,
+  // Seleção de vários meses (opcional): quando `multiplo` é true, cada
+  // chip alterna a chave "AAAA-MM" no array `mesesSelecionados`, via
+  // `onToggleMes(ano, indiceMes)`. Sem `multiplo`, o comportamento é
+  // exatamente o de antes (mês único via `mes`/`onChangeMes`) — Dizimos
+  // e ProjecaoGastos não mudam nada.
+  multiplo = false,
+  mesesSelecionados = [],
+  onToggleMes,
 }) {
   const { colors } = useTheme();
   const text = colors.text;
@@ -40,7 +51,12 @@ export default function SeletorMesAno({
 
       <View style={styles.mesesGrid}>
         {MESES_CURTO.map((label, idx) => {
-          const ativo = mes === idx;
+          // No modo de vários meses a chave "AAAA-MM" carrega o ano:
+          // trocar de ano não perde a seleção dos outros anos.
+          const chave = multiplo ? chaveMes(new Date(ano, idx, 1)) : null;
+          const ativo = multiplo
+            ? mesesSelecionados.includes(chave)
+            : mes === idx;
           return (
             <TouchableOpacity
               key={label}
@@ -48,7 +64,9 @@ export default function SeletorMesAno({
                 styles.mesChip,
                 ativo && { backgroundColor: principal },
               ]}
-              onPress={() => onChangeMes?.(idx)}
+              onPress={() =>
+                multiplo ? onToggleMes?.(ano, idx) : onChangeMes?.(idx)
+              }
               activeOpacity={0.7}
             >
               <Text
