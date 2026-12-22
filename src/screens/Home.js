@@ -176,7 +176,6 @@ export default function Home() {
     : true;
 
   const principal = colors.principal || colors.primary;
-  const muted = colors.muted || (dark ? "#9aa0a6" : "#888");
   const bg = colors.background;
 
   useEffect(() => {
@@ -838,7 +837,7 @@ export default function Home() {
             tintColor={principal}
           />
         }
-        ListHeaderComponentStyle={{ marginBottom: 7 }}
+        ListHeaderComponentStyle={{ marginBottom: 10 }}
         ListHeaderComponent={
           <View>
             <HomeTopo {...topoProps} />
@@ -855,10 +854,7 @@ export default function Home() {
 
             {lembreteEmergencia && (
               <View
-                style={[
-                  styles.secaoProximaConta,
-                  { borderColor: colors.suave },
-                ]}
+                style={styles.secaoProximaConta}
               >
                 <SwipeCard
                   icon="shield-checkmark-outline"
@@ -907,13 +903,10 @@ export default function Home() {
 
             {contaAVencer && (
               <View
-                style={[
-                  styles.secaoProximaConta,
-                  { borderColor: colors.suave },
-                ]}
+                style={styles.secaoProximaConta}
               >
                 <AppText
-                  variant="medium"
+                  variant="semibold"
                   style={[styles.secaoTitulo, { color: colors.text }]}
                 >
                   Próximos vencimentos
@@ -953,25 +946,32 @@ export default function Home() {
 
             {temPermissaoEscrita && caixaAtualFila && (
               <View
-                style={[
-                  styles.secaoProximaConta,
-                  { borderColor: colors.suave },
-                ]}
+                style={styles.secaoProximaConta}
               >
                 <View style={styles.secaoHeaderRow}>
                   <AppText
-                    variant="medium"
+                    variant="semibold"
                     style={[styles.secaoTitulo, { color: colors.text }]}
                   >
                     Resultado de caixa pendente
                   </AppText>
                   {caixasPendentes.length > 1 && (
-                    <AppText
-                      variant="regular"
-                      style={[styles.secaoContador, { color: muted }]}
+                    <View
+                      style={[
+                        styles.contadorPill,
+                        { backgroundColor: colors.suave },
+                      ]}
                     >
-                      {caixasPendentes.length} na fila
-                    </AppText>
+                      <AppText
+                        variant="medium"
+                        style={[
+                          styles.secaoContador,
+                          { color: colors.entrada },
+                        ]}
+                      >
+                        {caixasPendentes.length} na fila
+                      </AppText>
+                    </View>
                   )}
                 </View>
 
@@ -1120,27 +1120,28 @@ export default function Home() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   content: {
-    gap: 7,
+    gap: 10,
     paddingHorizontal: 16,
   },
   secaoProximaConta: {
-    marginTop: 14,
-    padding: 10,
-    borderRadius: 20,
-    borderWidth: 1.5,
-    gap: 7,
+    marginTop: 16,
+    gap: 10,
   },
   secaoHeaderRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 4,
   },
   secaoTitulo: {
-    fontSize: 13,
+    fontSize: 15,
   },
   secaoContador: {
-    fontSize: 11.5,
+    fontSize: 12,
+  },
+  contadorPill: {
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
   },
   modalOverlay: {
     flex: 1,

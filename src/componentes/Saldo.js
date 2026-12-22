@@ -46,7 +46,7 @@ export default function Saldo({
 
   return (
     <View style={styles.container}>
-      <View style={styles.tabsContainer}>
+      <View style={[styles.tabsContainer, { backgroundColor: colors.suave }]}>
         {ABAS.map((aba) => {
           const ativo = abaAtiva === aba;
           const label = aba === "saldo" ? "Saldo" : "Caixinhas";
@@ -56,7 +56,10 @@ export default function Saldo({
               key={aba}
               style={[
                 styles.tabItem,
-                ativo && [styles.tabActive, { backgroundColor: colors.card }],
+                ativo && [
+                  styles.tabActive,
+                  { backgroundColor: colors.card, shadowColor: colors.text },
+                ],
               ]}
               onPress={() => setAbaAtiva(aba)}
               activeOpacity={0.8}
@@ -65,7 +68,7 @@ export default function Saldo({
                 variant={ativo ? "bold" : "regular"}
                 style={[
                   styles.tabText,
-                  { color: ativo ? colors.text : colors.suave },
+                  { color: ativo ? colors.text : colors.muted },
                   ativo && styles.tabTextActive,
                 ]}
               >
@@ -76,6 +79,12 @@ export default function Saldo({
         })}
       </View>
 
+      <View
+        style={[
+          styles.viewportSombra,
+          { backgroundColor: colors.card, shadowColor: colors.text },
+        ]}
+      >
       <View
         style={[styles.viewport, { backgroundColor: colors.card }]}
         onLayout={(e) => {
@@ -115,12 +124,23 @@ export default function Saldo({
                       variant="moeda"
                       ocultoSize="large"
                       ocultoStyle={{ marginVertical: 6 }}
+                      appTextProps={{ variant: "semibold" }}
                       style={[styles.balanceValue, { color: colors.text }]}
                     />
 
-                    <AppText variant="light" style={[styles.miniLabel, { color: colors.text }]}>
-                      Caixa livre sem caixinhas
-                    </AppText>
+                    <View
+                      style={[
+                        styles.caixaLivrePill,
+                        { backgroundColor: colors.suave },
+                      ]}
+                    >
+                      <AppText
+                        variant="medium"
+                        style={[styles.miniLabel, { color: colors.entrada }]}
+                      >
+                        Caixa livre sem caixinhas
+                      </AppText>
+                    </View>
                   </View>
 
                   {temPermissaoEscrita && (
@@ -147,7 +167,7 @@ export default function Saldo({
                   >
                     <AppText
                       variant="light"
-                      style={[styles.miniLabel, { color: colors.text }]}
+                      style={[styles.miniLabel, { color: colors.muted }]}
                     >
                       Anterior
                     </AppText>
@@ -174,6 +194,7 @@ export default function Saldo({
                       variant="moeda"
                       ocultoSize="large"
                       ocultoStyle={{ marginVertical: 6 }}
+                      appTextProps={{ variant: "semibold" }}
                       style={[styles.balanceValue, { color: colors.text }]}
                     />
                   </View>
@@ -215,6 +236,7 @@ export default function Saldo({
           </Animated.View>
         )}
       </View>
+      </View>
     </View>
   );
 }
@@ -223,20 +245,23 @@ const styles = StyleSheet.create({
   container: {},
   tabsContainer: {
     flexDirection: "row",
-    alignItems: "flex-end",
-    gap: 4,
+    padding: 3,
+    borderRadius: 999,
+    marginBottom: 10,
     zIndex: 2,
   },
   tabItem: {
-    paddingVertical: 10,
+    flex: 1,
+    alignItems: "center",
+    paddingVertical: 7,
     paddingHorizontal: 16,
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    backgroundColor: "transparent",
+    borderRadius: 999,
   },
   tabActive: {
-    shadowColor: "transparent",
-    elevation: 0,
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 2,
   },
   tabText: {
     fontSize: 14,
@@ -244,9 +269,19 @@ const styles = StyleSheet.create({
   tabTextActive: {
     opacity: 1,
   },
+  // Sombra suave do cartão: fica no wrapper externo, porque o
+  // `viewport` tem overflow hidden e cortaria a sombra no iOS.
+  // A cor da sombra vem do tema (inline, colors.text).
+  viewportSombra: {
+    borderRadius: 22,
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.08,
+    shadowRadius: 20,
+    elevation: 3,
+  },
   viewport: {
     overflow: "hidden",
-    borderTopLeftRadius: 0,
+    borderTopLeftRadius: 22,
     borderTopRightRadius: 22,
     borderBottomLeftRadius: 22,
     borderBottomRightRadius: 22,
@@ -282,7 +317,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   balanceValue: {
-    fontSize: 26,
+    fontSize: 32,
     letterSpacing: -1,
   },
   miniLabel: {
@@ -290,5 +325,12 @@ const styles = StyleSheet.create({
   },
   miniValue: {
     fontSize: 12,
+  },
+  caixaLivrePill: {
+    alignSelf: "flex-start",
+    marginTop: 8,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
   },
 });
