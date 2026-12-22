@@ -440,12 +440,7 @@ export default function Reports({ navigation }) {
       icone: "qr-code-outline",
       onPress: onCompartilharQr,
     },
-    {
-      key: "whatsapp",
-      rotulo: "WhatsApp",
-      icone: "logo-whatsapp",
-      onPress: onCompartilharWhatsApp,
-    },
+
   ];
 
   return (
@@ -484,7 +479,9 @@ export default function Reports({ navigation }) {
               {totalRegistrosSelecionados} reg.
             </AppText>
           </View>
+        </View>
 
+        <View style={[styles.block, { backgroundColor: card }]}>
           {!podeCompartilhar ? (
             <AppText
               variant="regular"
@@ -530,7 +527,7 @@ export default function Reports({ navigation }) {
                     key={botao.key}
                     style={[
                       styles.compartilharBtn,
-                      { backgroundColor: suave },
+                      { backgroundColor: card },
                       gerando && { opacity: 0.75 },
                     ]}
                     onPress={botao.onPress}
@@ -563,36 +560,46 @@ export default function Reports({ navigation }) {
         </View>
 
         {podeCompartilhar && (
-          <View style={[styles.block, { backgroundColor: card }]}>
-            <AppText variant="bold" style={[styles.secaoTitulo, { color: text }]}>
-              Exibições ativas
-            </AppText>
-            <AppText
-              variant="regular"
-              style={[styles.secaoSubtitulo, { color: muted }]}
-            >
-              Toque numa exibição para ver o QR code dela novamente.
-            </AppText>
-            {carregandoLista && partilhas.length === 0 ? (
-              <ActivityIndicator color={principal} style={{ marginTop: 12 }} />
-            ) : partilhas.length === 0 ? (
-              <AppText
-                variant="regular"
-                style={[styles.vazioTexto, { color: muted }]}
-              >
-                Nenhum relatório compartilhado no momento.
-              </AppText>
-            ) : (
-              partilhas.map((p) => (
-                <View
-                  key={p.shareId}
-                  style={[styles.partilhaItem, { borderTopColor: border }]}
+          <>
+            <View style={[styles.block, { backgroundColor: card }]}>
+              <View style={styles.secaoHeader}>
+                <AppText variant="bold" style={[styles.secaoTitulo, { color: text }]}>
+                  Exibições ativas
+                </AppText>
+                {partilhas.length > 0 && (
+                  <View style={[styles.contadorPill, { backgroundColor: card }]}>
+                    <AppText variant="medium" style={[styles.contadorPillTexto, { color: muted }]}>
+                      {partilhas.length}
+                    </AppText>
+                  </View>
+                )}
+              </View>
+              {carregandoLista && partilhas.length === 0 ? (
+                <ActivityIndicator color={principal} style={{ marginTop: 12 }} />
+              ) : partilhas.length === 0 ? (
+                <AppText
+                  variant="regular"
+                  style={[styles.vazioTexto, { color: muted }]}
                 >
-                  <TouchableOpacity
-                    onPress={() => abrirQrPartilha(p)}
-                    activeOpacity={0.7}
+                  Nenhum relatório compartilhado no momento.
+                </AppText>
+              ) : (
+                partilhas.map((p, index) => (
+                  <View
+                    key={p.shareId}
+                    style={[
+                      styles.partilhaItem,
+                      index > 0 && {
+                        borderTopWidth: StyleSheet.hairlineWidth,
+                        borderTopColor: border,
+                      },
+                    ]}
                   >
-                    <View style={styles.partilhaInfo}>
+                    <TouchableOpacity
+                      style={styles.partilhaInfo}
+                      onPress={() => abrirQrPartilha(p)}
+                      activeOpacity={0.7}
+                    >
                       <AppText
                         variant="medium"
                         style={[styles.partilhaMeses, { color: text }]}
@@ -614,22 +621,28 @@ export default function Reports({ navigation }) {
                             })
                           : "agora mesmo"}
                       </AppText>
-                    </View>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[styles.excluirBtn, { borderColor: danger }]}
-                    onPress={() => pedirExcluirPartilha(p)}
-                    activeOpacity={0.7}
-                  >
-                    <Ionicons name="trash-outline" size={16} color={danger} />
-                    <AppText variant="medium" style={[styles.excluirBtnText, { color: danger }]}>
-                      Excluir exibição
-                    </AppText>
-                  </TouchableOpacity>
-                </View>
-              ))
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.excluirIcone}
+                      onPress={() => pedirExcluirPartilha(p)}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                      activeOpacity={0.7}
+                    >
+                      <Ionicons name="trash-outline" size={20} color={danger} />
+                    </TouchableOpacity>
+                  </View>
+                ))
+              )}
+            </View>
+            {partilhas.length > 0 && (
+              <AppText
+                variant="regular"
+                style={[styles.listaDica, { color: muted }]}
+              >
+                Toque numa exibição para ver o QR code dela novamente.
+              </AppText>
             )}
-          </View>
+          </>
         )}
       </ScrollView>
 
@@ -703,7 +716,7 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   content: {
     paddingBottom: 100,
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
   },
   topoCustom: {
     flexDirection: "row",
@@ -724,8 +737,8 @@ const styles = StyleSheet.create({
   // menuDivider eram do seletor de mês antigo; o seletor atual é o
   // componente SeletorMesAno e nenhum `styles.menu*` era usado.
   block: {
-    borderRadius: 18,
-    padding: 14,
+    borderRadius: 16,
+    padding: 16,
     marginBottom: 14,
   },
   filtroAtivo: {
@@ -744,7 +757,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   pdfBtn: {
-    marginTop: 16,
+    marginTop: 0,
     height: 52,
     borderRadius: 14,
     flexDirection: "row",
@@ -757,7 +770,7 @@ const styles = StyleSheet.create({
     fontSize: 16,
   },
   botoesRow: {
-    marginTop: 16,
+    marginTop: 0,
     flexDirection: "row",
     gap: 8,
   },
@@ -782,25 +795,44 @@ const styles = StyleSheet.create({
   avisoTexto: {
     fontSize: 13,
     lineHeight: 18,
-    marginTop: 14,
+    marginTop: 0,
     textAlign: "center",
   },
   secaoTitulo: {
     fontSize: 16,
   },
-  secaoSubtitulo: {
+  secaoHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 2,
+  },
+  contadorPill: {
+    minWidth: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 8,
+  },
+  contadorPillTexto: {
+    fontSize: 12,
+  },
+  listaDica: {
     fontSize: 13,
     lineHeight: 18,
-    marginTop: 4,
-    marginBottom: 8,
+    marginTop: -6,
+    marginBottom: 14,
+    paddingHorizontal: 4,
   },
   partilhaItem: {
-    marginTop: 10,
-    paddingTop: 12,
-    borderTopWidth: StyleSheet.hairlineWidth,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingVertical: 12,
   },
   partilhaInfo: {
-    marginBottom: 10,
+    flex: 1,
   },
   partilhaMeses: {
     fontSize: 15,
@@ -809,17 +841,8 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 2,
   },
-  excluirBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    height: 40,
-    borderRadius: 10,
-    borderWidth: 1,
-  },
-  excluirBtnText: {
-    fontSize: 14,
+  excluirIcone: {
+    padding: 6,
   },
   vazioTexto: {
     fontSize: 13,
