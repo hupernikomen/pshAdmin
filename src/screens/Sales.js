@@ -45,7 +45,6 @@ import {
   lerCacheCaixaQr,
   limparCacheCaixaQr,
   listarCaixasPendentesAprovacaoQr,
-  listarProdutosQr,
   montarChavesEscopoCaixa,
   removerItemDeColecao,
   resumirItensRegistro,
@@ -56,11 +55,6 @@ import {
 const ID_ITEM_AVULSO = "__valor_avulso__";
 const ID_ITEM_PAGAMENTO_DEPOIS = "__pagamento_depois__";
 const NOME_CAIXA_PADRAO = "Caixa Vendas";
-const BOTOES_CONTEUDO = [
-  { label: "Produtos", value: "produtos", icon: "cube-outline" },
-  { label: "Avulso", value: "avulso", icon: "calculator-outline" },
-  { label: "Histórico", value: "historico", icon: "receipt-outline" },
-];
 const CHAVES_SESSAO_QR = [
   "@tig_sessao_qr_v1",
   "@tig_sessao_qr",
@@ -121,9 +115,9 @@ export default function Sales(props = {}) {
   const [metaAcessoQr, setMetaAcessoQr] = useState(null);
   const [configPadraoIgreja, setConfigPadraoIgreja] = useState(null);
 
-  const [tipoConteudo, setTipoConteudo] = useState("produtos");
-  const [produtos, setProdutos] = useState([]);
-  const [carregandoProdutos, setCarregandoProdutos] = useState(true);
+  // Só existem duas visões: "avulso" (calculadora, inicial e única forma
+  // de venda) e "historico". Não há mais produtos nesta tela.
+  const [tipoConteudo, setTipoConteudo] = useState("avulso");
   const [docCaixaQrHistorico, setDocCaixaQrHistorico] = useState(null);
   const [carregandoHistorico, setCarregandoHistorico] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -303,15 +297,6 @@ export default function Sales(props = {}) {
       setSaindoConvidado(false);
     }
   }, [saindoConvidado, limparVendaAtual, auth, igrejaCtx, showAlert]);
-
-  const irParaConfigurarCaixa = useCallback(() => {
-    navigation?.navigate?.("CriarProdutosVenda", {
-      sessaoQr,
-      igrejaId,
-      igrejaNome,
-      qrId,
-    });
-  }, [navigation, sessaoQr, igrejaId, igrejaNome, qrId]);
 
   const idExplicitado = String(
     sessaoQr?.caixaId ||
@@ -650,10 +635,20 @@ export default function Sales(props = {}) {
     !modoHistoricoAtivo && !caixaBloqueadoPorAprovacao && formasPagamentoVisiveis;
   const modoAvulsoAtivo =
     tipoConteudo === "avulso" && !modoPagamentoAtivo && !caixaBloqueadoPorAprovacao;
-  const modoProdutosAtivo =
-    tipoConteudo === "produtos" &&
-    !modoPagamentoAtivo &&
-    !caixaBloqueadoPorAprovacao;
+
+  // Botão de Histórico do Header: alterna entre a calculadora (avulso)
+  // e o histórico. Ao ir para o histórico, fecha a seleção de pagamento,
+  // como faziam as antigas abas.
+  const alternarHistorico = useCallback(() => {
+    if (modoHistoricoAtivo) {
+      setTipoConteudo("avulso");
+      return;
+    }
+    setFormasPagamentoVisiveis(false);
+    setFormaSelecionada(null);
+    setAvisoCompradorDepois(false);
+    setTipoConteudo("historico");
+  }, [modoHistoricoAtivo]);
 
   useEffect(() => {
     navigation?.setOptions?.({
@@ -680,16 +675,18 @@ export default function Sales(props = {}) {
             marginRight: 4,
           }}
         >
-          {modoProdutosAtivo && (
-            <TouchableOpacity
-              onPress={irParaConfigurarCaixa}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              activeOpacity={0.75}
-              style={[styles.headerIconBtn, { borderWidth: 0 }]}
-            >
-              <Ionicons name="add" size={24} color={text} />
-            </TouchableOpacity>
-          )}
+          <TouchableOpacity
+            onPress={alternarHistorico}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            activeOpacity={0.75}
+            style={[styles.headerIconBtn, { borderWidth: 0 }]}
+          >
+            <Ionicons
+              name="receipt-outline"
+              size={21}
+              color={modoHistoricoAtivo ? principal : text}
+            />
+          </TouchableOpacity>
           <TouchableOpacity
             onPress={abrirModalQrConvidado}
             disabled={caixaBloqueadoPorAprovacao}
@@ -713,10 +710,11 @@ export default function Sales(props = {}) {
     ehConvidadoQr,
     deslogarConvidado,
     saindoConvidado,
-    modoProdutosAtivo,
-    irParaConfigurarCaixa,
+    modoHistoricoAtivo,
+    alternarHistorico,
     abrirModalQrConvidado,
     caixaBloqueadoPorAprovacao,
+    principal,
     text,
   ]);
 
@@ -768,32 +766,10 @@ export default function Sales(props = {}) {
     else setHistoricoAbertoId(null);
   }, [tipoConteudo, carregarHistoricoCaixaQr]);
 
-  const buscarProdutos = useCallback(async () => {
-    if (!igrejaId) {
-      setCarregandoProdutos(false);
-      return;
-    }
-    try {
-      setCarregandoProdutos(true);
-      setProdutos(await listarProdutosQr(igrejaId));
-    } catch (e) {
-      showAlert({
-        title: "Erro ao carregar produtos",
-        message: e?.message || "Não foi possível buscar os produtos da igreja.",
-      });
-    } finally {
-      setCarregandoProdutos(false);
-    }
-  }, [igrejaId, showAlert]);
-
-  useEffect(() => {
-    buscarProdutos();
-  }, [buscarProdutos]);
-
   async function onRefresh() {
     setRefreshing(true);
     setHistoricoAbertoId(null);
-    await Promise.all([carregarConfigPadraoIgreja(), buscarProdutos()]);
+    await carregarConfigPadraoIgreja();
     const caixaAtualizado = await carregarCaixaDaIgreja();
     if (tipoConteudo === "historico") {
       await carregarHistoricoCaixaQr(caixaAtualizado?.id || caixaIdAtual);
@@ -937,7 +913,7 @@ export default function Sales(props = {}) {
       setAvisoCompradorDepois(false);
       setFormaSelecionada(null);
       setFormasPagamentoVisiveis(true);
-      setTipoConteudo("produtos");
+      setTipoConteudo("avulso");
       listaRef.current?.scrollToOffset?.({ offset: 0, animated: true });
     },
     [finalizandoVenda, caixaBloqueadoPorAprovacao]
@@ -1099,20 +1075,6 @@ export default function Sales(props = {}) {
     Keyboard.dismiss();
   }, [caixaBloqueadoPorAprovacao, centavosAvulso, adicionarNaCesta, showAlert]);
 
-  const alterarQuantidade = useCallback((produtoId, delta) => {
-    setCestaMap((prev) => {
-      const atual = prev[produtoId];
-      if (!atual) return prev;
-      const proxQtd = atual.quantidade + delta;
-      if (proxQtd <= 0) {
-        const copia = { ...prev };
-        delete copia[produtoId];
-        return copia;
-      }
-      return { ...prev, [produtoId]: { ...atual, quantidade: proxQtd } };
-    });
-  }, []);
-
   const confirmarFechamentoVenda = useCallback(
     async (formaPagamento, nomeCompradorOverride) => {
       if (finalizandoVenda || caixaBloqueadoPorAprovacao) return;
@@ -1254,7 +1216,7 @@ export default function Sales(props = {}) {
     if (!temValorNoCarrinho) {
       showAlert({
         title: "Cesta vazia",
-        message: "Selecione ao menos um produto ou informe um valor avulso.",
+        message: "Informe um valor avulso.",
       });
       return;
     }
@@ -1293,11 +1255,7 @@ export default function Sales(props = {}) {
     });
   }, [caixaBloqueadoPorAprovacao, temValorNoCarrinho]);
 
-  const dadosLista = modoProdutosAtivo
-    ? produtos
-    : modoHistoricoAtivo
-    ? registrosHistorico
-    : [];
+  const dadosLista = modoHistoricoAtivo ? registrosHistorico : [];
 
   const totalOpacity = animTotais.interpolate({
     inputRange: [0, 0.35],
@@ -1357,104 +1315,6 @@ export default function Sales(props = {}) {
             </View>
           </View>
         )}
-
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "stretch",
-            width: "100%",
-            gap: 6,
-          }}
-        >
-          {BOTOES_CONTEUDO.map((btn) => {
-            const ativo = !modoPagamentoAtivo && tipoConteudo === btn.value;
-            return (
-              <TouchableOpacity
-                key={btn.value}
-                onPress={() => {
-                  setFormasPagamentoVisiveis(false);
-                  setFormaSelecionada(null);
-                  setAvisoCompradorDepois(false);
-                  setTipoConteudo(btn.value);
-                }}
-                activeOpacity={0.8}
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  minHeight: 44,
-                  borderRadius: 12,
-                  borderWidth: 0,
-                  paddingHorizontal: 4,
-                  paddingVertical: 7,
-                  backgroundColor: ativo ? principal : cardBg,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: 2,
-                }}
-              >
-                <Ionicons
-                  name={btn.icon}
-                  size={16}
-                  color={ativo ? textoSobreCor : text}
-                />
-                <AppText
-                  variant={ativo ? "bold" : "medium"}
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.8}
-                  style={{
-                    fontSize: 11,
-                    color: ativo ? textoSobreCor : text,
-                  }}
-                >
-                  {btn.label}
-                </AppText>
-              </TouchableOpacity>
-            );
-          })}
-
-          <TouchableOpacity
-            onPress={() => {
-              if (!podeFecharCaixa || encerrandoCaixa || finalizandoVenda) return;
-              Keyboard.dismiss();
-              setModalFecharCaixaVisivel(true);
-            }}
-            disabled={!podeFecharCaixa || encerrandoCaixa || finalizandoVenda}
-            activeOpacity={0.8}
-            style={{
-              flex: 1,
-              minWidth: 0,
-              minHeight: 44,
-              borderRadius: 12,
-              borderWidth: 0,
-              paddingHorizontal: 4,
-              paddingVertical: 7,
-              backgroundColor: cardBg,
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 2,
-              opacity: podeFecharCaixa ? 1 : 0.4,
-            }}
-          >
-            <Ionicons
-              name="receipt-outline"
-              size={16}
-              color={podeFecharCaixa ? negativo : muted}
-            />
-            <AppText
-              variant="medium"
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.8}
-              style={{
-                fontSize: 11,
-                color: podeFecharCaixa ? negativo : muted,
-              }}
-            >
-              Fechar
-            </AppText>
-          </TouchableOpacity>
-        </View>
 
         {!modoHistoricoAtivo && (
           <>
@@ -1822,11 +1682,12 @@ export default function Sales(props = {}) {
                 style={[
                   styles.avulsoCard,
                   {
+                    flex: 1,
                     width: "100%",
                     backgroundColor: cardBg,
                     borderWidth: 0,
-                    padding: 12,
-                    gap: 10,
+                    padding: 14,
+                    gap: 12,
                   },
                 ]}
               >
@@ -1838,15 +1699,15 @@ export default function Sales(props = {}) {
                     width: "100%",
                     backgroundColor: softBg,
                     borderRadius: 12,
-                    paddingHorizontal: 12,
-                    paddingVertical: 10,
+                    paddingHorizontal: 16,
+                    paddingVertical: 16,
                     gap: 8,
                   }}
                 >
                   <AppText
                     variant="regular"
                     numberOfLines={1}
-                    style={{ fontSize: 13, color: muted }}
+                    style={{ fontSize: 14, color: muted }}
                   >
                     Valor avulso
                   </AppText>
@@ -1855,13 +1716,13 @@ export default function Sales(props = {}) {
                     numberOfLines={1}
                     adjustsFontSizeToFit
                     minimumFontScale={0.75}
-                    style={{ fontSize: 20, color: text, flexShrink: 1 }}
+                    style={{ fontSize: 30, color: text, flexShrink: 1 }}
                   >
                     {formatarMoedaBr(valorAvulsoAtual)}
                   </AppText>
                 </View>
 
-                <View style={{ width: "100%", gap: 8 }}>
+                <View style={{ flex: 1, width: "100%", gap: 10 }}>
                   {[
                     [1, 2, 3],
                     [4, 5, 6],
@@ -1869,7 +1730,7 @@ export default function Sales(props = {}) {
                   ].map((linha) => (
                     <View
                       key={linha.join("-")}
-                      style={{ flexDirection: "row", width: "100%", gap: 8 }}
+                      style={{ flex: 1, flexDirection: "row", width: "100%", gap: 10 }}
                     >
                       {linha.map((digito) => (
                         <TouchableOpacity
@@ -1880,8 +1741,7 @@ export default function Sales(props = {}) {
                           style={{
                             flex: 1,
                             minWidth: 0,
-                            height: 46,
-                            borderRadius: 10,
+                            borderRadius: 12,
                             borderWidth: 0,
                             backgroundColor: softBg,
                             alignItems: "center",
@@ -1891,7 +1751,7 @@ export default function Sales(props = {}) {
                         >
                           <AppText
                             variant="bold"
-                            style={{ fontSize: 18, color: text }}
+                            style={{ fontSize: 26, color: text }}
                           >
                             {String(digito)}
                           </AppText>
@@ -1901,7 +1761,12 @@ export default function Sales(props = {}) {
                   ))}
 
                   <View
-                    style={{ flexDirection: "row", width: "100%", gap: 8 }}
+                    style={{
+                      flex: 1,
+                      flexDirection: "row",
+                      width: "100%",
+                      gap: 10,
+                    }}
                   >
                     <TouchableOpacity
                       disabled={caixaBloqueadoPorAprovacao}
@@ -1910,8 +1775,7 @@ export default function Sales(props = {}) {
                       style={{
                         flex: 1,
                         minWidth: 0,
-                        height: 46,
-                        borderRadius: 10,
+                        borderRadius: 12,
                         borderWidth: 0,
                         backgroundColor: softBg,
                         alignItems: "center",
@@ -1921,7 +1785,7 @@ export default function Sales(props = {}) {
                     >
                       <AppText
                         variant="bold"
-                        style={{ fontSize: 15, color: negativo }}
+                        style={{ fontSize: 22, color: negativo }}
                       >
                         C
                       </AppText>
@@ -1934,8 +1798,7 @@ export default function Sales(props = {}) {
                       style={{
                         flex: 1,
                         minWidth: 0,
-                        height: 46,
-                        borderRadius: 10,
+                        borderRadius: 12,
                         borderWidth: 0,
                         backgroundColor: softBg,
                         alignItems: "center",
@@ -1945,7 +1808,7 @@ export default function Sales(props = {}) {
                     >
                       <AppText
                         variant="bold"
-                        style={{ fontSize: 18, color: text }}
+                        style={{ fontSize: 26, color: text }}
                       >
                         0
                       </AppText>
@@ -1958,8 +1821,7 @@ export default function Sales(props = {}) {
                       style={{
                         flex: 1,
                         minWidth: 0,
-                        height: 46,
-                        borderRadius: 10,
+                        borderRadius: 12,
                         borderWidth: 0,
                         backgroundColor: softBg,
                         alignItems: "center",
@@ -1969,7 +1831,7 @@ export default function Sales(props = {}) {
                     >
                       <Ionicons
                         name="backspace-outline"
-                        size={20}
+                        size={26}
                         color={text}
                       />
                     </TouchableOpacity>
@@ -1983,7 +1845,7 @@ export default function Sales(props = {}) {
                       width: "100%",
                       borderWidth: 0,
                       backgroundColor: principal,
-                      height: 46,
+                      height: 56,
                       flexDirection: "row",
                       alignItems: "center",
                       justifyContent: "center",
@@ -2000,7 +1862,7 @@ export default function Sales(props = {}) {
                   onPress={handleAdicionarValorAvulso}
                   activeOpacity={0.85}
                 >
-                  <Ionicons name="add" size={20} color={textoSobreCor} />
+                  <Ionicons name="add" size={22} color={textoSobreCor} />
                   <AppText
                     variant="bold"
                     numberOfLines={1}
@@ -2011,6 +1873,50 @@ export default function Sales(props = {}) {
                 </TouchableOpacity>
               </View>
             )}
+
+            {/* Fechar caixa: antes ficava na linha de abas; agora fica
+                abaixo da calculadora de valor avulso. Mesmo botão e estilo
+                (ícone receipt-outline, texto "Fechar", vermelho quando
+                habilitado), só mudou o lugar. Continua visível também
+                durante a escolha da forma de pagamento, como antes. */}
+            <TouchableOpacity
+              onPress={() => {
+                if (!podeFecharCaixa || encerrandoCaixa || finalizandoVenda)
+                  return;
+                Keyboard.dismiss();
+                setModalFecharCaixaVisivel(true);
+              }}
+              disabled={!podeFecharCaixa || encerrandoCaixa || finalizandoVenda}
+              activeOpacity={0.8}
+              style={{
+                width: "100%",
+                height: 52,
+                borderRadius: 16,
+                borderWidth: 0,
+                backgroundColor: cardBg,
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 6,
+                opacity: podeFecharCaixa ? 1 : 0.4,
+              }}
+            >
+              <Ionicons
+                name="receipt-outline"
+                size={20}
+                color={podeFecharCaixa ? negativo : muted}
+              />
+              <AppText
+                variant="medium"
+                numberOfLines={1}
+                style={{
+                  fontSize: 15,
+                  color: podeFecharCaixa ? negativo : muted,
+                }}
+              >
+                Fechar
+              </AppText>
+            </TouchableOpacity>
 
             {temValorNoCarrinho && (
               <TouchableOpacity
@@ -2052,7 +1958,6 @@ export default function Sales(props = {}) {
       negativo,
       text,
       modoPagamentoAtivo,
-      tipoConteudo,
       principal,
       cardBg,
       textoSobreCor,
@@ -2096,10 +2001,9 @@ export default function Sales(props = {}) {
   );
 
   const estaCarregandoLista =
-    (modoProdutosAtivo && carregandoProdutos && produtos.length === 0) ||
-    (modoHistoricoAtivo &&
-      carregandoHistorico &&
-      registrosHistorico.length === 0);
+    modoHistoricoAtivo &&
+    carregandoHistorico &&
+    registrosHistorico.length === 0;
 
   return (
     <KeyboardAvoidingView
@@ -2116,9 +2020,7 @@ export default function Sales(props = {}) {
             ref={listaRef}
             data={dadosLista}
             keyExtractor={(item, index) =>
-              modoHistoricoAtivo
-                ? item.__idHistorico || `hist_${index}`
-                : item.id
+              item.__idHistorico || `hist_${index}`
             }
             ListHeaderComponent={cabecalhoRolavel}
             contentContainerStyle={[styles.listaContent, { paddingBottom: 24 }]}
@@ -2133,28 +2035,7 @@ export default function Sales(props = {}) {
               />
             }
             ListEmptyComponent={
-              modoProdutosAtivo ? (
-                <View style={styles.emptyBox}>
-                  <View
-                    style={[styles.emptyIconBadge, { backgroundColor: cardBg }]}
-                  >
-                    <Ionicons name="cube-outline" size={28} color={muted} />
-                  </View>
-                  <AppText
-                    variant="medium"
-                    style={[styles.emptyTitulo, { color: text }]}
-                  >
-                    Nenhum produto cadastrado
-                  </AppText>
-                  <AppText
-                    variant="regular"
-                    style={[styles.emptySub, { color: muted }]}
-                  >
-                    Toque em + no topo para cadastrar produtos ou alterne para
-                    Avulso.
-                  </AppText>
-                </View>
-              ) : modoHistoricoAtivo ? (
+              modoHistoricoAtivo ? (
                 <View style={styles.emptyBox}>
                   <View
                     style={[styles.emptyIconBadge, { backgroundColor: cardBg }]}
@@ -2280,78 +2161,7 @@ export default function Sales(props = {}) {
                 );
               }
 
-              const qtdNaCesta = cestaMap[item.id]?.quantidade || 0;
-              const selecionado = qtdNaCesta > 0;
-
-              return (
-                <TouchableOpacity
-                  onPress={() => adicionarNaCesta(item)}
-                  disabled={caixaBloqueadoPorAprovacao}
-                  activeOpacity={0.8}
-                  style={[
-                    styles.produtoCardRow,
-                    {
-                      backgroundColor: cardBg,
-                      opacity: caixaBloqueadoPorAprovacao ? 0.55 : 1,
-                    },
-                  ]}
-                >
-                  <View style={styles.produtoInfoCol}>
-                    <AppText
-                      variant="medium"
-                      style={[styles.produtoTitulo, { color: text }]}
-                      numberOfLines={1}
-                    >
-                      {item.nome}
-                    </AppText>
-                    <AppText
-                      variant="regular"
-                      style={[styles.produtoSubtitulo, { color: muted }]}
-                      numberOfLines={1}
-                    >
-                      {selecionado
-                        ? `${formatarMoedaBr(item.preco)} · ${qtdNaCesta}x na cesta`
-                        : formatarMoedaBr(item.preco)}
-                    </AppText>
-                  </View>
-
-                  {selecionado && (
-                    <View style={styles.acoesQtdRow}>
-                      <View
-                        style={[
-                          styles.badgeQtd,
-                          { backgroundColor: principal },
-                        ]}
-                      >
-                        <AppText
-                          variant="bold"
-                          style={[
-                            styles.badgeQtdTexto,
-                            { color: textoSobreCor },
-                          ]}
-                        >
-                          {`${qtdNaCesta}x`}
-                        </AppText>
-                      </View>
-                      <TouchableOpacity
-                        onPress={() => alterarQuantidade(item.id, -1)}
-                        style={[
-                          styles.btnRetirarInline,
-                          { backgroundColor: softBg, borderWidth: 0 },
-                        ]}
-                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                        activeOpacity={0.75}
-                      >
-                        <Ionicons
-                          name="remove-outline"
-                          size={16}
-                          color={negativo}
-                        />
-                      </TouchableOpacity>
-                    </View>
-                  )}
-                </TouchableOpacity>
-              );
+              return null;
             }}
           />
         )}
@@ -2556,7 +2366,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  cabecalhoStack: { gap: 7, marginBottom: 2 },
+  cabecalhoStack: { flexGrow: 1, gap: 7, marginBottom: 2 },
   avisoBloqueioCard: {
     flexDirection: "row",
     alignItems: "flex-start",
@@ -2697,44 +2507,18 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     overflow: "hidden",
   },
-  rodapeProdutosWrap: { marginTop: 6, alignItems: "flex-end" },
-  btnCadastrarRodapeProdutos: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 11,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  btnCadastrarRodapeTexto: { fontSize: 12 },
-  seletorModoBox: {
-    flexDirection: "row",
-    borderRadius: 16,
-    padding: 7,
-    marginTop: 0,
-    gap: 4,
-  },
-  seletorModoBtn: {
-    flex: 1,
-    paddingVertical: 10,
-    borderRadius: 12,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 5,
-  },
-  seletorModoTexto: { fontSize: 13 },
-  avulsoCard: { borderRadius: 18, padding: 14, gap: 10 },
-  avulsoAppInput: { marginBottom: 0 },
+  avulsoCard: { borderRadius: 18, padding: 14, gap: 12 },
   btnAdicionarAvulso: {
-    height: 48,
+    height: 56,
     borderRadius: 16,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
   },
-  btnAvulsoTexto: { fontSize: 14 },
+  btnAvulsoTexto: { fontSize: 16 },
   centroCarregando: { flex: 1, justifyContent: "center", alignItems: "center" },
-  listaContent: { paddingHorizontal: 14, paddingTop: 10, gap: 7 },
+  listaContent: { flexGrow: 1, paddingHorizontal: 14, paddingTop: 10, gap: 7 },
   historicoItemLinha: { flexDirection: "row", alignItems: "center", gap: 8 },
   historicoSwipeFlex: { flex: 1, minWidth: 0 },
   btnPagarDepoisHistorico: {
@@ -2745,27 +2529,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   btnPagarDepoisTexto: { fontSize: 13 },
-  produtoCardRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderRadius: 16,
-    paddingHorizontal: 21,
-    paddingVertical: 14,
-    gap: 10,
-  },
-  produtoInfoCol: { flex: 1, minWidth: 0 },
-  produtoTitulo: { fontSize: 14.5 },
-  produtoSubtitulo: { fontSize: 12, marginTop: 2 },
-  acoesQtdRow: { flexDirection: "row", alignItems: "center", gap: 6 },
-  badgeQtd: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 9 },
-  badgeQtdTexto: { fontSize: 11.5 },
-  btnRetirarInline: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   emptyBox: { marginTop: 56, alignItems: "center", paddingHorizontal: 24 },
   emptyIconBadge: {
     width: 56,
