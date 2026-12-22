@@ -7,7 +7,7 @@
  * - Ocultar nomes de dizimistas dentro do aplicativo
  * - Ocultar nomes de dizimistas especificamente para usuários com papel "leitura"
  */
-import React, { createContext, useEffect, useState, useContext } from "react";
+import { createContext, useEffect, useState, useContext } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 export const PreferenciasContext = createContext({});

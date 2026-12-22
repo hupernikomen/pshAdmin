@@ -2559,12 +2559,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  headerIconBtn: {
-    paddingHorizontal: 6,
-    paddingVertical: 4,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   menuBotao: {
     paddingHorizontal: 6,
     paddingVertical: 4,

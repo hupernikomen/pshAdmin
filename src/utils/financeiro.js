@@ -10,18 +10,6 @@ import { arred } from "./money";
 import { paraTs, fimDoDiaTs, dataDoItem } from "./dates";
 
 // Correção 26: a implementação canônica de "a receber / a pagar
-// (posição de hoje)" vive em domain/despesasFuturasRegras.js
-// (valorAReceberItem, valorAPagarItem, totaisPendentesDespesas).
-// É ela que o FinanceiroContext usa para o saldo projetado da
-// Home. As funções abaixo são só delegações finas para não quebrar
-// os importadores existentes (services/home_srv.js). Não há ciclo:
-// despesasFuturasRegras importa só utils/money, utils/dates e
-// domain/chaveMes, nunca utils/financeiro.
-import {
-  valorAReceberItem as valorAReceberItemCanonico,
-  valorAPagarItem as valorAPagarItemCanonico,
-} from "../domain/despesasFuturasRegras";
-
 export { arred, paraTs, fimDoDiaTs, dataDoItem };
 
 export function parseNumero(txt) {
@@ -45,49 +33,7 @@ export function parseNumero(txt) {
   return Number.isFinite(n) ? arred(n) : 0;
 }
 
-/**
- * A receber: sempre o que ainda falta (total − recebido).
- * Saldo inicial nunca entra.
- * Usado na Home (posição de hoje, sem filtro de mês).
- *
- * Correção 26: delegação fina para a canônica
- * (domain/despesasFuturasRegras.js). Diferenças em relação à
- * versão anterior deste arquivo (que lia a data com `paraTs`):
- * a canônica lê a data com `dataDoItemDespesa` (só `Number(...)`,
- * mantida divergente de propósito na correção 23), então um
- * lançamento cuja `data` seja um Timestamp do Firestore passa a
- * valer 0 aqui (antes valeria a falta, se futuro). Na prática não
- * muda nada visível: o único chamador desta função é
- * `obterPendenciasHoje` (services/home_srv.js), que não tem
- * chamador no app — a Home usa `totaisPendentesDespesas` direto.
- */
-export function valorAReceberItem(item) {
-  return valorAReceberItemCanonico(item);
-}
 
-/**
- * A pagar: parcelas abertas (ou sem status) OU documento não quitado com falta.
- * Usado na Home (posição de hoje, sem filtro de mês).
- *
- * Correção 26: delegação fina para a canônica
- * (domain/despesasFuturasRegras.js, que usa `isParcelaAberta`).
- * Diferença em relação à versão anterior deste arquivo: uma
- * parcela com status "aberta" mas com `pago`, `dataPagamento` ou
- * `pagoEm` preenchido não conta mais como aberta. Na prática não
- * muda nada visível: o único chamador desta função é
- * `obterPendenciasHoje` (services/home_srv.js), que não tem
- * chamador no app.
- */
-export function valorAPagarItem(item) {
-  return valorAPagarItemCanonico(item);
-}
-
-export function isEntradaFutura(item, limiteHoje = fimDoDiaTs()) {
-  const ts = dataDoItem(item);
-  return !!ts && ts > limiteHoje;
-}
-
-/** Timestamp estável do dia (meio-dia local) para gravação de pagamento/recebimento */
 export function tsDoDia(d) {
   const x = new Date(d);
   x.setHours(12, 0, 0, 0);

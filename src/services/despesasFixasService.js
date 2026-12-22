@@ -13,7 +13,6 @@ import {
 } from "firebase/firestore";
 
 const COLECAO = "despesasFixas";
-const DIAS_ALERTA_PADRAO = 5;
 
 // CORREÇÃO 24 — parser único de valor monetário: delega a `parseNumero`
 // (`src/utils/financeiro.js`). O nome exportado é mantido para não tocar
@@ -225,23 +224,6 @@ export function enriquecerDespesaFixa(
     proximoVencimentoMs: proximoVencimentoDate.getTime(),
     diasRestantes,
   };
-}
-
-export function filtrarAlertasVencimento(
-  itens,
-  diasLimite = DIAS_ALERTA_PADRAO,
-  referencia = new Date(),
-  dadosFinancas = []
-) {
-  return (itens || [])
-    .map((item) => enriquecerDespesaFixa(item, referencia, dadosFinancas))
-    .filter(
-      (item) =>
-        item.ativo &&
-        item.diasRestantes >= 0 &&
-        item.diasRestantes <= diasLimite
-    )
-    .sort((a, b) => a.diasRestantes - b.diasRestantes);
 }
 
 export async function listarDespesasFixas(igrejaId, dadosFinancas = []) {

@@ -760,23 +760,6 @@ const styles = StyleSheet.create({
   itemWrapper: {
     marginBottom: 4,
   },
-  configBtnInline: {
-    marginTop: 4,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  configBtnInlineText: {
-    flex: 1,
-    fontSize: 13,
-  },
-  configBtnInlineStatus: {
-    fontSize: 12,
-  },
   emptyBox: {
     marginTop: 48,
     alignItems: "center",

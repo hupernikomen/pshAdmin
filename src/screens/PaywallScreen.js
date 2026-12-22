@@ -1,5 +1,5 @@
 // PaywallScreen.js
-import React, { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { View, ActivityIndicator, StyleSheet, TouchableOpacity } from "react-native";
 import { useNavigation, useTheme } from "@react-navigation/native";
 import { PLAN_CONFIG } from "../constants/appConfig";

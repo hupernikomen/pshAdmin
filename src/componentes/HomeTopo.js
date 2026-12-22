@@ -1,5 +1,5 @@
 // src/componentes/HomeTopo.js
-import React, { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   View,
   StyleSheet,

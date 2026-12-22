@@ -767,8 +767,3 @@ export async function listarCaixasPendentesAprovacaoQr(igrejaId) {
         (a.encerradoEm || a.atualizadoEm || a.abertoEm || 0)
     );
 }
-
-export async function buscarCaixaPendenteAprovacaoQr(igrejaId) {
-  const candidatos = await listarCaixasPendentesAprovacaoQr(igrejaId);
-  return candidatos[0] || null;
-}

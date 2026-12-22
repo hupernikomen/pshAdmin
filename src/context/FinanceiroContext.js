@@ -11,7 +11,7 @@
  * - Controla registros enviados para a Lixeira
  * - Fornece formatadores monetários e auxiliares de data financeira
  */
-import React, {
+import {
   createContext,
   useEffect,
   useState,
@@ -49,7 +49,6 @@ import {
 } from "../domain/saldoRegras";
 import {
   NOME_RESERVA_EMERGENCIA,
-  chaveMesCaixinha,
   isReservaEmergencia,
   calcularTotalReservado,
 } from "../domain/caixinhasRegras";
@@ -63,10 +62,6 @@ import {
 export const FinanceiroContext = createContext({});
 
 export { NOME_RESERVA_EMERGENCIA };
-
-export function chaveMesAtual(data = new Date()) {
-  return chaveMesCaixinha(data);
-}
 
 export function FinanceiroProvider({ children }) {
   const { user, uid } = useContext(AuthContext);

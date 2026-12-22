@@ -2,7 +2,6 @@
 import { Platform } from "react-native";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import RNFS from "react-native-fs";
-import Share from "react-native-share";
 import { isDizimo } from "../services/dizimosService";
 import { isMovimentoDizimo } from "../domain/dizimosRegras";
 import { agruparParcelamentosPorMeses } from "../domain/despesasFuturasRegras";
@@ -207,15 +206,6 @@ async function carregarFontes(pdfDoc) {
   } catch (e) {}
 
   return { font, fontMedium, fontBold };
-}
-
-function usuarioCancelouShare(err) {
-  const msg = String(err?.message || err || "").toLowerCase();
-  return (
-    err?.userCancelled === true ||
-    msg.includes("cancel") ||
-    msg.includes("dismiss")
-  );
 }
 
 // Gera o PDF do relatório mensal e devolve os bytes (Uint8Array), sem
@@ -1052,80 +1042,4 @@ export async function gerarRelatorioPDFBytes({
     throw new Error("Falha ao gerar o conteúdo do PDF.");
   }
   return bytes;
-}
-
-// Fluxo antigo de compartilhamento: gera os bytes do PDF, escreve em
-// arquivo e abre o Share. O comportamento é exatamente o de antes da
-// extração de gerarRelatorioPDFBytes — mesmo nome de arquivo, mesmos
-// parâmetros do Share e mesmo tratamento de cancelamento/erro (incluindo
-// o fallback de copiar para Downloads).
-export async function exportarRelatorioPDF({
-  nomeIgreja,
-  labelPeriodo,
-  resumo,
-  historicoPeriodo,
-  dadosFinancas,
-  caixinhasList = [],
-  formatoMoeda,
-  nomeTesoureiro,
-  ocultarNomesDoadores = true,
-}) {
-  const bytes = await gerarRelatorioPDFBytes({
-    nomeIgreja,
-    labelPeriodo,
-    resumo,
-    historicoPeriodo,
-    dadosFinancas,
-    caixinhasList,
-    formatoMoeda,
-    nomeTesoureiro,
-    ocultarNomesDoadores,
-  });
-  const base64 = uint8ArrayToBase64(bytes);
-  if (!base64) throw new Error("Falha ao gerar o conteúdo do PDF.");
-
-  const palavrasIgreja = String(nomeIgreja || "Igreja")
-    .trim()
-    .split(/\s+/);
-  const ultimaPalavra = palavrasIgreja[palavrasIgreja.length - 1] || "Igreja";
-
-  const igrejaSanitizada = String(ultimaPalavra)
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-zA-Z0-9]/g, "")
-    .toLowerCase();
-
-  const { mes: mesPer } = obterDataInicialDoPeriodo(labelPeriodo);
-  const mesAnoStr = `${MESES_CURTO[mesPer].toLowerCase()}`;
-
-  const fileName = `relf.${igrejaSanitizada || "igreja"}${mesAnoStr}.pdf`;
-  const cachePath = `${RNFS.CachesDirectoryPath}/${fileName}`;
-  await RNFS.writeFile(cachePath, base64, "base64");
-  const fileUrl = cachePath.startsWith("file://")
-    ? cachePath
-    : `file://${cachePath}`;
-
-  try {
-    await Share.open({
-      title: "Relatório Financeiro",
-      url: fileUrl,
-      type: "application/pdf",
-      showAppsToView: true,
-      failOnCancel: true,
-    });
-  } catch (err) {
-    if (usuarioCancelouShare(err)) {
-      return fileName;
-    }
-
-    if (RNFS.DownloadDirectoryPath) {
-      const downloadPath = `${RNFS.DownloadDirectoryPath}/${fileName}`;
-      await RNFS.copyFile(cachePath, downloadPath);
-      return fileName;
-    }
-
-    throw err;
-  }
-
-  return fileName;
 }

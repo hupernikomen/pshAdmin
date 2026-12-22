@@ -995,15 +995,4 @@ const styles = StyleSheet.create({
     color: "#fff",
     fontSize: 13,
   },
-  closeBtn: {
-    width: "100%",
-    paddingVertical: 12,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  closeBtnText: {
-    color: "#fff",
-    fontSize: 15,
-  },
 });

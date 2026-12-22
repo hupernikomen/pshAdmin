@@ -472,10 +472,6 @@ const styles = StyleSheet.create({
     marginTop: 5,
     fontSize: 14,
   },
-  sectionTitle: {
-    fontSize: 18,
-    marginBottom: 14,
-  },
   field: {
     borderRadius: 14,
     paddingHorizontal: 14,

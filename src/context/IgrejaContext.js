@@ -7,7 +7,7 @@
  * - Gerencia membros e níveis de acesso (admin, tesoureiro, leitura)
  * - Agenda notificações do sistema vinculadas ao culto e vencimento do plano
  */
-import React, { createContext, useEffect, useState, useContext } from "react";
+import { createContext, useEffect, useState, useContext } from "react";
 import { db } from "../firebaseConnection";
 import {
   doc,
@@ -17,7 +17,6 @@ import {
   where,
   addDoc,
   updateDoc,
-  deleteDoc,
   getDoc,
   onSnapshot,
   documentId,
@@ -491,68 +490,6 @@ export function IgrejaProvider({ children }) {
     );
   }
 
-  async function adicionarMembro({ email, papel }) {
-    const igrejaId = getIgrejaId();
-    if (!igrejaId) throw new Error("Nenhuma igreja ativa.");
-    if (igrejaAtiva?.papel !== "admin") {
-      throw new Error("Apenas administradores podem cadastrar membros.");
-    }
-
-    const emailNorm = normalizarEmail(email);
-    if (!emailNorm) throw new Error("Informe um e-mail válido.");
-
-    const papelOk = ["admin", "tesoureiro", "leitura"].includes(papel)
-      ? papel
-      : "leitura";
-
-    const qMesma = query(
-      collection(db, "membros"),
-      where("igrejaId", "==", igrejaId),
-      where("email", "==", emailNorm)
-    );
-    const snapMesma = await getDocs(qMesma);
-    if (!snapMesma.empty) {
-      throw new Error("Este e-mail já é membro desta igreja.");
-    }
-
-    await addDoc(collection(db, "membros"), {
-      igrejaId,
-      email: emailNorm,
-      uid: null,
-      papel: papelOk,
-      createdAt: Date.now(),
-    });
-  }
-
-  async function listarMembros() {
-    const igrejaId = getIgrejaId();
-    if (!igrejaId) return [];
-
-    const q = query(
-      collection(db, "membros"),
-      where("igrejaId", "==", igrejaId)
-    );
-    const snap = await getDocs(q);
-    return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-  }
-
-  async function atualizarPapelMembro(membroId, papel) {
-    if (igrejaAtiva?.papel !== "admin") {
-      throw new Error("Apenas administradores.");
-    }
-    const papelOk = ["admin", "tesoureiro", "leitura"].includes(papel)
-      ? papel
-      : "leitura";
-    await updateDoc(doc(db, "membros", membroId), { papel: papelOk });
-  }
-
-  async function removerMembro(membroId) {
-    if (igrejaAtiva?.papel !== "admin") {
-      throw new Error("Apenas administradores.");
-    }
-    await deleteDoc(doc(db, "membros", membroId));
-  }
-
   return (
     <IgrejaContext.Provider
       value={{
@@ -564,10 +501,6 @@ export function IgrejaProvider({ children }) {
         selecionarIgreja,
         criarIgreja,
         atualizarNomeIgreja,
-        adicionarMembro,
-        listarMembros,
-        atualizarPapelMembro,
-        removerMembro,
         podeEditarFinanceiro,
         getIgrejaId,
         atualizarIgrejaLocal,

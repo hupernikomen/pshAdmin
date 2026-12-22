@@ -28,7 +28,7 @@
 // A sessão salva usa a mesma chave do `AuthContext`
 // (`@tig_sessao_qr_v1`), para os dois lados lerem a mesma sessão.
 
-import { collection, doc, getDoc, setDoc } from "firebase/firestore";
+import { doc, getDoc, setDoc } from "firebase/firestore";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { db } from "../firebaseConnection";
 

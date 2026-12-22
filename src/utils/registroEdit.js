@@ -117,15 +117,6 @@ export function podeEditarRegistro(item) {
   return decorridoMs >= 0 && decorridoMs <= getLimiteEdicaoMs();
 }
 
-export function tempoRestanteEdicao(item) {
-  const tsCriacao = extrairTimestampRegistro(item);
-  if (!tsCriacao) return 0;
-  return Math.max(0, tsCriacao + getLimiteEdicaoMs() - Date.now());
-}
-
-// Ids dos N registros não-caixinha mais recentes de `linhas`
-// (lista já ordenada da mais recente para a mais antiga, como no
-// histórico). Um mesmo registro pode aparecer em várias linhas
 // (pagamentos/parcelas), mas conta uma única vez: o que vale é o
 // id do registro, não a linha.
 export function obterIdsUltimosEditaveis(

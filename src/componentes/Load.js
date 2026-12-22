@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { View, Animated, StyleSheet, Dimensions } from "react-native";
 import { useAppTheme } from "../context/ThemeContext"; // Ajuste o caminho se necessário para o seu ThemeContext
 

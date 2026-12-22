@@ -8,7 +8,7 @@
  *   igreja quando há exclusão agendada — movido da Settings (o Wilson
  *   decidiu que excluir igreja não pertence à tela de configurações).
  */
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   View,
   StyleSheet,
