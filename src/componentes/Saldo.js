@@ -65,7 +65,7 @@ export default function Saldo({
                 variant={ativo ? "bold" : "regular"}
                 style={[
                   styles.tabText,
-                  { color: ativo ? colors.text : colors.suave },
+                  { color: ativo ? colors.text : '#fafafa' },
                   ativo && styles.tabTextActive,
                 ]}
               >
@@ -204,9 +204,8 @@ export default function Saldo({
                       variant="light"
                       style={[styles.miniValue, { color: colors.text }]}
                     >
-                      {`${qtdCaixinhas || 0} ${
-                        qtdCaixinhas === 1 ? "ativa" : "ativas"
-                      }`}
+                      {`${qtdCaixinhas || 0} ${qtdCaixinhas === 1 ? "ativa" : "ativas"
+                        }`}
                     </AppText>
                   </View>
                 </View>

@@ -440,12 +440,7 @@ export default function Reports({ navigation }) {
       icone: "qr-code-outline",
       onPress: onCompartilharQr,
     },
-    {
-      key: "whatsapp",
-      rotulo: "WhatsApp",
-      icone: "logo-whatsapp",
-      onPress: onCompartilharWhatsApp,
-    },
+
   ];
 
   return (
@@ -542,12 +537,12 @@ export default function Reports({ navigation }) {
                       size={20}
                       color={text}
                     />
-                    <AppText
+                    {/* <AppText
                       variant="medium"
                       style={[styles.compartilharBtnText, { color: text }]}
                     >
                       {botao.rotulo}
-                    </AppText>
+                    </AppText> */}
                   </TouchableOpacity>
                 ))}
               </View>
