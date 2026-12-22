@@ -860,7 +860,7 @@ export default function Historico() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
   },
   topoCustom: {
     flexDirection: "row",
@@ -879,7 +879,7 @@ const styles = StyleSheet.create({
   listContent: {
     paddingTop: 0,
     paddingBottom: 100,
-    gap: 7,
+    gap: 10,
   },
   footerLoad: {
     flexDirection: "row",

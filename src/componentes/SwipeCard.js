@@ -150,7 +150,7 @@ export default function SwipeCard({
           valor={valorComoNumero}
           variant={valueVariant || "sinal"}
           colorirPorSinal={colorirValorPorSinal}
-          appTextProps={{ variant: "medium", numberOfLines: 1 }}
+          appTextProps={{ variant: "semibold", numberOfLines: 1 }}
           style={[styles.value, { color: text }]}
         />
       );
@@ -158,7 +158,7 @@ export default function SwipeCard({
 
     return (
       <AppText
-        variant="medium"
+        variant="semibold"
         style={[styles.value, { color: text }]}
         numberOfLines={1}
       >
@@ -168,7 +168,13 @@ export default function SwipeCard({
   }
 
   return (
-    <View style={styles.wrap}>
+    <View
+      style={[
+        styles.sombra,
+        { backgroundColor: colors.card, shadowColor: text },
+      ]}
+    >
+      <View style={styles.wrap}>
       {qtd > 0 && (
         <View
           style={[
@@ -270,23 +276,34 @@ export default function SwipeCard({
           </View>
         </Pressable>
       </Animated.View>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  // Sombra suave (estilo "claro e suave"): fica no wrapper externo,
+  // porque o `wrap` interno tem overflow hidden e cortaria a sombra
+  // no iOS. A cor da sombra vem do tema (inline, colors.text).
+  sombra: {
+    borderRadius: 20,
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.08,
+    shadowRadius: 20,
+    elevation: 3,
+  },
   wrap: {
     position: "relative",
     marginBottom: 0,
     overflow: "hidden",
-    borderRadius: 18,
+    borderRadius: 20,
   },
   actionsContainer: {
     position: "absolute",
     right: 0,
     top: 0,
     bottom: 0,
-    borderRadius: 21,
+    borderRadius: 20,
     overflow: "hidden",
     justifyContent: "center",
   },
@@ -312,7 +329,7 @@ const styles = StyleSheet.create({
     color: "#fff",
   },
   card: {
-    borderRadius: 21,
+    borderRadius: 20,
     paddingHorizontal: 6,
     overflow: "hidden",
   },
@@ -325,7 +342,7 @@ const styles = StyleSheet.create({
   iconCircle: {
     width: 40,
     height: 40,
-    borderRadius: 14,
+    borderRadius: 20,
     alignItems: "center",
     justifyContent: "center",
     marginRight: 12,
