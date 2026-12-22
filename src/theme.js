@@ -22,16 +22,27 @@ export const TemaEscuro = {
   dark: true,
   colors: {
     ...DarkTheme.colors,
-    background: "#131313",
-    card: "#1c1c1c",
-    text: "#d6d6d6ff",
-    border: "#8c8c8cff",
-    suave: "#6b6b6b7a",
-    principal: "#487de0ff",
-    negativo: "#EF5350",
-    muted: "#6e7072ff",
-    oculto: "#333333ff",
-    entrada: "#81C784",
+    // Tom da tela de referência (Alerts, enviada pelo Wilson em
+    // 22 Dez 2026): fundo ardósia bem escuro com leve tom azulado,
+    // cartões ardósia um pouco mais claros, texto quase branco,
+    // cinza suave para textos secundários e acentos vivos.
+    // O tema claro não muda; só os valores do escuro mudam — nenhum
+    // componente precisa mudar, porque todos leem estes tokens.
+    background: "#1b1f27",
+    card: "#262b35",
+    text: "#f2f4f7",
+    border: "#3a4152",
+    suave: "#2e3440",
+    principal: "#3b82f6",
+    negativo: "#f43f5e",
+    muted: "#9aa0a6",
+    oculto: "#2a2f38",
+    entrada: "#22c55e",
+    // Acentos da tela de referência, para categorias e estados
+    // (ícones coloridos sobre fundo escuro, como na tela enviada).
+    laranja: "#f97316",
+    rosa: "#ec4899",
+    roxo: "#a855f7",
   },
 };
 
