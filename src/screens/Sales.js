@@ -682,7 +682,7 @@ export default function Sales(props = {}) {
             style={[styles.headerIconBtn, { borderWidth: 0 }]}
           >
             <Ionicons
-              name="receipt-outline"
+              name={modoHistoricoAtivo ? "calculator-outline" : "receipt-outline"}
               size={21}
               color={modoHistoricoAtivo ? principal : text}
             />
@@ -1067,7 +1067,7 @@ export default function Sales(props = {}) {
     }
     adicionarNaCesta({
       id: `${ID_ITEM_AVULSO}_${valorNum.toFixed(2)}`,
-      nome: `Avulso (${formatarMoedaBr(valorNum)})`,
+      nome: `Valor (${formatarMoedaBr(valorNum)})`,
       preco: valorNum,
       avulso: true,
     });
@@ -1216,7 +1216,7 @@ export default function Sales(props = {}) {
     if (!temValorNoCarrinho) {
       showAlert({
         title: "Cesta vazia",
-        message: "Informe um valor avulso.",
+        message: "Informe um valor.",
       });
       return;
     }
@@ -1318,6 +1318,7 @@ export default function Sales(props = {}) {
 
         {!modoHistoricoAtivo && (
           <>
+            {(modoPagamentoAtivo || caixaBloqueadoPorAprovacao) && (
             <View
               style={[
                 styles.cardUnicoCaixa,
@@ -1328,116 +1329,51 @@ export default function Sales(props = {}) {
                 },
               ]}
             >
-              <TouchableOpacity
-                activeOpacity={0.8}
-                onPress={() => {
-                  if (!exibindoParcial) setTotaisExpandidos((prev) => !prev);
-                }}
-                style={[
-                  styles.subtotaisTopoFaixa,
-                  {
-                    borderBottomWidth: modoPagamentoAtivo ? 1 : 0,
-                    borderBottomColor: borderSubtle,
-                  },
-                ]}
-              >
-                {!totaisExpandidos || exibindoParcial ? (
-                  <Animated.View
-                    style={[
-                      styles.totalGeralCentralWrap,
-                      { opacity: totalOpacity, transform: [{ scale: totalScale }] },
-                    ]}
+              {caixaBloqueadoPorAprovacao ? (
+                <View
+                  style={[
+                    styles.pagamentoTotalLinha,
+                    { borderBottomWidth: 0 },
+                  ]}
+                >
+                  <AppText
+                    variant="regular"
+                    numberOfLines={1}
+                    style={[styles.pagamentoTotalRotulo, { color: muted }]}
                   >
-                    <AppText
-                      variant="regular"
-                      style={[styles.subtotalLabel, { color: muted }]}
-                    >
-                      {caixaBloqueadoPorAprovacao
-                        ? "Encerrado · Aguardando aprovação"
-                        : exibindoParcial
-                        ? qtdItensCesta > 1
-                          ? `Parcial · ${qtdItensCesta} itens`
-                          : "Parcial"
-                        : "Total do Caixa"}
-                    </AppText>
-
-                    <View style={styles.totalValorFaixaCentral}>
-                      <View style={styles.totalCentroFixo}>
-                        <AppText
-                          variant="bold"
-                          numberOfLines={1}
-                          style={[
-                            styles.totalGeralValor,
-                            {
-                              color: text,
-                              backgroundColor: ocultarDestaqueTopo
-                                ? ocultoBg
-                                : "transparent",
-                            },
-                          ]}
-                        >
-                          {valorDestaqueTopo}
-                        </AppText>
-                      </View>
-
-                      {!exibindoParcial && (
-                        <View style={styles.iconesDireitaAbsolutos}>
-                          <TouchableOpacity
-                            onPress={(e) => {
-                              e?.stopPropagation?.();
-                              setTotalCaixaOculto((prev) => !prev);
-                            }}
-                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                            activeOpacity={0.75}
-                            style={[styles.olhoTotalBtn, { borderWidth: 0 }]}
-                          >
-                            <Ionicons
-                              name={
-                                totalCaixaOculto
-                                  ? "eye-off-outline"
-                                  : "eye-outline"
-                              }
-                              size={18}
-                              color={muted}
-                            />
-                          </TouchableOpacity>
-                        </View>
-                      )}
-                    </View>
-                  </Animated.View>
-                ) : (
-                  <Animated.View
-                    style={[
-                      styles.subtotaisExpandidosRow,
-                      {
-                        opacity: subtotaisOpacity,
-                        transform: [{ translateY: subtotaisTranslateY }],
-                      },
-                    ]}
+                    Encerrado · Aguardando aprovação
+                  </AppText>
+                  <AppText
+                    variant="medium"
+                    numberOfLines={1}
+                    style={[styles.pagamentoTotalValor, { color: text }]}
                   >
-                    {[
-                      ["Espécie", totaisPorForma.especie],
-                      ["Depois", totaisPorForma.depois],
-                      ["PIX", totaisPorForma.pix],
-                    ].map(([rotulo, val]) => (
-                      <View key={rotulo} style={styles.subtotalCol}>
-                        <AppText
-                          variant="regular"
-                          style={[styles.subtotalLabel, { color: muted }]}
-                        >
-                          {rotulo}
-                        </AppText>
-                        <AppText
-                          variant="medium"
-                          style={[styles.subtotalValor, { color: text }]}
-                        >
-                          {formatarMoedaBr(val)}
-                        </AppText>
-                      </View>
-                    ))}
-                  </Animated.View>
-                )}
-              </TouchableOpacity>
+                    {formatarMoedaBr(caixaPendenteBaixa?.totalGeral || 0)}
+                  </AppText>
+                </View>
+              ) : (
+                <View
+                  style={[
+                    styles.pagamentoTotalLinha,
+                    { borderBottomColor: borderSubtle },
+                  ]}
+                >
+                  <AppText
+                    variant="regular"
+                    numberOfLines={1}
+                    style={[styles.pagamentoTotalRotulo, { color: muted }]}
+                  >
+                    Total a pagar
+                  </AppText>
+                  <AppText
+                    variant="medium"
+                    numberOfLines={1}
+                    style={[styles.pagamentoTotalValor, { color: text }]}
+                  >
+                    {formatarMoedaBr(totalCesta)}
+                  </AppText>
+                </View>
+              )}
 
               {modoPagamentoAtivo && (
                 <View
@@ -1675,7 +1611,8 @@ export default function Sales(props = {}) {
                   </View>
                 </View>
               )}
-            </View>
+              </View>
+            )}
 
             {modoAvulsoAtivo && (
               <View
@@ -1692,34 +1629,127 @@ export default function Sales(props = {}) {
                 ]}
               >
                 <View
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    width: "100%",
-                    backgroundColor: softBg,
-                    borderRadius: 12,
-                    paddingHorizontal: 16,
-                    paddingVertical: 16,
-                    gap: 8,
-                  }}
+                  style={[
+                    styles.displayCalculadora,
+                    { borderBottomColor: borderSubtle },
+                  ]}
                 >
                   <AppText
                     variant="regular"
                     numberOfLines={1}
-                    style={{ fontSize: 14, color: muted }}
-                  >
-                    Valor avulso
-                  </AppText>
-                  <AppText
-                    variant="bold"
-                    numberOfLines={1}
                     adjustsFontSizeToFit
-                    minimumFontScale={0.75}
-                    style={{ fontSize: 30, color: text, flexShrink: 1 }}
+                    minimumFontScale={0.6}
+                    style={[styles.displayValor, { color: text }]}
                   >
                     {formatarMoedaBr(valorAvulsoAtual)}
                   </AppText>
+
+                  <TouchableOpacity
+                    onPress={() => {
+                      if (!exibindoParcial)
+                        setTotaisExpandidos((prev) => !prev);
+                    }}
+                    activeOpacity={0.8}
+                    style={styles.displaySecundario}
+                  >
+                    {!totaisExpandidos || exibindoParcial ? (
+                      <Animated.View
+                        style={[
+                          styles.displaySecundarioLinha,
+                          {
+                            opacity: totalOpacity,
+                            transform: [{ scale: totalScale }],
+                          },
+                        ]}
+                      >
+                        <AppText
+                          variant="regular"
+                          numberOfLines={1}
+                          style={[
+                            styles.displaySecundarioRotulo,
+                            { color: muted },
+                          ]}
+                        >
+                          {exibindoParcial
+                            ? qtdItensCesta > 1
+                              ? `Parcial · ${qtdItensCesta} itens`
+                              : "Parcial"
+                            : "Total do caixa"}
+                        </AppText>
+
+                        <View style={styles.displaySecundarioValorWrap}>
+                          <AppText
+                            variant="medium"
+                            numberOfLines={1}
+                            style={[
+                              styles.displaySecundarioValor,
+                              {
+                                color: text,
+                                backgroundColor: ocultarDestaqueTopo
+                                  ? ocultoBg
+                                  : "transparent",
+                              },
+                            ]}
+                          >
+                            {valorDestaqueTopo}
+                          </AppText>
+
+                          {!exibindoParcial && (
+                            <TouchableOpacity
+                              onPress={(e) => {
+                                e?.stopPropagation?.();
+                                setTotalCaixaOculto((prev) => !prev);
+                              }}
+                              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                              activeOpacity={0.75}
+                              style={[styles.olhoTotalBtn, { borderWidth: 0 }]}
+                            >
+                              <Ionicons
+                                name={
+                                  totalCaixaOculto
+                                    ? "eye-off-outline"
+                                    : "eye-outline"
+                                }
+                                size={18}
+                                color={muted}
+                              />
+                            </TouchableOpacity>
+                          )}
+                        </View>
+                      </Animated.View>
+                    ) : (
+                      <Animated.View
+                        style={[
+                          styles.subtotaisExpandidosRow,
+                          {
+                            opacity: subtotaisOpacity,
+                            transform: [{ translateY: subtotaisTranslateY }],
+                          },
+                        ]}
+                      >
+                        {[
+                          ["Espécie", totaisPorForma.especie],
+                          ["Depois", totaisPorForma.depois],
+                          ["PIX", totaisPorForma.pix],
+                        ].map(([rotulo, val]) => (
+                          <View key={rotulo} style={styles.subtotalCol}>
+                            <AppText
+                              variant="regular"
+                              style={[styles.subtotalLabel, { color: muted }]}
+                            >
+                              {rotulo}
+                            </AppText>
+                            <AppText
+                              variant="medium"
+                              style={[styles.subtotalValor, { color: text }]}
+                            >
+                              {formatarMoedaBr(val)}
+                            </AppText>
+                          </View>
+                        ))}
+                      </Animated.View>
+                    )}
+                  </TouchableOpacity>
                 </View>
 
                 <View style={{ flex: 1, width: "100%", gap: 10 }}>
@@ -1741,17 +1771,18 @@ export default function Sales(props = {}) {
                           style={{
                             flex: 1,
                             minWidth: 0,
-                            borderRadius: 12,
-                            borderWidth: 0,
-                            backgroundColor: softBg,
+                            borderRadius: 16,
+                            borderWidth: StyleSheet.hairlineWidth,
+                            borderColor: borderSubtle,
+                            backgroundColor: cardBg,
                             alignItems: "center",
                             justifyContent: "center",
                             opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1,
                           }}
                         >
                           <AppText
-                            variant="bold"
-                            style={{ fontSize: 26, color: text }}
+                            variant="regular"
+                            style={{ fontSize: 30, color: text }}
                           >
                             {String(digito)}
                           </AppText>
@@ -1775,17 +1806,18 @@ export default function Sales(props = {}) {
                       style={{
                         flex: 1,
                         minWidth: 0,
-                        borderRadius: 12,
-                        borderWidth: 0,
-                        backgroundColor: softBg,
+                        borderRadius: 16,
+                        borderWidth: StyleSheet.hairlineWidth,
+                        borderColor: borderSubtle,
+                        backgroundColor: cardBg,
                         alignItems: "center",
                         justifyContent: "center",
                         opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1,
                       }}
                     >
                       <AppText
-                        variant="bold"
-                        style={{ fontSize: 22, color: negativo }}
+                        variant="regular"
+                        style={{ fontSize: 26, color: negativo }}
                       >
                         C
                       </AppText>
@@ -1798,17 +1830,18 @@ export default function Sales(props = {}) {
                       style={{
                         flex: 1,
                         minWidth: 0,
-                        borderRadius: 12,
-                        borderWidth: 0,
-                        backgroundColor: softBg,
+                        borderRadius: 16,
+                        borderWidth: StyleSheet.hairlineWidth,
+                        borderColor: borderSubtle,
+                        backgroundColor: cardBg,
                         alignItems: "center",
                         justifyContent: "center",
                         opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1,
                       }}
                     >
                       <AppText
-                        variant="bold"
-                        style={{ fontSize: 26, color: text }}
+                        variant="regular"
+                        style={{ fontSize: 30, color: text }}
                       >
                         0
                       </AppText>
@@ -1821,9 +1854,10 @@ export default function Sales(props = {}) {
                       style={{
                         flex: 1,
                         minWidth: 0,
-                        borderRadius: 12,
-                        borderWidth: 0,
-                        backgroundColor: softBg,
+                        borderRadius: 16,
+                        borderWidth: StyleSheet.hairlineWidth,
+                        borderColor: borderSubtle,
+                        backgroundColor: cardBg,
                         alignItems: "center",
                         justifyContent: "center",
                         opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1,
@@ -1844,7 +1878,7 @@ export default function Sales(props = {}) {
                     {
                       width: "100%",
                       borderWidth: 0,
-                      backgroundColor: principal,
+                      backgroundColor: softBg,
                       height: 56,
                       flexDirection: "row",
                       alignItems: "center",
@@ -1862,11 +1896,11 @@ export default function Sales(props = {}) {
                   onPress={handleAdicionarValorAvulso}
                   activeOpacity={0.85}
                 >
-                  <Ionicons name="add" size={22} color={textoSobreCor} />
+                  <Ionicons name="add" size={22} color={principal} />
                   <AppText
-                    variant="bold"
+                    variant="medium"
                     numberOfLines={1}
-                    style={[styles.btnAvulsoTexto, { color: textoSobreCor }]}
+                    style={[styles.btnAvulsoTexto, { color: principal }]}
                   >
                     Inserir na venda
                   </AppText>
@@ -1875,7 +1909,7 @@ export default function Sales(props = {}) {
             )}
 
             {/* Fechar caixa: antes ficava na linha de abas; agora fica
-                abaixo da calculadora de valor avulso. Mesmo botão e estilo
+                abaixo da calculadora. Mesmo botão e estilo
                 (ícone receipt-outline, texto "Fechar", vermelho quando
                 habilitado), só mudou o lugar. Continua visível também
                 durante a escolha da forma de pagamento, como antes. */}
@@ -1997,6 +2031,8 @@ export default function Sales(props = {}) {
       handleApagarCalculadora,
       handleAdicionarValorAvulso,
       handleAlternarFormasPagamento,
+      totalCesta,
+      caixaPendenteBaixa?.totalGeral,
     ]
   );
 
@@ -2379,53 +2415,6 @@ const styles = StyleSheet.create({
   avisoBloqueioTitulo: { fontSize: 13.5 },
   avisoBloqueioDesc: { fontSize: 12, lineHeight: 17 },
   cardUnicoCaixa: { borderRadius: 18, overflow: "hidden" },
-  subtotaisTopoFaixa: {
-    position: "relative",
-    flexDirection: "row",
-    justifyContent: "space-around",
-    alignItems: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    minHeight: 86,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  totalGeralCentralWrap: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  totalValorFaixaCentral: {
-    width: "100%",
-    position: "relative",
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    marginTop: 3,
-    minHeight: 30,
-  },
-  totalCentroFixo: {
-    width: "100%",
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 56,
-  },
-  iconesDireitaAbsolutos: {
-    position: "absolute",
-    right: 0,
-    top: 0,
-    bottom: 0,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "flex-end",
-    gap: 6,
-  },
-  totalGeralValor: {
-    fontSize: 24,
-    lineHeight: 28,
-    textAlign: "center",
-    borderRadius: 8,
-    overflow: "hidden",
-  },
   olhoTotalBtn: { padding: 2, alignItems: "center", justifyContent: "center" },
   subtotaisExpandidosRow: {
     flex: 1,
@@ -2517,6 +2506,44 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   btnAvulsoTexto: { fontSize: 16 },
+  displayCalculadora: {
+    paddingTop: 6,
+    paddingBottom: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: 8,
+  },
+  displayValor: { fontSize: 44, lineHeight: 52, textAlign: "right" },
+  displaySecundario: { marginTop: 2 },
+  displaySecundarioLinha: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  displaySecundarioRotulo: { fontSize: 13 },
+  displaySecundarioValorWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    flexShrink: 1,
+  },
+  displaySecundarioValor: {
+    fontSize: 15,
+    borderRadius: 6,
+    overflow: "hidden",
+    paddingHorizontal: 4,
+  },
+  pagamentoTotalLinha: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  pagamentoTotalRotulo: { fontSize: 13 },
+  pagamentoTotalValor: { fontSize: 16 },
   centroCarregando: { flex: 1, justifyContent: "center", alignItems: "center" },
   listaContent: { flexGrow: 1, paddingHorizontal: 14, paddingTop: 10, gap: 7 },
   historicoItemLinha: { flexDirection: "row", alignItems: "center", gap: 8 },
