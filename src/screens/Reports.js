@@ -1,7 +1,7 @@
 /**
  * RESPONSABILIDADE DESTE ARQUIVO (Page):
  * Tela de relatórios: o calendário permite selecionar UM OU MAIS meses e
- * os 3 botões (Link, QR Code e WhatsApp) geram a partilha do relatório
+ * os 2 botões (Link e QR Code) geram a partilha do relatório
  * dos meses selecionados — o mesmo link pode cobrir vários meses: os
  * PDFs mensais são gerados um a um, mesclados em um único documento e
  * enviados como uma só partilha (mesmo fluxo da antiga tela de
@@ -18,7 +18,7 @@
  * - Só admin/tesoureiro (`podeEditarFinanceiro()`) podem compartilhar;
  *   membros de leitura veem o calendário e apenas um aviso.
  * - O paywall é o mesmo de antes: sem liberação ativa, no lugar dos
- *   3 botões aparece "Liberar Relatório" (que vai para a tela de
+ *   2 botões aparece "Liberar Relatório" (que vai para a tela de
  *   pagamento).
  *
  * Os dados de cada mês são calculados EXATAMENTE como em Reports.js
@@ -38,7 +38,6 @@ import {
   Modal,
   StyleSheet,
   ActivityIndicator,
-  Linking,
 } from "react-native";
 
 import { useTheme, useFocusEffect } from "@react-navigation/native";
@@ -352,34 +351,6 @@ export default function Reports({ navigation }) {
     if (nova) setQrModal({ url: nova.url, meses: nova.meses || [] });
   }
 
-  async function onCompartilharWhatsApp() {
-    const nova = await gerarPartilha();
-    if (!nova) return;
-    const rotuloMeses =
-      nova.meses.length <= 3
-        ? nova.meses.map(formatarChaveMes).join(", ")
-        : `${nova.meses.length} meses`;
-    const texto = `Relatório financeiro (${rotuloMeses}): ${nova.url}`;
-    const urlWhatsApp = `https://wa.me/?text=${encodeURIComponent(texto)}`;
-    try {
-      await Linking.openURL(urlWhatsApp);
-    } catch (e) {
-      console.log("Erro ao abrir WhatsApp:", e);
-      showAlert({
-        title: "Não foi possível abrir o WhatsApp",
-        message:
-          "O WhatsApp não parece estar instalado neste aparelho. Você pode copiar o link do relatório e enviá-lo por outro aplicativo.",
-        buttons: [
-          { text: "Cancelar", style: "cancel" },
-          {
-            text: "Copiar link",
-            onPress: () => copiarLink(nova.url),
-          },
-        ],
-      });
-    }
-  }
-
   function pedirExcluirPartilha(partilha) {
     const mesesTexto = (partilha.meses || [])
       .map(formatarChaveMes)
@@ -439,12 +410,6 @@ export default function Reports({ navigation }) {
       rotulo: "QR Code",
       icone: "qr-code-outline",
       onPress: onCompartilharQr,
-    },
-    {
-      key: "whatsapp",
-      rotulo: "WhatsApp",
-      icone: "logo-whatsapp",
-      onPress: onCompartilharWhatsApp,
     },
   ];
 
@@ -566,12 +531,6 @@ export default function Reports({ navigation }) {
           <View style={[styles.block, { backgroundColor: card }]}>
             <AppText variant="bold" style={[styles.secaoTitulo, { color: text }]}>
               Exibições ativas
-            </AppText>
-            <AppText
-              variant="regular"
-              style={[styles.secaoSubtitulo, { color: muted }]}
-            >
-              Toque numa exibição para ver o QR code dela novamente.
             </AppText>
             {carregandoLista && partilhas.length === 0 ? (
               <ActivityIndicator color={principal} style={{ marginTop: 12 }} />
@@ -759,7 +718,7 @@ const styles = StyleSheet.create({
   botoesRow: {
     marginTop: 16,
     flexDirection: "row",
-    gap: 8,
+    gap: 10,
   },
   compartilharBtn: {
     flex: 1,
@@ -787,12 +746,6 @@ const styles = StyleSheet.create({
   },
   secaoTitulo: {
     fontSize: 16,
-  },
-  secaoSubtitulo: {
-    fontSize: 13,
-    lineHeight: 18,
-    marginTop: 4,
-    marginBottom: 8,
   },
   partilhaItem: {
     marginTop: 10,
