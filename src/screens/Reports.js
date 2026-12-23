@@ -295,6 +295,17 @@ export default function Reports({ navigation }) {
       return null;
     }
 
+    // Só 1 compartilhamento por vez: para criar um novo link é preciso
+    // excluir a exibição atual (ou todas, se houver mais de uma antiga).
+    if (partilhas.length > 0) {
+      showAlert({
+        title: "Você já tem um link ativo",
+        message:
+          "Só é possível ter 1 relatório compartilhado por vez. Exclua a exibição atual abaixo para criar um novo link.",
+      });
+      return null;
+    }
+
     setGerando(true);
     try {
       // Ordem cronológica: a chave "AAAA-MM" ordena lexicograficamente.
