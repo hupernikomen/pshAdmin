@@ -1,34 +1,4 @@
-/**
- * RESPONSABILIDADE DESTE ARQUIVO (Page):
- * Tela de relatórios: o calendário permite selecionar UM OU MAIS meses e
- * os 3 botões (Link, QR Code e WhatsApp) geram a partilha do relatório
- * dos meses selecionados — o mesmo link pode cobrir vários meses: os
- * PDFs mensais são gerados um a um, mesclados em um único documento e
- * enviados como uma só partilha (mesmo fluxo da antiga tela de
- * compartilhamento, extinta em 22 Dez 2026).
- *
- * - A lista "Exibições ativas" vive nesta mesma tela, com exclusão
- *   ("Excluir exibição") — excluir apaga o documento da partilha e o
- *   link morre na hora, pois a página pública consulta o documento a
- *   cada acesso. Tocar numa partilha da lista mostra o QR code dela de
- *   novo (o QR é reconstruído a partir do shareId salvo — não gera
- *   nada de novo).
- * - Não há mais geração de PDF local (o botão de gerar PDF foi
- *   removido): o relatório só existe como link compartilhado.
- * - Só admin/tesoureiro (`podeEditarFinanceiro()`) podem compartilhar;
- *   membros de leitura veem o calendário e apenas um aviso.
- * - O paywall é o mesmo de antes: sem liberação ativa, no lugar dos
- *   3 botões aparece "Liberar Relatório" (que vai para a tela de
- *   pagamento).
- *
- * Os dados de cada mês são calculados EXATAMENTE como em Reports.js
- * fazia para o mês único (mesmo `intervalo`, `montarHistoricoPeriodo`,
- * `calcularCaixinhasAteData` e `resumo` com `seedSaldoInicial` /
- * `acumuladoAte` / `realizadoNoIntervalo`): as funções são puras sobre
- * `dadosFinancas`, `caixinhas` e `igrejaAtiva` do contexto, então basta
- * calcular o intervalo do mês desejado — não há lógica financeira nova
- * aqui.
- */
+
 import { useCallback, useMemo, useState } from "react";
 import {
   View,
