@@ -101,7 +101,7 @@ export default function Saldo({
                         variant="light"
                         style={[styles.balanceLabel, { color: colors.text }]}
                       >
-                        Atual
+                        Livre
                       </AppText>
                       <Ionicons
                         name={saldoEmAlta ? "trending-up" : "trending-down"}
@@ -118,9 +118,6 @@ export default function Saldo({
                       style={[styles.balanceValue, { color: colors.text }]}
                     />
 
-                    <AppText variant="light" style={[styles.miniLabel, { color: colors.text }]}>
-                      Caixa livre sem caixinhas
-                    </AppText>
                   </View>
 
                   {temPermissaoEscrita && (
@@ -137,30 +134,28 @@ export default function Saldo({
                   )}
                 </View>
 
-                <View style={styles.balanceMiddle}>
+                {!!emCaixinhas ? <View style={styles.balanceMiddle}>
                   <View
                     style={{
-                      alignItems: "flex-end",
-                      flexDirection: "row",
-                      gap: 3,
+                      alignItems: "flex-start",
                     }}
                   >
                     <AppText
                       variant="light"
                       style={[styles.miniLabel, { color: colors.text }]}
                     >
-                      Anterior
+                     Livre + Caixinhas
                     </AppText>
                     <ValorFormatado
-                      valor={saldoAnterior}
+                      valor={saldoAtual}
                       variant="moeda"
                       ocultoSize="medium"
                       ocultoStyle={{ alignSelf: "flex-end" }}
-                      appTextProps={{ variant: "medium" }}
+                      appTextProps={{ variant: "light" }}
                       style={[styles.miniValue, { color: colors.text }]}
                     />
                   </View>
-                </View>
+                </View>: null}
               </View>
             </View>
 
