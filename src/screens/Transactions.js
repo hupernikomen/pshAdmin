@@ -32,6 +32,7 @@ import {
   textoOrigem,
   montarLinhasHistorico,
 } from "../services/transactions_srv";
+import { MESES_CURTO, obterNomeMes } from "../constants/meses";
 
 // CORREÇÕES 6 e 12 — regras de edição num único lugar (registroEdit.js):
 // prazo de tempo (48h, do appConfig) e últimos N registros editáveis
@@ -265,8 +266,60 @@ function formatarSubtituloHistorico(item, formatoMoeda, contextoUsuario = {}) {
     .join(" · ");
 }
 
+// Novo formato — subtítulo curto: só a forma de pagamento.
+// Reutiliza os mesmos rótulos de formatarSubtituloHistorico, sem mudar
+// nenhuma regra: entrada mostra a forma de recebimento ("Espécie" /
+// "Pix"); saída não tem forma de pagamento no registro, então mostra a
+// condição ("À vista" / "Parcelado") ou a natureza ("Fixa" / "Durável" /
+// "Consumo"); caixinha mostra o nome da caixinha. A data some do
+// subtítulo porque o agrupamento por dia passa a mostrá-la no cabeçalho
+// do dia. formatarSubtituloHistorico segue no arquivo, sem uso, para o
+// caso de o formato longo voltar a ser necessário.
+function formatarSubtituloCurtoHistorico(item) {
+  if (ehMovimentoCaixinha(item)) {
+    return (
+      item.nomeCaixinha || item.caixinhaNome || item.caixinha ||
+      "Movimento de caixinha"
+    );
+  }
+
+  if (item?.tipoMovimento === "entrada") {
+    return formatarFormaRecebimento(item);
+  }
+
+  return (
+    formatarCondicaoPagamento(item) || formatarNaturezaDespesa(item) || null
+  );
+}
+
+// Novo formato — agrupamento por dia. A chave usa a data local do mesmo
+// timestamp que ordena a lista (extrairTimestampRegistro).
+function chaveDiaRegistro(item) {
+  const data = new Date(extrairTimestampRegistro(item));
+  return `${data.getFullYear()}-${data.getMonth()}-${data.getDate()}`;
+}
+
+function rotuloDiaRegistro(item) {
+  const data = new Date(extrairTimestampRegistro(item));
+  const hoje = new Date();
+  const ontem = new Date();
+  ontem.setDate(hoje.getDate() - 1);
+
+  const mesmoDia = (a, b) =>
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate();
+
+  if (mesmoDia(data, hoje)) return "Hoje";
+  if (mesmoDia(data, ontem)) return "Ontem";
+  return `${data.getDate()} ${(
+    MESES_CURTO[data.getMonth()] || ""
+  ).toLowerCase()}`;
+}
+
 function CabecalhoHistorico({
   titulo = "Histórico",
+  subtitulo,
   paddingTop,
   colors,
 }) {
@@ -280,6 +333,15 @@ function CabecalhoHistorico({
         >
           {titulo}
         </AppText>
+        {!!subtitulo && (
+          <AppText
+            variant="regular"
+            style={[styles.topoSubtitulo, { color: colors.muted }]}
+            numberOfLines={1}
+          >
+            {subtitulo}
+          </AppText>
+        )}
       </View>
     </View>
   );
@@ -638,6 +700,42 @@ export default function Historico() {
     [linhas, quantidadeVisivel]
   );
 
+  // Novo formato — totais do mês mais recente, somados sobre a lista
+  // `linhas` já carregada (nenhuma nova leitura de dados). Caixinha não
+  // entra no total (sem impacto no saldo) e o valor de cada linha segue
+  // a mesma regra do renderItem. Só o mês do registro mais recente é
+  // exibido; meses anteriores aparecem ao rolar, sem total no cabeçalho.
+  const resumoMes = useMemo(() => {
+    if (linhas.length === 0) return null;
+    const primeiraData = new Date(extrairTimestampRegistro(linhas[0]));
+    const mes = primeiraData.getMonth();
+    const ano = primeiraData.getFullYear();
+    let entradas = 0;
+    let saidas = 0;
+    for (const item of linhas) {
+      const data = new Date(extrairTimestampRegistro(item));
+      if (data.getMonth() !== mes || data.getFullYear() !== ano) continue;
+      if (ehMovimentoCaixinha(item)) continue;
+      const valor =
+        Number(
+          item.valorRecebidoTotal ||
+            item.valorPagoTotal ||
+            item.valorTotal ||
+            item.valor ||
+            0
+        ) || 0;
+      if (item.tipoMovimento === "entrada") entradas += valor;
+      else if (item.tipoMovimento === "saida") saidas += valor;
+    }
+    return { mes, ano, entradas, saidas };
+  }, [linhas]);
+
+  const subtituloMes = resumoMes
+    ? `${obterNomeMes(resumoMes.mes)} · + R$ ${formatoMoeda.format(
+        resumoMes.entradas
+      )} − R$ ${formatoMoeda.format(resumoMes.saidas)}`
+    : null;
+
   const carregarMaisItens = useCallback(() => {
     if (carregandoMais || quantidadeVisivel >= linhas.length) return;
     setCarregandoMais(true);
@@ -677,6 +775,7 @@ export default function Historico() {
         ListHeaderComponent={
           <CabecalhoHistorico
             titulo="Histórico"
+            subtitulo={subtituloMes}
             paddingTop={topPaddingHeader}
             colors={colors}
           />
@@ -723,7 +822,7 @@ export default function Historico() {
             tintColor={principal}
           />
         }
-        renderItem={({ item }) => {
+        renderItem={({ item, index }) => {
           const isCaixinha = ehMovimentoCaixinha(item);
           const direcaoCaixinha = isCaixinha ? obterDirecaoCaixinha(item) : null;
           const isEntrada = !isCaixinha && item.tipoMovimento === "entrada";
@@ -742,11 +841,17 @@ export default function Historico() {
             !isCaixinha &&
             podeEditarPapel &&
             podeEditarRegistro(item);
-          const subtitulo = formatarSubtituloHistorico(
-            item,
-            formatoMoeda,
-            contextoUsuario
-          );
+          const subtitulo = formatarSubtituloCurtoHistorico(item);
+
+          // Novo formato — cabeçalho do dia ("Hoje", "Ontem" ou
+          // "12 dez") quando o dia muda em relação ao item anterior
+          // visível. A ordem e a paginação não mudam: a comparação usa
+          // `linhasVisiveis`, então o agrupamento continua certo quando
+          // um novo lote é carregado.
+          const mostrarCabecalhoDia =
+            index === 0 ||
+            chaveDiaRegistro(item) !==
+              chaveDiaRegistro(linhasVisiveis[index - 1]);
 
           const actions = [];
 
@@ -817,21 +922,35 @@ export default function Historico() {
           );
 
           return (
-            <SwipeCard
-              hasRecibo={temRecibo}
-              canEdit={editavel}
-              icon={iconeCard}
-              iconColor={corIcone}
-              tint={tintCard}
-              title={TituloItem}
-              subtitle={subtitulo}
-              value={textoValor}
-              actions={actions}
-              open={abertoId === item.rowId}
-              onOpenChange={(isOpen) =>
-                setAbertoId(isOpen ? item.rowId : null)
-              }
-            />
+            <View>
+              {mostrarCabecalhoDia && (
+                <AppText
+                  variant="bold"
+                  style={[
+                    styles.cabecalhoDia,
+                    { color: muted, marginTop: index === 0 ? 6 : 18 },
+                  ]}
+                >
+                  {rotuloDiaRegistro(item)}
+                </AppText>
+              )}
+              <SwipeCard
+                variant="row"
+                hasRecibo={temRecibo}
+                canEdit={editavel}
+                icon={iconeCard}
+                iconColor={corIcone}
+                tint={tintCard}
+                title={TituloItem}
+                subtitle={subtitulo}
+                value={textoValor}
+                actions={actions}
+                open={abertoId === item.rowId}
+                onOpenChange={(isOpen) =>
+                  setAbertoId(isOpen ? item.rowId : null)
+                }
+              />
+            </View>
           );
         }}
       />
@@ -876,10 +995,20 @@ const styles = StyleSheet.create({
     fontSize: 19,
     letterSpacing: -0.2,
   },
+  topoSubtitulo: {
+    marginTop: 2,
+    fontSize: 12.5,
+  },
+  cabecalhoDia: {
+    fontSize: 12,
+    letterSpacing: 0.3,
+    marginBottom: 2,
+    paddingHorizontal: 4,
+  },
   listContent: {
     paddingTop: 0,
     paddingBottom: 100,
-    gap: 7,
+    gap: 0,
   },
   footerLoad: {
     flexDirection: "row",

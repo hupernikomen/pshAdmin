@@ -5,7 +5,7 @@ export const TemaClaro = {
   dark: false,
   colors: {
     ...DefaultTheme.colors,
-    background: "#f8f8f8ff",
+    background: "#E9EEF5",
     card: "#FFFFFF",
     text: "#282828ff",
     border: "#D1D5DB",

@@ -1,6 +1,6 @@
 /**
  * RESPONSABILIDADE DESTE ARQUIVO (Page):
- * Tela de relatórios: o calendário permite selecionar UM OU MAIS meses e
+ * Tela de relatórios: a grade de chips permite selecionar UM OU MAIS meses e
  * os 2 botões (Link e QR Code) geram a partilha do relatório
  * dos meses selecionados — o mesmo link pode cobrir vários meses: os
  * PDFs mensais são gerados um a um, mesclados em um único documento e
@@ -16,7 +16,7 @@
  * - Não há mais geração de PDF local (o botão de gerar PDF foi
  *   removido): o relatório só existe como link compartilhado.
  * - Só admin/tesoureiro (`podeEditarFinanceiro()`) podem compartilhar;
- *   membros de leitura veem o calendário e apenas um aviso.
+ *   membros de leitura veem os meses e apenas um aviso.
  * - O paywall é o mesmo de antes: sem liberação ativa, no lugar dos
  *   2 botões aparece "Liberar Relatório" (que vai para a tela de
  *   pagamento).
@@ -47,7 +47,6 @@ import QRCode from "react-native-qrcode-svg";
 import { useAuth } from "../context/AuthContext";
 import { useAppAlert } from "../context/AlertContext";
 import Load from "../componentes/Load";
-import SeletorMesAno from "../componentes/SeletorMesAno";
 import AppText from "../componentes/AppText";
 import { gerarRelatorioPDFBytes } from "../utils/relatorioPdf";
 import { mesclarPdfs } from "../domain/mesclarPdfs";
@@ -72,7 +71,7 @@ import {
 } from "../services/relatorioCompartilhadoService";
 // CORREÇÃO 27 — MESES vivia copiado aqui, em Dizimos.js e no
 // FinanceiroContext.js; agora vem de constants/meses.js.
-import { MESES } from "../constants/meses";
+import { MESES, MESES_CURTO } from "../constants/meses";
 
 // Formata a chave "AAAA-MM" como "MM/AAAA" para exibição.
 function formatarChaveMes(chave) {
@@ -108,13 +107,12 @@ export default function Reports({ navigation }) {
   const insets = useSafeAreaInsets();
 
   const agora = new Date();
-  // Meses selecionados no calendário (chaves "AAAA-MM"). Por padrão,
+  // Meses selecionados na grade de chips (chaves "AAAA-MM"). Por padrão,
   // só o mês atual. A seleção persiste ao trocar de ano, porque as
   // chaves carregam o ano.
   const [mesesSelecionados, setMesesSelecionados] = useState(() => [
     chaveMes(agora),
   ]);
-  const [anoCalendario, setAnoCalendario] = useState(agora.getFullYear());
   const [gerando, setGerando] = useState(false);
   const [partilhaAtual, setPartilhaAtual] = useState(null);
   const [partilhas, setPartilhas] = useState([]);
@@ -129,8 +127,7 @@ export default function Reports({ navigation }) {
   const bg = colors.background;
   const border = colors.border || (dark ? "#333" : "#ececec");
   const text = colors.text;
-  const suave = colors.suave || (dark ? "#2a2c30" : "#f4f5f7");
-  const danger = "#D32F2F";
+  const negativo = colors.negativo || (dark ? "#EF5350" : "#DC2626");
 
   const podeCompartilhar = podeEditarFinanceiro();
   const igrejaId = igrejaAtiva?.id || null;
@@ -216,7 +213,7 @@ export default function Reports({ navigation }) {
     }, [carregarPartilhas])
   );
 
-  // Alterna um mês no calendário: a chave "AAAA-MM" entra ou sai.
+  // Alterna um mês na grade de chips: a chave "AAAA-MM" entra ou sai.
   function onToggleMes(ano, indiceMes) {
     const chave = chaveMes(new Date(ano, indiceMes, 1));
     if (!chave) return;
@@ -227,7 +224,29 @@ export default function Reports({ navigation }) {
     );
   }
 
-  // Resumo da seleção para a linha abaixo do calendário.
+  // Toque num chip: delega ao mesmo toggle de antes.
+  function onToggleChave(chave) {
+    if (!chave) return;
+    onToggleMes(Number(chave.slice(0, 4)), indiceMesChave(chave));
+  }
+
+  // Últimos 12 meses (mês atual + 11 anteriores), do mais recente para
+  // o mais antigo — é a grade de chips que substitui o calendário
+  // antigo. O ano só aparece no rótulo quando o mês não é do
+  // ano corrente, para o chip continuar curto.
+  const mesesGrade = [];
+  const anoCorrente = agora.getFullYear();
+  for (let i = 0; i < 12; i++) {
+    const d = new Date(anoCorrente, agora.getMonth() - i, 1);
+    const chave = chaveMes(d);
+    const rotulo =
+      d.getFullYear() === anoCorrente
+        ? MESES_CURTO[d.getMonth()]
+        : `${MESES_CURTO[d.getMonth()]} ${d.getFullYear()}`;
+    mesesGrade.push({ chave, rotulo });
+  }
+
+  // Resumo da seleção para a linha abaixo dos chips.
   const resumoSelecao = useMemo(() => {
     if (mesesSelecionados.length === 0) return "Selecione os meses";
     if (mesesSelecionados.length <= 2)
@@ -435,15 +454,46 @@ export default function Reports({ navigation }) {
           paddingTop={topPaddingHeader}
           colors={colors}
         />
+        <AppText
+          variant="regular"
+          style={[styles.subtitulo, { color: muted }]}
+        >
+          Escolha os meses e compartilhe
+        </AppText>
 
         <View style={[styles.block, { backgroundColor: card }]}>
-          <SeletorMesAno
-            multiplo
-            ano={anoCalendario}
-            onChangeAno={setAnoCalendario}
-            mesesSelecionados={mesesSelecionados}
-            onToggleMes={onToggleMes}
-          />
+          <AppText variant="bold" style={[styles.secaoTitulo, { color: text }]}>
+            Período
+          </AppText>
+
+          <View style={styles.chipsGrade}>
+            {mesesGrade.map(({ chave, rotulo }) => {
+              const selecionado = mesesSelecionados.includes(chave);
+              return (
+                <TouchableOpacity
+                  key={chave}
+                  style={[
+                    styles.chipMes,
+                    {
+                      backgroundColor: selecionado ? principal : card,
+                    },
+                  ]}
+                  onPress={() => onToggleChave(chave)}
+                  activeOpacity={0.85}
+                >
+                  <AppText
+                    variant="semibold"
+                    style={[
+                      styles.chipMesTexto,
+                      { color: selecionado ? "#fff" : text },
+                    ]}
+                  >
+                    {rotulo}
+                  </AppText>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
 
           <View style={[styles.filtroAtivo, { borderTopColor: border }]}>
             <Ionicons name="calendar-outline" size={14} color={muted} />
@@ -500,13 +550,19 @@ export default function Reports({ navigation }) {
             </>
           ) : (
             <>
+              <AppText
+                variant="bold"
+                style={[styles.secaoTitulo, { color: text, marginTop: 16 }]}
+              >
+                Compartilhar
+              </AppText>
               <View style={styles.botoesRow}>
                 {botoesCompartilhar.map((botao) => (
                   <TouchableOpacity
                     key={botao.key}
                     style={[
                       styles.compartilharBtn,
-                      { backgroundColor: suave },
+                      { backgroundColor: card },
                       gerando && { opacity: 0.75 },
                     ]}
                     onPress={botao.onPress}
@@ -516,10 +572,10 @@ export default function Reports({ navigation }) {
                     <Ionicons
                       name={botao.icone}
                       size={20}
-                      color={text}
+                      color={principal}
                     />
                     <AppText
-                      variant="medium"
+                      variant="semibold"
                       style={[styles.compartilharBtnText, { color: text }]}
                     >
                       {botao.rotulo}
@@ -539,61 +595,68 @@ export default function Reports({ navigation }) {
         </View>
 
         {podeCompartilhar && (
-          <View style={[styles.block, { backgroundColor: card }]}>
-            <AppText variant="bold" style={[styles.secaoTitulo, { color: text }]}>
-              Exibições ativas
-            </AppText>
+          <View style={styles.exibicoesWrap}>
             {carregandoLista && partilhas.length === 0 ? (
-              <ActivityIndicator color={principal} style={{ marginTop: 12 }} />
+              <View style={[styles.partilhaCard, { backgroundColor: card }]}>
+                <ActivityIndicator color={principal} />
+              </View>
             ) : partilhas.length === 0 ? (
-              <AppText
-                variant="regular"
-                style={[styles.vazioTexto, { color: muted }]}
-              >
-                Nenhum relatório compartilhado no momento.
-              </AppText>
+              <View style={[styles.partilhaCard, { backgroundColor: card }]}>
+                <AppText
+                  variant="regular"
+                  style={[styles.vazioTexto, { color: muted }]}
+                >
+                  Nenhum relatório compartilhado no momento.
+                </AppText>
+              </View>
             ) : (
               partilhas.map((p) => (
                 <View
                   key={p.shareId}
-                  style={[styles.partilhaItem, { borderTopColor: border }]}
+                  style={[styles.partilhaCard, { backgroundColor: card }]}
                 >
                   <TouchableOpacity
                     onPress={() => abrirQrPartilha(p)}
                     activeOpacity={0.7}
                   >
-                    <View style={styles.partilhaInfo}>
-                      <AppText
-                        variant="medium"
-                        style={[styles.partilhaMeses, { color: text }]}
-                      >
-                        {(p.meses || []).map(formatarChaveMes).join(", ")}
-                      </AppText>
-                      <AppText
-                        variant="regular"
-                        style={[styles.partilhaData, { color: muted }]}
-                      >
-                        Criado em{" "}
-                        {p.criadoEm
-                          ? new Date(p.criadoEm).toLocaleString("pt-BR", {
-                              day: "2-digit",
-                              month: "2-digit",
-                              year: "numeric",
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })
-                          : "agora mesmo"}
-                      </AppText>
-                    </View>
+                    <AppText
+                      variant="bold"
+                      style={[styles.partilhaTitulo, { color: text }]}
+                    >
+                      Exibição ativa
+                    </AppText>
+                    <AppText
+                      variant="medium"
+                      style={[styles.partilhaMeses, { color: muted }]}
+                    >
+                      {(p.meses || []).map(formatarChaveMes).join(", ")}
+                    </AppText>
+                    <AppText
+                      variant="regular"
+                      style={[styles.partilhaData, { color: muted }]}
+                    >
+                      Criado em{" "}
+                      {p.criadoEm
+                        ? new Date(p.criadoEm).toLocaleString("pt-BR", {
+                            day: "2-digit",
+                            month: "2-digit",
+                            year: "numeric",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })
+                        : "agora mesmo"}
+                    </AppText>
                   </TouchableOpacity>
                   <TouchableOpacity
-                    style={[styles.excluirBtn, { borderColor: danger }]}
+                    style={styles.excluirTextoWrap}
                     onPress={() => pedirExcluirPartilha(p)}
                     activeOpacity={0.7}
                   >
-                    <Ionicons name="trash-outline" size={16} color={danger} />
-                    <AppText variant="medium" style={[styles.excluirBtnText, { color: danger }]}>
-                      Excluir exibição
+                    <AppText
+                      variant="bold"
+                      style={[styles.excluirTexto, { color: negativo }]}
+                    >
+                      Excluir
                     </AppText>
                   </TouchableOpacity>
                 </View>
@@ -689,14 +752,41 @@ const styles = StyleSheet.create({
     fontSize: 19,
     letterSpacing: -0.2,
   },
+  subtitulo: {
+    fontSize: 12,
+    marginTop: 2,
+    marginBottom: 14,
+  },
   // CORREÇÃO 29 — estilos mortos removidos: menuBackdrop, menuMesBox,
   // menuMesScroll, menuMesTitulo, menuMesItem, menuMesTexto e
-  // menuDivider eram do seletor de mês antigo; o seletor atual é o
-  // componente SeletorMesAno e nenhum `styles.menu*` era usado.
+  // menuDivider eram do seletor de mês antigo; o seletor atual é a
+  // grade de chips (mesesGrade) e nenhum `styles.menu*` era usado.
   block: {
-    borderRadius: 18,
+    borderRadius: 22,
     padding: 14,
     marginBottom: 14,
+  },
+  chipsGrade: {
+    marginTop: 12,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+  },
+  chipMes: {
+    flexGrow: 1,
+    flexBasis: "30%",
+    height: 44,
+    borderRadius: 999,
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    elevation: 2,
+  },
+  chipMesTexto: {
+    fontSize: 13,
   },
   filtroAtivo: {
     marginTop: 14,
@@ -727,18 +817,23 @@ const styles = StyleSheet.create({
     fontSize: 16,
   },
   botoesRow: {
-    marginTop: 16,
+    marginTop: 12,
     flexDirection: "row",
-    gap: 10,
+    gap: 12,
   },
   compartilharBtn: {
     flex: 1,
     height: 52,
-    borderRadius: 14,
+    borderRadius: 999,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.12,
+    shadowRadius: 16,
+    elevation: 3,
   },
   compartilharBtnText: {
     fontSize: 14,
@@ -758,37 +853,42 @@ const styles = StyleSheet.create({
   secaoTitulo: {
     fontSize: 16,
   },
-  partilhaItem: {
-    marginTop: 10,
-    paddingTop: 12,
-    borderTopWidth: StyleSheet.hairlineWidth,
+  exibicoesWrap: {
+    marginBottom: 14,
   },
-  partilhaInfo: {
-    marginBottom: 10,
+  partilhaCard: {
+    borderRadius: 22,
+    padding: 18,
+    marginBottom: 12,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.1,
+    shadowRadius: 16,
+    elevation: 3,
+  },
+  partilhaTitulo: {
+    fontSize: 15,
   },
   partilhaMeses: {
-    fontSize: 15,
+    fontSize: 14,
+    marginTop: 4,
   },
   partilhaData: {
     fontSize: 12,
     marginTop: 2,
   },
-  excluirBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    height: 40,
-    borderRadius: 10,
-    borderWidth: 1,
+  excluirTextoWrap: {
+    alignSelf: "flex-end",
+    marginTop: 12,
+    paddingVertical: 4,
+    paddingLeft: 12,
   },
-  excluirBtnText: {
-    fontSize: 14,
+  excluirTexto: {
+    fontSize: 13,
   },
   vazioTexto: {
     fontSize: 13,
     lineHeight: 18,
-    marginTop: 8,
   },
   modalOverlay: {
     flex: 1,

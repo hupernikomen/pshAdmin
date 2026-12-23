@@ -36,6 +36,7 @@ export default function SwipeCard({
   value = "",
   valueVariant,
   colorirValorPorSinal = false,
+  variant = "card",
   actions = [],
   open = false,
   onOpenChange,
@@ -50,6 +51,13 @@ export default function SwipeCard({
 
   const muted = colors.muted || "#888";
   const text = colors.text || "#1f2933";
+
+  // Novo formato (Histórico): variante "row" — linha limpa sobre o
+  // fundo da tela, sem caixa por item, com divisor fino embaixo.
+  // A variante padrão ("card") mantém o cartão branco de antes e é a
+  // usada na Home. Só o visual muda; o comportamento (swipe, ações,
+  // abrir/fechar, expandir) é idêntico nas duas.
+  const isRow = variant === "row";
 
   const qtd = Array.isArray(actions) ? actions.length : 0;
   const maxOpen = qtd * ACTION_WIDTH;
@@ -150,16 +158,28 @@ export default function SwipeCard({
           valor={valorComoNumero}
           variant={valueVariant || "sinal"}
           colorirPorSinal={colorirValorPorSinal}
-          appTextProps={{ variant: "medium", numberOfLines: 1 }}
-          style={[styles.value, { color: text }]}
+          appTextProps={{
+            variant: isRow ? "semibold" : "medium",
+            numberOfLines: 1,
+          }}
+          style={[styles.value, isRow && styles.valueRow]}
         />
       );
     }
 
+    // Na variante "row" o valor chega como texto ("+ R$ 200,00" /
+    // "- R$ 380,00"): a entrada fica verde (o "+" inicial) e a saída
+    // na cor do texto, com peso semibold — como no mockup.
+    const valorPositivo =
+      isRow && typeof value === "string" && value.trim().startsWith("+");
     return (
       <AppText
-        variant="medium"
-        style={[styles.value, { color: text }]}
+        variant={isRow ? "semibold" : "medium"}
+        style={[
+          styles.value,
+          isRow && styles.valueRow,
+          { color: valorPositivo ? colors.entrada || "#16A34A" : text },
+        ]}
         numberOfLines={1}
       >
         {value}
@@ -168,12 +188,13 @@ export default function SwipeCard({
   }
 
   return (
-    <View style={styles.wrap}>
+    <View style={[styles.wrap, isRow && styles.wrapRow]}>
       {qtd > 0 && (
         <View
           style={[
             styles.actionsContainer,
             { width: maxOpen, backgroundColor: backgroundContainer },
+            isRow && styles.actionsContainerRow,
           ]}
         >
           <View style={styles.actionsBehind}>
@@ -213,7 +234,12 @@ export default function SwipeCard({
       <Animated.View
         style={[
           styles.card,
-          { transform: [{ translateX }], backgroundColor: colors.card },
+          {
+            backgroundColor: isRow ? colors.background : colors.card,
+          },
+          isRow && styles.cardRow,
+          isRow && { borderBottomColor: colors.border },
+          { transform: [{ translateX }] },
         ]}
         {...panResponder.panHandlers}
       >
@@ -223,7 +249,13 @@ export default function SwipeCard({
           delayLongPress={260}
           style={styles.cardInner}
         >
-          <View style={[styles.iconCircle, { backgroundColor: tint }]}>
+          <View
+            style={[
+              styles.iconCircle,
+              { backgroundColor: tint },
+              isRow && styles.iconCircleRow,
+            ]}
+          >
             <Ionicons name={icon} size={18} color={iconColor} />
           </View>
 
@@ -347,6 +379,10 @@ const styles = StyleSheet.create({
   value: {
     fontSize: 13,
   },
+  // Variante "row": valor semibold, um pouco maior.
+  valueRow: {
+    fontSize: 14,
+  },
   subRow: {
     marginTop: 2,
     flexDirection: "row",
@@ -369,5 +405,23 @@ const styles = StyleSheet.create({
   },
   badgeIcon: {
     marginTop: 1,
+  },
+  // Variante "row": sem raio (a linha ocupa a largura toda) e com
+  // divisor fino embaixo. O fundo do cartão é o da tela (opaco, para
+  // as ações de swipe continuarem escondidas até o cartão deslizar)
+  // e vem do estilo inline no Animated.View, não daqui.
+  wrapRow: {
+    borderRadius: 0,
+  },
+  actionsContainerRow: {
+    borderRadius: 0,
+  },
+  cardRow: {
+    borderRadius: 0,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  // Variante "row": ícone totalmente redondo, como no mockup.
+  iconCircleRow: {
+    borderRadius: 20,
   },
 });

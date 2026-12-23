@@ -726,7 +726,7 @@ export default function Home() {
       },
       {
         id: "2",
-        label: "Despesas Fixas",
+        label: "Fixas",
         sub: "Recorrências mensais",
         value: formatarValorSemMoeda(totalFixasAtivas, "-"),
         icon: "calendar-outline",
@@ -736,7 +736,7 @@ export default function Home() {
       },
       {
         id: "3",
-        label: "Despesas Futuras",
+        label: "Futuras",
         sub: "Parcelamentos e combinados",
         value: formatarValorSemMoeda(despesasFuturas, "-"),
         icon: "arrow-up-outline",
@@ -823,6 +823,8 @@ export default function Home() {
       <AnimatedFlatList
         data={resumoItens}
         keyExtractor={(item) => item.id}
+        numColumns={2}
+        columnWrapperStyle={styles.resumoLinha}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.content}
         scrollEventThrottle={16}
@@ -838,7 +840,6 @@ export default function Home() {
             tintColor={principal}
           />
         }
-        ListHeaderComponentStyle={{ marginBottom: 7 }}
         ListHeaderComponent={
           <View>
             <HomeTopo {...topoProps} />
@@ -854,12 +855,7 @@ export default function Home() {
             />
 
             {lembreteEmergencia && (
-              <View
-                style={[
-                  styles.secaoProximaConta,
-                  { borderColor: colors.suave },
-                ]}
-              >
+              <View style={styles.secaoSemTitulo}>
                 <SwipeCard
                   icon="shield-checkmark-outline"
                   iconColor="#10B981"
@@ -906,14 +902,9 @@ export default function Home() {
             )}
 
             {contaAVencer && (
-              <View
-                style={[
-                  styles.secaoProximaConta,
-                  { borderColor: colors.suave },
-                ]}
-              >
+              <View style={styles.secao}>
                 <AppText
-                  variant="medium"
+                  variant="semibold"
                   style={[styles.secaoTitulo, { color: colors.text }]}
                 >
                   Próximos vencimentos
@@ -952,15 +943,10 @@ export default function Home() {
             )}
 
             {temPermissaoEscrita && caixaAtualFila && (
-              <View
-                style={[
-                  styles.secaoProximaConta,
-                  { borderColor: colors.suave },
-                ]}
-              >
+              <View style={styles.secao}>
                 <View style={styles.secaoHeaderRow}>
                   <AppText
-                    variant="medium"
+                    variant="semibold"
                     style={[styles.secaoTitulo, { color: colors.text }]}
                   >
                     Resultado de caixa pendente
@@ -968,7 +954,10 @@ export default function Home() {
                   {caixasPendentes.length > 1 && (
                     <AppText
                       variant="regular"
-                      style={[styles.secaoContador, { color: muted }]}
+                      style={[
+                        styles.secaoContador,
+                        { color: muted, backgroundColor: colors.suave },
+                      ]}
                     >
                       {caixasPendentes.length} na fila
                     </AppText>
@@ -1018,38 +1007,40 @@ export default function Home() {
           </View>
         }
         renderItem={({ item }) => (
-          <SwipeCard
-            key={item.id || item.label}
-            icon={item.icon}
-            iconColor={item.iconColor}
-            tint={item.tint}
-            title={item.label}
-            subtitle={item.sub}
-            value={item.value}
-            open={cardAbertoId === (item.id || item.label)}
-            onOpenChange={(isOpen) => {
-              if (isOpen) {
-                setCardAbertoId(item.id || item.label);
-              } else if (cardAbertoId === (item.id || item.label)) {
-                setCardAbertoId(null);
+          <View style={styles.resumoItem}>
+            <SwipeCard
+              key={item.id || item.label}
+              icon={item.icon}
+              iconColor={item.iconColor}
+              tint={item.tint}
+              title={item.label}
+              subtitle={item.sub}
+              value={item.value}
+              open={cardAbertoId === (item.id || item.label)}
+              onOpenChange={(isOpen) => {
+                if (isOpen) {
+                  setCardAbertoId(item.id || item.label);
+                } else if (cardAbertoId === (item.id || item.label)) {
+                  setCardAbertoId(null);
+                }
+              }}
+              actions={
+                item.route
+                  ? [
+                      {
+                        key: "go",
+                        icon: "arrow-forward",
+                        backgroundColor: principal,
+                        onPress: () => navigation.navigate(item.route),
+                      },
+                    ]
+                  : []
               }
-            }}
-            actions={
-              item.route
-                ? [
-                    {
-                      key: "go",
-                      icon: "arrow-forward",
-                      backgroundColor: principal,
-                      onPress: () => navigation.navigate(item.route),
-                    },
-                  ]
-                : []
-            }
-            onPress={
-              item.route ? () => navigation.navigate(item.route) : undefined
-            }
-          />
+              onPress={
+                item.route ? () => navigation.navigate(item.route) : undefined
+              }
+            />
+          </View>
         )}
         ListFooterComponent={<View style={{ height: 100 }} />}
       />
@@ -1120,15 +1111,21 @@ export default function Home() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   content: {
-    gap: 7,
+    gap: 12,
     paddingHorizontal: 16,
   },
-  secaoProximaConta: {
-    marginTop: 14,
-    padding: 10,
-    borderRadius: 20,
-    borderWidth: 1.5,
-    gap: 7,
+  resumoLinha: {
+    gap: 12,
+  },
+  resumoItem: {
+    flex: 1,
+  },
+  secao: {
+    marginTop: 22,
+    gap: 10,
+  },
+  secaoSemTitulo: {
+    marginTop: 16,
   },
   secaoHeaderRow: {
     flexDirection: "row",
@@ -1137,10 +1134,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   secaoTitulo: {
-    fontSize: 13,
+    fontSize: 15,
+    paddingHorizontal: 4,
   },
   secaoContador: {
     fontSize: 11.5,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    overflow: "hidden",
   },
   modalOverlay: {
     flex: 1,

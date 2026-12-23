@@ -45,39 +45,9 @@ export default function Saldo({
   }, [abaAtiva, largura, slide]);
 
   return (
-    <View style={styles.container}>
-      <View style={styles.tabsContainer}>
-        {ABAS.map((aba) => {
-          const ativo = abaAtiva === aba;
-          const label = aba === "saldo" ? "Saldo" : "Caixinhas";
-
-          return (
-            <TouchableOpacity
-              key={aba}
-              style={[
-                styles.tabItem,
-                ativo && [styles.tabActive, { backgroundColor: colors.card }],
-              ]}
-              onPress={() => setAbaAtiva(aba)}
-              activeOpacity={0.8}
-            >
-              <AppText
-                variant={ativo ? "bold" : "regular"}
-                style={[
-                  styles.tabText,
-                  { color: ativo ? colors.text : colors.suave },
-                  ativo && styles.tabTextActive,
-                ]}
-              >
-                {label}
-              </AppText>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
-
+    <View style={[styles.container, { backgroundColor: colors.card }]}>
       <View
-        style={[styles.viewport, { backgroundColor: colors.card }]}
+        style={styles.viewport}
         onLayout={(e) => {
           const w = e.nativeEvent.layout.width;
           if (w && w !== largura) setLargura(w);
@@ -95,13 +65,13 @@ export default function Saldo({
             <View style={{ width: largura }}>
               <View style={styles.balanceCard}>
                 <View style={styles.balanceTop}>
-                  <View>
+                  <View style={styles.balanceCol}>
                     <View style={styles.labelRow}>
                       <AppText
-                        variant="light"
-                        style={[styles.balanceLabel, { color: colors.text }]}
+                        variant="semibold"
+                        style={[styles.balanceLabel, { color: colors.muted }]}
                       >
-                        Livre
+                        LIVRE
                       </AppText>
                       <Ionicons
                         name={saldoEmAlta ? "trending-up" : "trending-down"}
@@ -117,7 +87,6 @@ export default function Saldo({
                       ocultoStyle={{ marginVertical: 6 }}
                       style={[styles.balanceValue, { color: colors.text }]}
                     />
-
                   </View>
 
                   {temPermissaoEscrita && (
@@ -134,17 +103,16 @@ export default function Saldo({
                   )}
                 </View>
 
-                {!!emCaixinhas ? <View style={styles.balanceMiddle}>
-                  <View
-                    style={{
-                      alignItems: "flex-start",
-                    }}
-                  >
+                {/* Linha do total (só quando há caixinhas) — versão da
+                    main do Wilson (51902db1): rótulo "Livre + Caixinhas"
+                    e valor `saldoAtual`, não o "Anterior" antigo. */}
+                {!!emCaixinhas && (
+                  <View style={styles.totalRow}>
                     <AppText
                       variant="light"
-                      style={[styles.miniLabel, { color: colors.text }]}
+                      style={[styles.miniLabel, { color: colors.muted }]}
                     >
-                     Livre + Caixinhas
+                      Livre + Caixinhas
                     </AppText>
                     <ValorFormatado
                       valor={saldoAtual}
@@ -152,10 +120,10 @@ export default function Saldo({
                       ocultoSize="medium"
                       ocultoStyle={{ alignSelf: "flex-end" }}
                       appTextProps={{ variant: "light" }}
-                      style={[styles.miniValue, { color: colors.text }]}
+                      style={[styles.miniValue, { color: colors.muted }]}
                     />
                   </View>
-                </View>: null}
+                )}
               </View>
             </View>
 
@@ -210,56 +178,100 @@ export default function Saldo({
           </Animated.View>
         )}
       </View>
+
+      <View style={[styles.segControl, { backgroundColor: colors.suave }]}>
+        {ABAS.map((aba) => {
+          const ativo = abaAtiva === aba;
+          const label =
+            aba === "saldo" ? "Saldo" : `Caixinhas · ${qtdCaixinhas || 0}`;
+
+          return (
+            <TouchableOpacity
+              key={aba}
+              style={[
+                styles.segItem,
+                ativo && [
+                  styles.segItemActive,
+                  { backgroundColor: colors.card },
+                ],
+              ]}
+              onPress={() => setAbaAtiva(aba)}
+              activeOpacity={0.8}
+            >
+              <AppText
+                variant={ativo ? "bold" : "regular"}
+                style={[
+                  styles.segText,
+                  { color: ativo ? colors.text : colors.muted },
+                ]}
+              >
+                {label}
+              </AppText>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {},
-  tabsContainer: {
-    flexDirection: "row",
-    alignItems: "flex-end",
-    gap: 4,
-    zIndex: 2,
-  },
-  tabItem: {
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    backgroundColor: "transparent",
-  },
-  tabActive: {
-    shadowColor: "transparent",
-    elevation: 0,
-  },
-  tabText: {
-    fontSize: 14,
-  },
-  tabTextActive: {
-    opacity: 1,
+  container: {
+    borderRadius: 22,
+    padding: 20,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.08,
+    shadowRadius: 24,
+    elevation: 3,
   },
   viewport: {
     overflow: "hidden",
-    borderTopLeftRadius: 0,
-    borderTopRightRadius: 22,
-    borderBottomLeftRadius: 22,
-    borderBottomRightRadius: 22,
-    zIndex: 1,
+  },
+  segControl: {
+    flexDirection: "row",
+    borderRadius: 999,
+    padding: 3,
+    marginTop: 14,
+  },
+  segItem: {
+    flex: 1,
+    alignItems: "center",
+    paddingVertical: 7,
+    borderRadius: 999,
+  },
+  segItemActive: {
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.12,
+    shadowRadius: 6,
+    elevation: 2,
+  },
+  segText: {
+    fontSize: 12,
   },
   balanceCard: {
-    padding: 18,
-    gap: 7,
+    gap: 12,
   },
   balanceTop: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
   },
+  balanceCol: {
+    flex: 1,
+    gap: 4,
+  },
   balanceMiddle: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "flex-end",
+  },
+  // Linha do total "Livre + Caixinhas" (só quando há caixinhas).
+  totalRow: {
+    marginTop: 12,
+    alignItems: "flex-start",
+    gap: 2,
   },
   addBtn: {
     width: 34,
@@ -275,10 +287,11 @@ const styles = StyleSheet.create({
   },
   balanceLabel: {
     fontSize: 12,
+    letterSpacing: 0.4,
   },
   balanceValue: {
-    fontSize: 26,
-    letterSpacing: -1,
+    fontSize: 34,
+    letterSpacing: -0.5,
   },
   miniLabel: {
     fontSize: 12,
