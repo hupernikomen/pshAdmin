@@ -131,7 +131,7 @@ export default function Caixinhas() {
   function abrirCriar() {
     if (!podeEditar) {
       showAlert({
-        title: "Fiscal",
+        title: "Conselheiro Fiscal",
         message: "Seu perfil não permite alterar caixinhas.",
       });
       return;
@@ -152,7 +152,7 @@ export default function Caixinhas() {
   function abrirDepositar(cx) {
     if (!podeEditar) {
       showAlert({
-        title: "Fiscal",
+        title: "Conselheiro Fiscal",
         message: "Seu perfil não permite depositar.",
       });
       return;
@@ -167,7 +167,7 @@ export default function Caixinhas() {
   function abrirRetirar(cx) {
     if (!podeEditar) {
       showAlert({
-        title: "Fiscal",
+        title: "Conselheiro Fiscal",
         message: "Seu perfil não permite retirar.",
       });
       return;
@@ -182,7 +182,7 @@ export default function Caixinhas() {
   function abrirConfigEmergencia(cx) {
     if (!podeEditar) {
       showAlert({
-        title: "Fiscal",
+        title: "Conselheiro Fiscal",
         message: "Seu perfil não permite alterar configurações.",
       });
       return;
@@ -248,7 +248,7 @@ export default function Caixinhas() {
   function confirmarExcluir(cx) {
     if (!podeEditar) {
       showAlert({
-        title: "Fiscal",
+        title: "Conselheiro Fiscal",
         message: "Seu perfil não permite excluir.",
       });
       return;

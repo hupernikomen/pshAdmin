@@ -765,7 +765,7 @@ export default function Configuracoes() {
                 variant="light"
                 style={[styles.rowLabel, { color: colors.text }]}
               >
-                Ocultar dizimistas de conta 'Fiscal'
+                Ocultar dizimistas de conta 'Conselheiro Fiscal'
               </AppText>
             </View>
             <Switch
@@ -791,7 +791,7 @@ export default function Configuracoes() {
       <AppText variant="regular" style={[styles.hint, { color: muted }]}>
         {podeFinanceiro
           ? "As alterações são salvas automaticamente."
-          : "Perfil de Fiscal: Apenas visualização."}
+          : "Perfil de Conselheiro Fiscal: Apenas visualização."}
       </AppText>
 
       <View style={[styles.note, { backgroundColor: colors.suave }]}>

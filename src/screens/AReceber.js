@@ -108,7 +108,7 @@ export default function AReceber() {
   function abrirReceber(item) {
     if (!podeEditar) {
       showAlert({
-        title: "Fiscal",
+        title: "Conselheiro Fiscal",
         message: "Seu perfil não permite registrar recebimentos.",
       });
       return;
@@ -137,7 +137,7 @@ export default function AReceber() {
   function pedirExcluir(item) {
     if (!podeEditar) {
       showAlert({
-        title: "Fiscal",
+        title: "Conselheiro Fiscal",
         message: "Seu perfil não permite excluir.",
       });
       return;
@@ -202,7 +202,7 @@ export default function AReceber() {
       return;
     }
     if (!podeEditar) {
-      showAlert({ title: "Fiscal", message: "Sem permissão." });
+      showAlert({ title: "Conselheiro Fiscal", message: "Sem permissão." });
       return;
     }
     if (!itemSel) return;

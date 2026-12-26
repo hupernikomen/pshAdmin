@@ -191,7 +191,7 @@ export default function EditarRegistro() {
 
       if (!podeEditar) {
         showAlert({
-          title: "Fiscal",
+          title: "Conselheiro Fiscal",
           message: "Seu perfil não permite editar registros.",
         });
         navigation.goBack();
@@ -299,7 +299,7 @@ export default function EditarRegistro() {
 
     if (!podeEditar) {
       showAlert({
-        title: "Fiscal",
+        title: "Conselheiro Fiscal",
         message: "Seu perfil não permite editar registros.",
       });
       return;

@@ -2,7 +2,7 @@
  * RESPONSABILIDADE DESTE SERVIÇO:
  * Concentra as regras de negócio para a gestão de membros da igreja:
  * - Listagem de membros vinculados à igreja ativa.
- * - Cadastro de novos membros por e-mail e atribuição de papéis (Admin, Tesoureiro, Fiscal).
+ * - Cadastro de novos membros por e-mail e atribuição de papéis (Admin, Tesoureiro, Conselheiro Fiscal).
  * - Atualização de papéis e remoção de membros.
  * - Sincronização e consulta do último acesso dos membros.
  */

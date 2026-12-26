@@ -23,7 +23,7 @@ import { useIgreja } from "../context/IgrejaContext";
 const LABELS_PAPEL = {
   admin: "Administrador",
   tesoureiro: "Tesoureiro",
-  fiscal: "Fiscal",
+  fiscal: "Conselheiro Fiscal",
 };
 
 export default function TrocarIgreja() {

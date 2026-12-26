@@ -155,7 +155,7 @@ export default function Payables() {
   function abrirPagar(item) {
     if (!podeEditar) {
       showAlert({
-        title: "Fiscal",
+        title: "Conselheiro Fiscal",
         message: "Seu perfil não permite registrar pagamentos.",
       });
       return;
@@ -191,7 +191,7 @@ export default function Payables() {
   function pedirExcluir(item) {
     if (!podeEditar) {
       showAlert({
-        title: "Fiscal",
+        title: "Conselheiro Fiscal",
         message: "Seu perfil não permite excluir.",
       });
       return;
@@ -294,7 +294,7 @@ export default function Payables() {
     }
     if (!podeEditar) {
       showAlert({
-        title: "Fiscal",
+        title: "Conselheiro Fiscal",
         message: "Sem permissão para pagar.",
       });
       return;
