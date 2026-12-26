@@ -6,6 +6,8 @@
  * - Lista as partilhas ativas de uma igreja.
  * - Exclui uma partilha: apaga primeiro o documento (o link morre na
  *   hora) e depois o arquivo no Storage.
+ * - Abre o PDF no visualizador do sistema, SEM criar partilha
+ *   (`abrirRelatorioPdf`): só visualização local.
  *
  * O link público é servido pela Cloud Function `verRelatorio`, que lê o
  * documento da partilha a cada acesso — se o documento não existir mais,
@@ -25,6 +27,7 @@ import {
 } from "firebase/firestore";
 import { deleteObject, ref, uploadBytes } from "firebase/storage";
 import RNFS from "react-native-fs";
+import FileViewer from "react-native-file-viewer";
 import { db, storage } from "../firebaseConnection";
 import { uint8ArrayToBase64 } from "../utils/relatorioPdf";
 
@@ -110,6 +113,62 @@ export async function criarPartilha({ igrejaId, criadoPor, meses, pdfBytes }) {
     shareId,
     url: `${BACKEND_VISUALIZACAO_URL}/${shareId}`,
   };
+}
+
+/**
+ * Abre o PDF do relatório no visualizador de PDF do sistema, SEM criar
+ * partilha: nada vai para o Storage ou para o Firestore, e a vaga do
+ * 1 link não é consumida.
+ *
+ * POR QUE `react-native-file-viewer` E NÃO `Linking.openURL("file://...")`:
+ * desde o Android 7.0 (API 24) passar uma URI `file://` para outro app
+ * lança `FileUriExposedException` e derruba o app — e este app tem
+ * `targetSdkVersion = 36`. O `Linking.openURL` do React Native monta
+ * um `ACTION_VIEW` com a URI crua, sem FileProvider e sem a flag de
+ * permissão de leitura, então não serve para abrir arquivo local. O
+ * FileViewer converte o caminho para `content://` pelo FileProvider
+ * dele (declarado no manifesto da biblioteca, com `cache-path`
+ * cobrindo o diretório de cache) e concede a leitura temporária ao
+ * visualizador. O `<queries>` para `ACTION_VIEW` + `application/pdf`
+ * em `android/app/src/main/AndroidManifest.xml` é o que permite ao
+ * Android 11+ encontrar o visualizador instalado.
+ *
+ * O arquivo temporário é apagado quando o visualizador é fechado
+ * (`onDismiss`): apagar logo após a abertura seria uma corrida, pois
+ * o visualizador lê o arquivo depois de abrir. Se o app for fechado
+ * antes disso, o arquivo fica no cache (o sistema limpa o cache
+ * quando precisa) e é sobrescrito na próxima visualização — o nome é
+ * fixo de propósito.
+ *
+ * @param {Uint8Array} pdfBytes - Bytes do PDF (já mesclado, se vários meses).
+ * @returns {Promise<void>}
+ */
+export async function abrirRelatorioPdf(pdfBytes) {
+  if (!pdfBytes || pdfBytes.length === 0) {
+    throw new Error("O PDF do relatório está vazio e não pode ser visualizado.");
+  }
+
+  const caminhoTemp = `${RNFS.CachesDirectoryPath}/relatorio-visualizar.pdf`;
+  const base64 = uint8ArrayToBase64(pdfBytes);
+  await RNFS.writeFile(caminhoTemp, base64, "base64");
+  try {
+    await FileViewer.open(caminhoTemp, {
+      showOpenWithDialog: false,
+      onDismiss: async () => {
+        try {
+          await RNFS.unlink(caminhoTemp);
+        } catch (_) {}
+      },
+    });
+  } catch (e) {
+    console.log("Erro ao abrir PDF no visualizador:", e);
+    try {
+      await RNFS.unlink(caminhoTemp);
+    } catch (_) {}
+    throw new Error(
+      "Não foi possível abrir o PDF. Verifique se há um visualizador de PDF instalado no aparelho."
+    );
+  }
 }
 
 /**

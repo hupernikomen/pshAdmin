@@ -45,4 +45,15 @@
         </intent-filter>
       </activity>
     </application>
+
+    <!-- Visualizar relatório em PDF (react-native-file-viewer): no
+         Android 11+ o sistema só encontra o visualizador instalado se
+         o app declarar o que procura. Sem isso, o `resolveActivity`
+         retorna nulo e o PDF não abre. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="application/pdf" />
+        </intent>
+    </queries>
 </manifest>

@@ -35,6 +35,7 @@ import {
 } from "../services/reports_srv";
 import {
   BACKEND_VISUALIZACAO_URL,
+  abrirRelatorioPdf,
   criarPartilha,
   listarPartilhas,
   excluirPartilha,
@@ -60,7 +61,7 @@ function CabecalhoRelatorio({ titulo = "Relatórios", paddingTop, text }) {
 export default function Reports({ navigation }) {
   const { dadosFinancas, caixinhas, financasProntas, formatoMoeda } =
     useFinanceiro();
-  const { igrejaAtiva, podeEditarFinanceiro } = useIgreja();
+  const { igrejaAtiva } = useIgreja();
   const { ocultarNomesDoadores } = usePreferencias();
 
   const { showAlert } = useAppAlert();
@@ -88,7 +89,6 @@ export default function Reports({ navigation }) {
   const text = colors.text;
   const danger = "#D32F2F";
 
-  const podeCompartilhar = podeEditarFinanceiro();
   const igrejaId = igrejaAtiva?.id || null;
   const temPartilhaAtiva = partilhas.length > 0;
 
@@ -231,6 +231,32 @@ export default function Reports({ navigation }) {
     }
   }
 
+  // Gera o PDF mesclado dos meses selecionados com o mesmo cálculo
+  // usado pela partilha e pela visualização: um PDF por mês, na mesma
+  // ordem, com os mesmos parâmetros. Não cria partilha nem toca no
+  // Firestore/Storage — só devolve os bytes.
+  async function gerarPdfMesesSelecionados() {
+    const mesesOrdenados = [...mesesSelecionados].sort();
+    const pdfs = [];
+    for (const chave of mesesOrdenados) {
+      const dadosMes = montarDadosDoMes(chave);
+      const bytes = await gerarRelatorioPDFBytes({
+        nomeIgreja: igrejaAtiva?.nome || "Tesouraria",
+        labelPeriodo: dadosMes.labelPeriodo,
+        resumo: dadosMes.resumo,
+        historicoPeriodo: dadosMes.historicoPeriodo,
+        dadosFinancas,
+        caixinhasList: dadosMes.caixinhasList,
+        formatoMoeda,
+        nomeTesoureiro: user?.displayName || user?.email || "Tesoureiro",
+        ocultarNomesDoadores: ocultarDizimistasNoRelatorio,
+      });
+      pdfs.push(bytes);
+    }
+    const pdfFinal = await mesclarPdfs(pdfs);
+    return { pdfFinal, mesesOrdenados };
+  }
+
   async function gerarPartilha() {
     if (mesesSelecionados.length === 0) {
       showAlert({
@@ -251,25 +277,8 @@ export default function Reports({ navigation }) {
 
     setGerando(true);
     try {
-      const mesesOrdenados = [...mesesSelecionados].sort();
-      const pdfs = [];
-      for (const chave of mesesOrdenados) {
-        const dadosMes = montarDadosDoMes(chave);
-        const bytes = await gerarRelatorioPDFBytes({
-          nomeIgreja: igrejaAtiva?.nome || "Tesouraria",
-          labelPeriodo: dadosMes.labelPeriodo,
-          resumo: dadosMes.resumo,
-          historicoPeriodo: dadosMes.historicoPeriodo,
-          dadosFinancas,
-          caixinhasList: dadosMes.caixinhasList,
-          formatoMoeda,
-          nomeTesoureiro: user?.displayName || user?.email || "Tesoureiro",
-          ocultarNomesDoadores: ocultarDizimistasNoRelatorio,
-        });
-        pdfs.push(bytes);
-      }
-
-      const pdfFinal = await mesclarPdfs(pdfs);
+      const { pdfFinal, mesesOrdenados } =
+        await gerarPdfMesesSelecionados();
       const nova = await criarPartilha({
         igrejaId,
         criadoPor: user?.uid || null,
@@ -289,6 +298,35 @@ export default function Reports({ navigation }) {
           "O link não foi gerado. Tente novamente; se o problema continuar, feche e abra o aplicativo e tente de novo.",
       });
       return null;
+    } finally {
+      setGerando(false);
+    }
+  }
+
+  // Visualizar: abre o PDF direto no visualizador do sistema, sem criar
+  // partilha e sem consumir a vaga do 1 link — por isso não passa pela
+  // guarda de `partilhas.length` e fica sempre disponível.
+  async function onVisualizar() {
+    if (mesesSelecionados.length === 0) {
+      showAlert({
+        title: "Selecione um mês",
+        message: "Escolha ao menos um mês para gerar o relatório.",
+      });
+      return;
+    }
+
+    setGerando(true);
+    try {
+      const { pdfFinal } = await gerarPdfMesesSelecionados();
+      await abrirRelatorioPdf(pdfFinal);
+    } catch (e) {
+      console.error("ERRO visualizar:", e);
+      showAlert({
+        title: "Não foi possível abrir o relatório",
+        message:
+          e?.message ||
+          "O relatório não foi aberto. Tente novamente; se o problema continuar, feche e abra o aplicativo e tente de novo.",
+      });
     } finally {
       setGerando(false);
     }
@@ -391,15 +429,7 @@ export default function Reports({ navigation }) {
             </AppText>
           </View>
 
-          {!podeCompartilhar ? (
-            <AppText
-              variant="regular"
-              style={[styles.avisoTexto, { color: muted }]}
-            >
-              Somente o administrador e o tesoureiro da igreja podem
-              compartilhar relatórios.
-            </AppText>
-          ) : relatorioBloqueado ? (
+          {relatorioBloqueado ? (
             <>
               <TouchableOpacity
                 style={[
@@ -426,40 +456,80 @@ export default function Reports({ navigation }) {
             </>
           ) : (
             <>
-              <View style={styles.botoesRow}>
+              {/* Barra agrupada: Link, QR Code e Visualizar — mesma fileira,
+                  3 células iguais, ícone acima do rótulo. Link e QR Code
+                  ficam apagados quando já há um link ativo (ainda clicáveis,
+                  para o alerta explicar a guarda de 1 link); o Visualizar
+                  não cria partilha e fica sempre normal. */}
+              <View
+                style={[
+                  styles.barraAcoes,
+                  { backgroundColor: card, borderColor: hair },
+                ]}
+              >
                 <TouchableOpacity
                   style={[
-                    styles.compartilharBtn,
-                    { backgroundColor: principal },
+                    styles.acaoCelula,
                     (gerando || temPartilhaAtiva) && { opacity: 0.45 },
                   ]}
                   onPress={onCompartilharLink}
                   disabled={gerando}
-                  activeOpacity={0.85}
+                  activeOpacity={0.7}
+                  accessibilityLabel="Compartilhar por link"
                 >
-                  <Ionicons name="link-outline" size={19} color="#fff" />
-                  <AppText variant="medium" style={styles.compartilharBtnPrimText}>
+                  <Ionicons name="link-outline" size={22} color={principal} />
+                  <AppText
+                    variant="medium"
+                    style={[styles.acaoRotulo, { color: principal }]}
+                  >
                     Link
                   </AppText>
                 </TouchableOpacity>
 
+                <View
+                  style={[styles.divisorAcoes, { backgroundColor: hair }]}
+                />
+
                 <TouchableOpacity
                   style={[
-                    styles.compartilharBtn,
-                    styles.compartilharBtnSec,
-                    { borderColor: hair },
+                    styles.acaoCelula,
                     (gerando || temPartilhaAtiva) && { opacity: 0.45 },
                   ]}
                   onPress={onCompartilharQr}
                   disabled={gerando}
-                  activeOpacity={0.85}
+                  activeOpacity={0.7}
+                  accessibilityLabel="Compartilhar por QR code"
                 >
-                  <Ionicons name="qr-code-outline" size={19} color={text} />
+                  <Ionicons
+                    name="qr-code-outline"
+                    size={22}
+                    color={text}
+                  />
                   <AppText
                     variant="medium"
-                    style={[styles.compartilharBtnText, { color: text }]}
+                    style={[styles.acaoRotulo, { color: text }]}
                   >
                     QR Code
+                  </AppText>
+                </TouchableOpacity>
+
+                <View
+                  style={[styles.divisorAcoes, { backgroundColor: hair }]}
+                />
+
+                <TouchableOpacity
+                  style={styles.acaoCelula}
+                  onPress={onVisualizar}
+                  disabled={gerando}
+                  activeOpacity={0.7}
+                  accessibilityLabel="Visualizar relatório em PDF"
+                >
+                  <Ionicons name="eye-outline" size={22} color={text} />
+                  <AppText
+                    variant="medium"
+                    style={[styles.acaoRotulo, { color: text }]}
+                  >
+                    Visualizar
                   </AppText>
                 </TouchableOpacity>
               </View>
@@ -476,9 +546,11 @@ export default function Reports({ navigation }) {
           )}
         </View>
 
-        {/* Exibições ativas — linha limpa */}
-        {podeCompartilhar && (
-          <View style={[styles.block, { backgroundColor: card }]}>
+        {/* Exibições ativas — linha limpa. A lista aparece para todos os
+            papéis (inclusive fiscal, que também pode criar partilhas): a
+            exclusão continua limitada pelas regras do Firestore — só o
+            criador da igreja ou quem criou a partilha. */}
+        <View style={[styles.block, { backgroundColor: card }]}>
             <View style={styles.secaoHeader}>
               <AppText
                 variant="medium"
@@ -565,8 +637,7 @@ export default function Reports({ navigation }) {
                 </View>
               ))
             )}
-          </View>
-        )}
+        </View>
       </ScrollView>
 
       {/* Modal QR code */}
@@ -691,41 +762,36 @@ const styles = StyleSheet.create({
     color: "#fff",
     fontSize: 15,
   },
-  botoesRow: {
+  // Barra agrupada de ações (Link / QR Code / Visualizar): um cartão
+  // dentro do bloco, 3 células iguais, ícone acima do rótulo, divisores
+  // finos entre as células. O fundo é o mesmo `card` do bloco — a borda
+  // fina (cor do tema) é o que delimita o grupo.
+  barraAcoes: {
     marginTop: 16,
     flexDirection: "row",
-    gap: 10,
+    alignItems: "stretch",
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 16,
+    overflow: "hidden",
   },
-  compartilharBtn: {
+  acaoCelula: {
     flex: 1,
-    height: 48,
-    borderRadius: 14,
-    flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 7,
+    paddingVertical: 12,
+    gap: 6,
   },
-  compartilharBtnSec: {
-    borderWidth: 1,
-    backgroundColor: "transparent",
+  acaoRotulo: {
+    fontSize: 13,
   },
-  compartilharBtnPrimText: {
-    color: "#fff",
-    fontSize: 14,
-  },
-  compartilharBtnText: {
-    fontSize: 14,
+  divisorAcoes: {
+    width: StyleSheet.hairlineWidth,
+    marginVertical: 12,
   },
   mensagemStatus: {
     fontSize: 12,
     lineHeight: 17,
     marginTop: 12,
-    textAlign: "center",
-  },
-  avisoTexto: {
-    fontSize: 13,
-    lineHeight: 18,
-    marginTop: 14,
     textAlign: "center",
   },
   secaoHeader: {
