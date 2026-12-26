@@ -7,7 +7,12 @@
  * - Exclui uma partilha: apaga primeiro o documento (o link morre na
  *   hora) e depois o arquivo no Storage.
  * - Abre o PDF no visualizador do sistema, SEM criar partilha
- *   (`abrirRelatorioPdf`): só visualização local.
+ *   (`abrirRelatorioPdf`): só visualização local. Se o aparelho não
+ *   tiver visualizador de PDF, abre o PDF no navegador
+ *   (`abrirRelatorioPdfNaWeb`): o arquivo vai para um caminho fixo
+ *   por usuário no Storage e é aberto pela URL de download — também
+ *   sem partilha, e sem acumular arquivos (o mesmo arquivo é
+ *   sobrescrito a cada uso).
  *
  * O link público é servido pela Cloud Function `verRelatorio`, que lê o
  * documento da partilha a cada acesso — se o documento não existir mais,
@@ -25,7 +30,8 @@ import {
   setDoc,
   where,
 } from "firebase/firestore";
-import { deleteObject, ref, uploadBytes } from "firebase/storage";
+import { deleteObject, getDownloadURL, ref, uploadBytes } from "firebase/storage";
+import { Linking } from "react-native";
 import RNFS from "react-native-fs";
 import FileViewer from "react-native-file-viewer";
 import { db, storage } from "../firebaseConnection";
@@ -116,6 +122,64 @@ export async function criarPartilha({ igrejaId, criadoPor, meses, pdfBytes }) {
 }
 
 /**
+ * Abre o PDF do relatório no navegador, SEM criar partilha.
+ *
+ * Usado como fallback quando o aparelho não tem visualizador de PDF:
+ * o Chrome (e os demais navegadores do celular) renderiza PDF
+ * nativamente ao abrir uma URL. O arquivo vai para um caminho FIXO
+ * por usuário (`relatorios/visualizar-{uid}.pdf`) e é sobrescrito a
+ * cada uso — nunca acumula arquivos órfãos (no máximo 1 por usuário).
+ *
+ * O caminho cai dentro da regra existente do Storage
+ * (`relatorios/{nomeArquivo}`: autenticado, até 10 MB, só `.pdf`).
+ * A URL de download vem com token (`getDownloadURL`), então o
+ * navegador abre sem precisar de login.
+ *
+ * Upload pelo mesmo padrão que já funciona em `criarPartilha`:
+ * arquivo temporário em base64 + fetch → Blob + `uploadBytes` com
+ * `contentType: "application/pdf"`.
+ *
+ * @param {Uint8Array} pdfBytes - Bytes do PDF (já mesclado, se vários meses).
+ * @param {string} uid - UID do usuário (define o caminho fixo no Storage).
+ * @returns {Promise<void>}
+ */
+export async function abrirRelatorioPdfNaWeb(pdfBytes, uid) {
+  if (!pdfBytes || pdfBytes.length === 0) {
+    throw new Error("O PDF do relatório está vazio e não pode ser visualizado.");
+  }
+  if (!uid) {
+    throw new Error(
+      "Usuário não identificado: não foi possível abrir o relatório no navegador."
+    );
+  }
+
+  const arquivoPath = `relatorios/visualizar-${uid}.pdf`;
+  const caminhoTemp = `${RNFS.CachesDirectoryPath}/relatorio-visualizar-upload.pdf`;
+  const base64 = uint8ArrayToBase64(pdfBytes);
+  await RNFS.writeFile(caminhoTemp, base64, "base64");
+  let blob = null;
+  try {
+    const resp = await fetch(`file://${caminhoTemp}`);
+    blob = await resp.blob();
+    await uploadBytes(ref(storage, arquivoPath), blob, {
+      contentType: "application/pdf",
+    });
+    const url = await getDownloadURL(ref(storage, arquivoPath));
+    await Linking.openURL(url);
+  } catch (e) {
+    console.log("Erro ao abrir PDF na web:", e);
+    throw new Error(
+      "Não foi possível abrir o PDF no navegador. Verifique sua conexão com a internet e tente novamente."
+    );
+  } finally {
+    if (blob && blob.close) blob.close();
+    try {
+      await RNFS.unlink(caminhoTemp);
+    } catch (_) {}
+  }
+}
+
+/**
  * Abre o PDF do relatório no visualizador de PDF do sistema, SEM criar
  * partilha: nada vai para o Storage ou para o Firestore, e a vaga do
  * 1 link não é consumida.
@@ -133,6 +197,15 @@ export async function criarPartilha({ igrejaId, criadoPor, meses, pdfBytes }) {
  * em `android/app/src/main/AndroidManifest.xml` é o que permite ao
  * Android 11+ encontrar o visualizador instalado.
  *
+ * Se o aparelho NÃO tiver visualizador de PDF (o caso mais comum é o
+ * celular sem nenhum app que responda a `ACTION_VIEW` para PDF — o
+ * Chrome, por exemplo, renderiza PDF de URL mas não se registra como
+ * visualizador de arquivo), o FileViewer rejeita com "No app
+ * associated with this mime type" e o PDF abre NO NAVEGADOR
+ * (`abrirRelatorioPdfNaWeb`), também sem criar partilha. Só se as
+ * duas tentativas falharem é que o erro aparece — dizendo que nem o
+ * visualizador nem o navegador conseguiram abrir.
+ *
  * O arquivo temporário é apagado quando o visualizador é fechado
  * (`onDismiss`): apagar logo após a abertura seria uma corrida, pois
  * o visualizador lê o arquivo depois de abrir. Se o app for fechado
@@ -141,9 +214,10 @@ export async function criarPartilha({ igrejaId, criadoPor, meses, pdfBytes }) {
  * fixo de propósito.
  *
  * @param {Uint8Array} pdfBytes - Bytes do PDF (já mesclado, se vários meses).
+ * @param {string} [uid] - UID do usuário (só usado pelo fallback na web).
  * @returns {Promise<void>}
  */
-export async function abrirRelatorioPdf(pdfBytes) {
+export async function abrirRelatorioPdf(pdfBytes, uid) {
   if (!pdfBytes || pdfBytes.length === 0) {
     throw new Error("O PDF do relatório está vazio e não pode ser visualizado.");
   }
@@ -161,13 +235,29 @@ export async function abrirRelatorioPdf(pdfBytes) {
       },
     });
   } catch (e) {
-    console.log("Erro ao abrir PDF no visualizador:", e);
+    // O visualizador do sistema falhou (em geral: nenhum app de PDF
+    // instalado no aparelho). Tenta abrir no navegador antes de
+    // desistir — sem criar partilha.
+    console.log(
+      "Visualizador do sistema falhou, tentando abrir o PDF na web:",
+      e?.message || e
+    );
     try {
       await RNFS.unlink(caminhoTemp);
     } catch (_) {}
-    throw new Error(
-      "Não foi possível abrir o PDF. Verifique se há um visualizador de PDF instalado no aparelho."
-    );
+    if (!uid) {
+      throw new Error(
+        "Não foi possível abrir o PDF. Verifique se há um visualizador de PDF instalado no aparelho."
+      );
+    }
+    try {
+      await abrirRelatorioPdfNaWeb(pdfBytes, uid);
+    } catch (eWeb) {
+      console.log("Fallback na web também falhou:", eWeb?.message || eWeb);
+      throw new Error(
+        "Não foi possível abrir o PDF no visualizador do aparelho nem no navegador. Verifique sua conexão com a internet e tente novamente."
+      );
+    }
   }
 }
 

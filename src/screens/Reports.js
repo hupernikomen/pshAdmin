@@ -318,7 +318,10 @@ export default function Reports({ navigation }) {
     setGerando(true);
     try {
       const { pdfFinal } = await gerarPdfMesesSelecionados();
-      await abrirRelatorioPdf(pdfFinal);
+      // O uid vai para o fallback na web: se o aparelho não tiver
+      // visualizador de PDF, o arquivo sobe para um caminho fixo por
+      // usuário no Storage e abre no navegador.
+      await abrirRelatorioPdf(pdfFinal, user?.uid);
     } catch (e) {
       console.error("ERRO visualizar:", e);
       showAlert({
