@@ -449,7 +449,7 @@ export default function Registro() {
     if (!podeEditar) {
       showAlert({
         title: "Sem permissão",
-        message: "Seu perfil é somente leitura nesta igreja.",
+        message: "Seu perfil é de Fiscal nesta igreja.",
       });
       return;
     }

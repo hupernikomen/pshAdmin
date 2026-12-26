@@ -18,6 +18,14 @@ import Ionicons from "react-native-vector-icons/Ionicons";
 // 👈 Importando o novo hook especializado da Igreja
 import { useIgreja } from "../context/IgrejaContext";
 
+// Rótulos dos papéis (o valor cru nunca é exibido: "fiscal"
+// apareceria como texto técnico na lista).
+const LABELS_PAPEL = {
+  admin: "Administrador",
+  tesoureiro: "Tesoureiro",
+  fiscal: "Fiscal",
+};
+
 export default function TrocarIgreja() {
   // 👈 Consumindo do IgrejaContext
   const { igrejasDoUsuario, igrejaAtiva, selecionarIgreja } = useIgreja();
@@ -84,7 +92,7 @@ export default function TrocarIgreja() {
                   style={[styles.papelIgreja, { color: muted }]}
                   numberOfLines={1}
                 >
-                  {item.papel || "Membro"}
+                  {LABELS_PAPEL[item.papel] || item.papel || "Membro"}
                 </Text>
               </View>
 

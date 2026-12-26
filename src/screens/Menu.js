@@ -38,7 +38,7 @@ import {
 const LABELS_PAPEL = {
   admin: "Administrador",
   tesoureiro: "Tesoureiro",
-  leitura: "Leitura",
+  fiscal: "Fiscal",
 };
 
 // Correção 11: o prazo de exclusão tem UMA fonte, `PLAN_CONFIG.DIAS_EXCLUSAO_IGREJA`

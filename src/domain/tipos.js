@@ -187,7 +187,7 @@
  * @property {string} igrejaId - Igreja do membro.
  * @property {string} email - E-mail (normalizado, minúsculas).
  * @property {string} [uid] - Uid do Firebase Auth (null até o primeiro login com vínculo).
- * @property {("admin" | "tesoureiro" | "leitura")} [papel] - Papel (padrão "leitura").
+ * @property {("admin" | "tesoureiro" | "fiscal")} [papel] - Papel (padrão "fiscal").
  * @property {string} [nome] - Nome (nem sempre preenchido — ver `buscarInfoUltimoAcesso`).
  * @property {string} [displayName] - Sinônimo de `nome`.
  * @property {string} [usuarioNome] - Sinônimo de `nome`.
@@ -201,7 +201,7 @@
  * @typedef {Object} IgrejaDoUsuario
  * @property {string} igrejaId - Id da igreja.
  * @property {string} nome - Nome da igreja.
- * @property {("admin" | "tesoureiro" | "leitura")} papel - Papel do usuário nela.
+ * @property {("admin" | "tesoureiro" | "fiscal")} papel - Papel do usuário nela.
  * @property {string} membroId - Id do doc em `membros`.
  * @property {number} [createdAt] - Ms da criação da igreja.
  * @property {number} [exclusaoAgendadaEm] - Ms do agendamento da exclusão.

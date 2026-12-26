@@ -1,7 +1,7 @@
 /**
  * RESPONSABILIDADE DESTE ARQUIVO (Screen):
  * Tela de Gestão de Membros e Permissões da Igreja.
- * - Lista os membros cadastrados na igreja ativa e seus respectivos papéis (Admin, Tesoureiro, Leitura).
+ * - Lista os membros cadastrados na igreja ativa e seus respectivos papéis (Admin, Tesoureiro, Fiscal).
  * - Permite adicionar novos membros por e-mail, respeitando os limites do plano (Paywall).
  * - Permite alterar permissões ou remover membros da equipe.
  */
@@ -40,7 +40,7 @@ import {
 const PAPEIS = [
   { id: "admin", label: "Admin" },
   { id: "tesoureiro", label: "Tesoureiro" },
-  { id: "leitura", label: "Leitura" },
+  { id: "fiscal", label: "Fiscal" },
 ];
 
 function tintPapel(papel, dark) {
@@ -314,7 +314,7 @@ export default function Membros() {
       {!isAdmin && (
         <AppText
           variant="regular"
-          style={[styles.somenteLeitura, { color: muted }]}
+          style={[styles.notaRodape, { color: muted }]}
         >
           Apenas administradores gerenciam membros.
         </AppText>
@@ -460,7 +460,7 @@ const styles = StyleSheet.create({
     color: "#fff",
     fontSize: 15,
   },
-  somenteLeitura: {
+  notaRodape: {
     textAlign: "center",
     padding: 16,
     fontSize: 13,

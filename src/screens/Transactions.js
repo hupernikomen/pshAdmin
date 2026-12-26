@@ -577,7 +577,7 @@ export default function Historico() {
   };
 
   const podeEditarPapel = podeEditarFinanceiro?.() !== false;
-  const isLeitor = igrejaAtiva?.papel === "leitura";
+  const isLeitor = igrejaAtiva?.papel === "fiscal";
 
   const contextoUsuario = useMemo(
     () => ({

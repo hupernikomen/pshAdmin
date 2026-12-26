@@ -2,7 +2,7 @@
  * RESPONSABILIDADE DESTE SERVIÇO:
  * Concentra as regras de negócio para a gestão de membros da igreja:
  * - Listagem de membros vinculados à igreja ativa.
- * - Cadastro de novos membros por e-mail e atribuição de papéis (Admin, Tesoureiro, Leitura).
+ * - Cadastro de novos membros por e-mail e atribuição de papéis (Admin, Tesoureiro, Fiscal).
  * - Atualização de papéis e remoção de membros.
  * - Sincronização e consulta do último acesso dos membros.
  */
@@ -18,6 +18,15 @@ import {
 } from "firebase/firestore";
 import { db } from "../firebaseConnection";
 
+// Compatibilidade (26/12/2026): o papel "leitura" foi renomeado para
+// "fiscal". Membros já cadastrados ainda têm "leitura" no
+// Firestore — o valor é normalizado na LEITURA (aqui e em IgrejaContext),
+// sem migração de dados. A ausência de papel também cai no novo padrão.
+export function normalizarPapel(papel) {
+  if (papel === "leitura") return "fiscal";
+  return papel || "fiscal";
+}
+
 export async function buscarMembrosDaIgreja(igrejaId) {
   if (!igrejaId) return [];
   const q = query(
@@ -25,7 +34,11 @@ export async function buscarMembrosDaIgreja(igrejaId) {
     where("igrejaId", "==", igrejaId)
   );
   const snap = await getDocs(q);
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  return snap.docs.map((d) => {
+    const data = d.data() || {};
+    // Normaliza o papel legado "leitura" na leitura (ver normalizarPapel).
+    return { id: d.id, ...data, papel: normalizarPapel(data.papel) };
+  });
 }
 
 export async function cadastrarMembroNaIgreja({ igrejaId, email, papel }) {
@@ -46,7 +59,8 @@ export async function cadastrarMembroNaIgreja({ igrejaId, email, papel }) {
   const payload = {
     igrejaId,
     email: limpo,
-    papel: papel || "tesoureiro",
+    // Normaliza o papel legado "leitura" na escrita (ver normalizarPapel).
+    papel: papel ? normalizarPapel(papel) : "tesoureiro",
     createdAt: Date.now(),
   };
 
@@ -58,7 +72,8 @@ export async function alterarPapelMembroFirestore(membroId, novoPapel) {
   if (!membroId) throw new Error("ID de membro inválido.");
   const ref = doc(db, "membros", membroId);
   await updateDoc(ref, {
-    papel: novoPapel,
+    // Normaliza o papel legado "leitura" na escrita (ver normalizarPapel).
+    papel: normalizarPapel(novoPapel),
     updatedAt: Date.now(),
   });
 }

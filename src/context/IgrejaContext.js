@@ -4,7 +4,7 @@
  * - Carrega as igrejas vinculadas ao usuário logado e define a igreja ativa
  * - Escuta atualizações da igreja ativa em tempo real (status Premium, expiração, nome, privacidade)
  * - Cria, seleciona e atualiza dados da igreja
- * - Gerencia membros e níveis de acesso (admin, tesoureiro, leitura)
+ * - Gerencia membros e níveis de acesso (admin, tesoureiro, fiscal)
  * - Agenda notificações do sistema vinculadas ao culto e vencimento do plano
  */
 import { createContext, useEffect, useState, useContext } from "react";
@@ -24,6 +24,7 @@ import {
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AuthContext } from "./AuthContext";
 import { agendarNotificacaoDoSistema } from "../services/notificacoes";
+import { normalizarPapel } from "../services/membrosService";
 import { PLAN_CONFIG } from "../constants/appConfig";
 
 export const IgrejaContext = createContext({});
@@ -234,7 +235,7 @@ export function IgrejaProvider({ children }) {
           mapa.set(data.igrejaId, {
             membroId: d.id,
             igrejaId: data.igrejaId,
-            papel: data.papel || "leitura",
+            papel: normalizarPapel(data.papel),
             email: data.email,
             uid: data.uid || null,
           });
@@ -253,7 +254,7 @@ export function IgrejaProvider({ children }) {
             mapa.set(data.igrejaId, {
               membroId: d.id,
               igrejaId: data.igrejaId,
-              papel: data.papel || "leitura",
+              papel: normalizarPapel(data.papel),
               email: data.email,
               uid: data.uid || null,
             });
