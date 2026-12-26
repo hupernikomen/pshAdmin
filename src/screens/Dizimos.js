@@ -75,7 +75,7 @@ export default function Dizimos() {
   const tint = dark ? "#1A2A3D" : "#E3F2FD";
   const iconColor = dark ? "#64B5F6" : "#1565C0";
 
-  const isLeitor = igrejaAtiva?.papel === "leitura";
+  const isLeitor = igrejaAtiva?.papel === "fiscal";
 
   useEffect(() => {
     carregar();

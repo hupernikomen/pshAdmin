@@ -5,7 +5,7 @@
  * - Ocultar valores monetários na tela (olhinho de privacidade)
  * - Ocultar nomes de doadores nos relatórios PDF
  * - Ocultar nomes de dizimistas dentro do aplicativo
- * - Ocultar nomes de dizimistas especificamente para usuários com papel "leitura"
+ * - Ocultar nomes de dizimistas especificamente para usuários com papel "fiscal"
  */
 import { createContext, useEffect, useState, useContext } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";

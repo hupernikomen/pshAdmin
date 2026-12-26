@@ -49,7 +49,7 @@
 //     presente na criação e imutável na edição. O console queria
 //     restringir a admin/tesoureiro, mas sem o documento
 //     `membros/<uid>_<igrejaId>` não há como provar o papel —
-//     um membro "leitura" também consegue escrever. O fechamento
+//     um membro "fiscal" também consegue escrever. O fechamento
 //     disso exige o modelo de membros acima (ou Custom Claims).
 //   - Nenhum cliente escreve os campos de liberação de relatório /
 //     premium (`isPremium`, `dataExpiracaoPremium`,
@@ -222,7 +222,10 @@ service cloud.firestore {
         && isCriadorDaIgreja(request.resource.data.igrejaId)
         && request.resource.data.email is string
         && request.resource.data.email.size() > 0
-        && request.resource.data.papel in ['admin', 'tesoureiro', 'leitura'];
+        && request.resource.data.papel in ['admin', 'tesoureiro', 'leitura', 'fiscal'];
+        // "leitura" é o valor legado das versões instaladas (≤1.5.7), que
+        // ainda gravam o valor antigo ao criar membros — sem ele aqui,
+        // os apps já instalados não conseguiriam mais adicionar membros.
 
       allow update: if isAuthenticated()
         && igrejaIdImutavel()
