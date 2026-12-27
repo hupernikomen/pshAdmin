@@ -22,34 +22,34 @@ import { db } from "../firebaseConnection";
 // "fiscal". Membros já cadastrados ainda têm "leitura" no
 // Firestore — o valor é normalizado na LEITURA (aqui e em IgrejaContext),
 // sem migração de dados. A ausência de papel também cai no novo padrão.
-export function normalizarPapel(papel) {
-  if (papel === "leitura") return "fiscal";
-  return papel || "fiscal";
+export function normalizeRole(role) {
+  if (role === "leitura") return "fiscal";
+  return role || "fiscal";
 }
 
-export async function buscarMembrosDaIgreja(igrejaId) {
-  if (!igrejaId) return [];
+export async function fetchChurchMembers(churchId) {
+  if (!churchId) return [];
   const q = query(
     collection(db, "membros"),
-    where("igrejaId", "==", igrejaId)
+    where("igrejaId", "==", churchId)
   );
   const snap = await getDocs(q);
   return snap.docs.map((d) => {
-    const data = d.data() || {};
-    // Normaliza o papel legado "leitura" na leitura (ver normalizarPapel).
-    return { id: d.id, ...data, papel: normalizarPapel(data.papel) };
+    const memberData = d.data() || {};
+    // Normaliza o papel legado "leitura" na leitura (ver normalizeRole).
+    return { id: d.id, ...memberData, papel: normalizeRole(memberData.papel) };
   });
 }
 
-export async function cadastrarMembroNaIgreja({ igrejaId, email, papel }) {
-  const limpo = String(email || "").trim().toLowerCase();
-  if (!limpo) throw new Error("Informe o e-mail do membro.");
+export async function registerChurchMember({ churchId, email, role }) {
+  const cleanEmail = String(email || "").trim().toLowerCase();
+  if (!cleanEmail) throw new Error("Informe o e-mail do membro.");
 
   // Valida se já existe
   const q = query(
     collection(db, "membros"),
-    where("igrejaId", "==", igrejaId),
-    where("email", "==", limpo)
+    where("igrejaId", "==", churchId),
+    where("email", "==", cleanEmail)
   );
   const snap = await getDocs(q);
   if (!snap.empty) {
@@ -57,34 +57,34 @@ export async function cadastrarMembroNaIgreja({ igrejaId, email, papel }) {
   }
 
   const payload = {
-    igrejaId,
-    email: limpo,
-    // Normaliza o papel legado "leitura" na escrita (ver normalizarPapel).
-    papel: papel ? normalizarPapel(papel) : "tesoureiro",
+    igrejaId: churchId,
+    email: cleanEmail,
+    // Normaliza o papel legado "leitura" na escrita (ver normalizeRole).
+    papel: role ? normalizeRole(role) : "tesoureiro",
     createdAt: Date.now(),
   };
 
-  const ref = await addDoc(collection(db, "membros"), payload);
-  return { id: ref.id, ...payload };
+  const docRef = await addDoc(collection(db, "membros"), payload);
+  return { id: docRef.id, ...payload };
 }
 
-export async function alterarPapelMembroFirestore(membroId, novoPapel) {
-  if (!membroId) throw new Error("ID de membro inválido.");
-  const ref = doc(db, "membros", membroId);
-  await updateDoc(ref, {
-    // Normaliza o papel legado "leitura" na escrita (ver normalizarPapel).
-    papel: normalizarPapel(novoPapel),
+export async function updateMemberRole(memberId, newRole) {
+  if (!memberId) throw new Error("ID de membro inválido.");
+  const docRef = doc(db, "membros", memberId);
+  await updateDoc(docRef, {
+    // Normaliza o papel legado "leitura" na escrita (ver normalizeRole).
+    papel: normalizeRole(newRole),
     updatedAt: Date.now(),
   });
 }
 
-export async function removerMembroFirestore(membroId) {
-  if (!membroId) throw new Error("ID de membro inválido.");
-  await deleteDoc(doc(db, "membros", membroId));
+export async function removeMember(memberId) {
+  if (!memberId) throw new Error("ID de membro inválido.");
+  await deleteDoc(doc(db, "membros", memberId));
 }
 
-export async function sincronizarUltimoAcessoMembro({ igrejaId, userId, email }) {
-  if (!igrejaId || !userId) return;
+export async function syncMemberLastAccess({ churchId, userId, email }) {
+  if (!churchId || !userId) return;
 
   try {
     // CORREÇÃO 32 — antes esta função baixava TODOS os membros da
@@ -93,49 +93,49 @@ export async function sincronizarUltimoAcessoMembro({ igrejaId, userId, email })
     // usam UM campo cada (índice automático) e o filtro por
     // `igrejaId` é feito no cliente — uma query composta
     // (`igrejaId` + `uid`) exigiria índice composto no console.
-    const emailUser = String(email || "").trim().toLowerCase();
-    let docMembro = null;
+    const userEmail = String(email || "").trim().toLowerCase();
+    let memberDoc = null;
 
-    const qUid = query(
+    const uidQuery = query(
       collection(db, "membros"),
       where("uid", "==", userId)
     );
-    const snapUid = await getDocs(qUid);
-    docMembro =
-      snapUid.docs.find((d) => (d.data() || {}).igrejaId === igrejaId) ||
+    const uidSnap = await getDocs(uidQuery);
+    memberDoc =
+      uidSnap.docs.find((d) => (d.data() || {}).igrejaId === churchId) ||
       null;
 
-    if (!docMembro) {
+    if (!memberDoc) {
       // CORREÇÃO 32 (ajuste do coordenador) — o código antigo também
       // aceitava o uid no campo `userId` (`data.uid || data.userId`);
       // sem esta 2ª busca, um membro que só tenha `userId` deixaria
       // de ser encontrado. Só roda quando a busca por `uid` erra.
-      const qUserId = query(
+      const userIdQuery = query(
         collection(db, "membros"),
         where("userId", "==", userId)
       );
-      const snapUserId = await getDocs(qUserId);
-      docMembro =
-        snapUserId.docs.find(
-          (d) => (d.data() || {}).igrejaId === igrejaId
+      const userIdSnap = await getDocs(userIdQuery);
+      memberDoc =
+        userIdSnap.docs.find(
+          (d) => (d.data() || {}).igrejaId === churchId
         ) || null;
     }
 
-    if (!docMembro && emailUser) {
-      const qEmail = query(
+    if (!memberDoc && userEmail) {
+      const emailQuery = query(
         collection(db, "membros"),
-        where("email", "==", emailUser)
+        where("email", "==", userEmail)
       );
-      const snapEmail = await getDocs(qEmail);
-      docMembro =
-        snapEmail.docs.find((d) => (d.data() || {}).igrejaId === igrejaId) ||
+      const emailSnap = await getDocs(emailQuery);
+      memberDoc =
+        emailSnap.docs.find((d) => (d.data() || {}).igrejaId === churchId) ||
         null;
     }
 
-    if (docMembro) {
-      await updateDoc(doc(db, "membros", docMembro.id), {
+    if (memberDoc) {
+      await updateDoc(doc(db, "membros", memberDoc.id), {
         ultimoAcesso: Date.now(),
-        uid: docMembro.data()?.uid || userId,
+        uid: memberDoc.data()?.uid || userId,
       });
     }
   } catch (e) {
@@ -143,25 +143,25 @@ export async function sincronizarUltimoAcessoMembro({ igrejaId, userId, email })
   }
 }
 
-export async function buscarInfoUltimoAcesso(igrejaId) {
-  if (!igrejaId) return null;
+export async function fetchLastAccessInfo(churchId) {
+  if (!churchId) return null;
 
   try {
-    const qMembros = query(
+    const membersQuery = query(
       collection(db, "membros"),
-      where("igrejaId", "==", igrejaId)
+      where("igrejaId", "==", churchId)
     );
-    const snap = await getDocs(qMembros);
+    const snap = await getDocs(membersQuery);
     if (snap.empty) return null;
 
-    let maisRecente = null;
+    let mostRecent = null;
 
     for (const d of snap.docs) {
-      const data = d.data() || {};
-      const ts = Number(data.ultimoAcesso || 0) || 0;
+      const memberData = d.data() || {};
+      const ts = Number(memberData.ultimoAcesso || 0) || 0;
       if (!ts) continue;
 
-      if (!maisRecente || ts > maisRecente.ts) {
+      if (!mostRecent || ts > mostRecent.ts) {
         // CORREÇÃO 32 — removidas as consultas à coleção `usuarios`
         // (por `uid` e por `email`). Nenhum código deste repositório
         // ESCREVE em `usuarios` (grep em `src/` e `functions/` em
@@ -171,19 +171,19 @@ export async function buscarInfoUltimoAcesso(igrejaId) {
         // membro com `ultimoAcesso`, sem nunca devolver um nome. O
         // nome agora vem só do doc do membro (`nome`/`displayName`/
         // `usuarioNome`) e, como antes, do prefixo do e-mail.
-        const nome = String(
-          data.nome || data.displayName || data.usuarioNome || ""
+        const name = String(
+          memberData.nome || memberData.displayName || memberData.usuarioNome || ""
         ).trim();
-        const email = String(data.email || "").trim();
+        const email = String(memberData.email || "").trim();
 
-        maisRecente = {
+        mostRecent = {
           ts,
-          nome: nome || (email ? email.split("@")[0] : "") || "Membro",
+          name: name || (email ? email.split("@")[0] : "") || "Membro",
         };
       }
     }
 
-    return maisRecente;
+    return mostRecent;
   } catch (e) {
     console.log("Erro ao buscar último acesso:", e);
     return null;

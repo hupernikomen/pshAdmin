@@ -9,7 +9,7 @@ import { auth } from "../firebaseConnection";
 const WEB_CLIENT_ID =
   "53234150017-ef5jlf4qgsuoa5ufi9qv8r110tqpq67l.apps.googleusercontent.com";
 
-export function configurarGoogleSignIn() {
+export function configureGoogleSignIn() {
   GoogleSignin.configure({
     webClientId: WEB_CLIENT_ID,
     offlineAccess: true,
@@ -17,12 +17,12 @@ export function configurarGoogleSignIn() {
   });
 }
 
-export async function entrarComGoogle() {
+export async function googleSignIn() {
   await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
 
   try {
-    const atual = await GoogleSignin.getCurrentUser();
-    if (atual) await GoogleSignin.signOut();
+    const currentUser = await GoogleSignin.getCurrentUser();
+    if (currentUser) await GoogleSignin.signOut();
   } catch (e) {}
 
   const response = await GoogleSignin.signIn();
@@ -37,7 +37,7 @@ export async function entrarComGoogle() {
   return result.user;
 }
 
-export async function sairDaConta() {
+export async function signOutFromAccount() {
   try {
     await GoogleSignin.signOut();
   } catch (e) {}

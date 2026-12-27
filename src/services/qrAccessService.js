@@ -1,29 +1,29 @@
-// src/services/qrAcessoService.js
+// src/services/qrAccessService.js
 //
 // CORREÇÃO 5 — Serviço de QR de verdade (antes era uma cópia de
-// configuracoesService.js e quebrava os fluxos de QR).
+// settingsService.js e quebrava os fluxos de QR).
 // ---------------------------------------------------------------
 // ANTES: este arquivo era uma cópia inteira do serviço de
-// configurações, mas `sales_srv.js` importava dele
-// `criarQrAcesso12h` e `qrSessaoConvidado.js` importava `obterSessaoQrAtiva`,
-// `limparSessaoQr` e `validarECriarSessaoQr` — nenhuma dessas
+// configurações, mas `salesService.js` importava dele
+// `createQrAccess12h` e `qrSessaoConvidado.js` importava `getActiveQrSession`,
+// `clearQrSession` e `validateAndCreateQrSession` — nenhuma dessas
 // funções existia aqui. Importar um export inexistente quebra o
 // carregamento do módulo, ou seja, o fluxo de QR/caixa de vendas e
 // a sessão de convidado falhavam.
 //
 // DEPOIS: as funções de configuração ficam SÓ em
-// `configuracoesService.js` (nada duplicado aqui). Este arquivo é o
+// `settingsService.js` (nada duplicado aqui). Este arquivo é o
 // serviço de QR de acesso, com as quatro funções que os outros
 // módulos esperam, implementadas de verdade sobre as coleções que
 // já existem no projeto:
 //
-//   - `criarQrAcesso12h` — cria o passe de acesso (doc em
+//   - `createQrAccess12h` — cria o passe de acesso (doc em
 //     `acessosQr`, válido por 12h) e devolve o conteúdo do QR.
-//   - `validarECriarSessaoQr` — valida o QR lido pelo convidado e
+//   - `validateAndCreateQrSession` — valida o QR lido pelo convidado e
 //     cria a sessão de acesso restrito ao caixa.
-//   - `obterSessaoQrAtiva` — lê a sessão salva no aparelho e só a
+//   - `getActiveQrSession` — lê a sessão salva no aparelho e só a
 //     devolve se ainda estiver dentro da validade.
-//   - `limparSessaoQr` — apaga a sessão salva no aparelho.
+//   - `clearQrSession` — apaga a sessão salva no aparelho.
 //
 // A sessão salva usa a mesma chave do `AuthContext`
 // (`@tig_sessao_qr_v1`), para os dois lados lerem a mesma sessão.
@@ -34,69 +34,69 @@ import { db } from "../firebaseConnection";
 
 // Mesma chave de sessão usada por AuthContext (entrarComSessaoQr /
 // carregarSessaoQrSalva) e por qrSessaoConvidado.js.
-const CHAVE_SESSAO_QR = "@tig_sessao_qr_v1";
+const QR_SESSION_KEY = "@tig_sessao_qr_v1";
 
 // Validade do passe de acesso ao caixa: 12 horas.
-const DURACAO_ACESSO_MS = 12 * 60 * 60 * 1000;
+const ACCESS_DURATION_MS = 12 * 60 * 60 * 1000;
 
-function gerarQrId() {
+function generateQrId() {
   return `${Date.now().toString(36)}${Math.random()
     .toString(36)
     .slice(2, 10)}`.toUpperCase();
 }
 
 // Extrai o qrId do conteúdo lido do QR Code. O conteúdo gerado por
-// `criarQrAcesso12h` é um JSON com o marcador `tipo` e o `qrId`;
+// `createQrAccess12h` é um JSON com o marcador `tipo` e o `qrId`;
 // aceita também o qrId puro, para não quebrar com QRs antigos.
-function extrairQrIdDoPayload(valorQr) {
-  const texto = String(valorQr || "").trim();
-  if (!texto) return "";
+function extractQrIdFromPayload(qrValue) {
+  const text = String(qrValue || "").trim();
+  if (!text) return "";
   try {
-    const parsed = JSON.parse(texto);
+    const parsed = JSON.parse(text);
     if (parsed && typeof parsed === "object" && parsed.qrId) {
       return String(parsed.qrId).trim();
     }
   } catch {}
-  return texto;
+  return text;
 }
 
 // Cria um passe de acesso ao caixa válido por 12h e devolve o
 // conteúdo a ser exibido no QR Code. O documento em `acessosQr` é
-// completado depois por `gerarQrConvidadoCaixa` (caixaId, nomeCaixa,
+// completado depois por `generateGuestQrCashRegister` (caixaId, nomeCaixa,
 // chavePix e nomeRecebedor), que usa o `qrId` devolvido aqui.
-export async function criarQrAcesso12h({
-  igrejaId,
-  igrejaNome = "Igreja",
-  criadoPorUid = null,
-  criadoPorNome = "Tesouraria",
-  rota = "PaginaQr",
-  titulo = "",
+export async function createQrAccess12h({
+  churchId,
+  churchName = "Igreja",
+  createdByUid = null,
+  createdByName = "Tesouraria",
+  route = "PaginaQr",
+  title = "",
 }) {
-  if (!igrejaId) {
+  if (!churchId) {
     throw new Error("Igreja não identificada para gerar o QR de acesso.");
   }
 
-  const agora = Date.now();
-  const qrId = gerarQrId();
-  const expiraEm = agora + DURACAO_ACESSO_MS;
+  const now = Date.now();
+  const qrId = generateQrId();
+  const expiresAt = now + ACCESS_DURATION_MS;
 
   await setDoc(doc(db, "acessosQr", qrId), {
     qrId,
-    igrejaId,
-    igrejaNome,
-    rota,
-    titulo,
-    criadoPorUid,
-    criadoPorNome,
-    criadoEm: agora,
-    expiraEm,
+    igrejaId: churchId,
+    igrejaNome: churchName,
+    rota: route,
+    titulo: title,
+    criadoPorUid: createdByUid,
+    criadoPorNome: createdByName,
+    criadoEm: now,
+    expiraEm: expiresAt,
     ativo: true,
   });
 
   return {
     qrId,
-    payloadQr: JSON.stringify({ tipo: "tig-qr-acesso", qrId }),
-    expiraEm,
+    qrPayload: JSON.stringify({ tipo: "tig-qr-acesso", qrId }),
+    expiresAt,
   };
 }
 
@@ -105,9 +105,9 @@ export async function criarQrAcesso12h({
 // quando o QR é inválido, está desativado ou venceu — a tela de
 // Login mostra essa mensagem ao usuário. A sessão devolvida é a
 // mesma que `entrarComSessaoQr` (AuthContext) espera, e já fica
-// salva no aparelho, para `obterSessaoQrAtiva` encontrá-la.
-export async function validarECriarSessaoQr(valorQr) {
-  const qrId = extrairQrIdDoPayload(valorQr);
+// salva no aparelho, para `getActiveQrSession` encontrá-la.
+export async function validateAndCreateQrSession(qrValue) {
+  const qrId = extractQrIdFromPayload(qrValue);
   if (!qrId) {
     throw new Error("QR Code inválido.");
   }
@@ -117,78 +117,78 @@ export async function validarECriarSessaoQr(valorQr) {
     throw new Error("QR Code inválido ou expirado.");
   }
 
-  const dados = snap.data() || {};
+  const data = snap.data() || {};
 
-  if (dados.ativo === false) {
+  if (data.ativo === false) {
     throw new Error("QR Code desativado. Peça um novo QR Code ao tesoureiro.");
   }
 
-  if (dados.expiraEm && Number(dados.expiraEm) <= Date.now()) {
+  if (data.expiraEm && Number(data.expiraEm) <= Date.now()) {
     throw new Error("QR Code expirado. Gere um novo QR Code na tela de vendas.");
   }
 
-  if (!dados.igrejaId) {
+  if (!data.igrejaId) {
     throw new Error("QR Code inválido: igreja não identificada.");
   }
 
-  const sessao = {
+  const session = {
     modoRestritoQr: true,
-    rota: dados.rota || "Caixa",
-    rotaPermitida: dados.rota || "Caixa",
-    igrejaId: dados.igrejaId,
-    igrejaNome: dados.igrejaNome || "Igreja",
-    qrId: dados.qrId || qrId,
-    caixaId: dados.caixaId || "",
-    nomeCaixa: dados.nomeCaixa || dados.titulo || "",
-    titulo: dados.titulo || "",
-    chavePix: dados.chavePix || "",
-    nomeRecebedor: dados.nomeRecebedor || "",
-    expiraEm: dados.expiraEm || null,
+    rota: data.rota || "Caixa",
+    rotaPermitida: data.rota || "Caixa",
+    igrejaId: data.igrejaId,
+    igrejaNome: data.igrejaNome || "Igreja",
+    qrId: data.qrId || qrId,
+    caixaId: data.caixaId || "",
+    nomeCaixa: data.nomeCaixa || data.titulo || "",
+    titulo: data.titulo || "",
+    chavePix: data.chavePix || "",
+    nomeRecebedor: data.nomeRecebedor || "",
+    expiraEm: data.expiraEm || null,
     criadoEm: Date.now(),
   };
 
-  await AsyncStorage.setItem(CHAVE_SESSAO_QR, JSON.stringify(sessao));
-  return sessao;
+  await AsyncStorage.setItem(QR_SESSION_KEY, JSON.stringify(session));
+  return session;
 }
 
 // Devolve a sessão de convidado salva no aparelho, só se ainda
 // estiver dentro da validade. Sessão vencida ou sem igreja é
 // apagada e devolve `null` (mesmo comportamento do AuthContext ao
 // carregar a sessão salva).
-export async function obterSessaoQrAtiva() {
-  let bruto = null;
+export async function getActiveQrSession() {
+  let raw = null;
   try {
-    bruto = await AsyncStorage.getItem(CHAVE_SESSAO_QR);
+    raw = await AsyncStorage.getItem(QR_SESSION_KEY);
   } catch {
     return null;
   }
-  if (!bruto) return null;
+  if (!raw) return null;
 
-  let dados = null;
+  let data = null;
   try {
-    const parsed = JSON.parse(bruto);
-    dados = parsed?.sessaoQr || parsed;
+    const parsed = JSON.parse(raw);
+    data = parsed?.sessaoQr || parsed;
   } catch {
     return null;
   }
 
-  if (!dados?.igrejaId) return null;
+  if (!data?.igrejaId) return null;
 
-  if (dados.expiraEm && Number(dados.expiraEm) < Date.now()) {
+  if (data.expiraEm && Number(data.expiraEm) < Date.now()) {
     try {
-      await AsyncStorage.removeItem(CHAVE_SESSAO_QR);
+      await AsyncStorage.removeItem(QR_SESSION_KEY);
     } catch {}
     return null;
   }
 
-  return dados;
+  return data;
 }
 
 // Apaga a sessão de convidado salva no aparelho (sair do acesso
 // restrito ao caixa).
-export async function limparSessaoQr() {
+export async function clearQrSession() {
   try {
-    await AsyncStorage.removeItem(CHAVE_SESSAO_QR);
+    await AsyncStorage.removeItem(QR_SESSION_KEY);
   } catch {}
   return null;
 }

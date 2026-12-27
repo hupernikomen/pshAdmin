@@ -32,61 +32,61 @@ import {
   where,
 } from "firebase/firestore";
 import { db } from "../firebaseConnection";
-import { arred as arredondarMoney } from "../domain/saldoRegras";
-import { NOME_RESERVA_EMERGENCIA } from "../domain/caixinhasRegras";
+import { roundCurrency as roundMoney } from "../domain/balanceRules";
+import { EMERGENCY_RESERVE_NAME } from "../domain/cashBoxRules";
 
-export async function buscarRegistrosIgreja(igrejaId) {
-  let lista = [];
+export async function fetchChurchRecords(churchId) {
+  let list = [];
 
   try {
     const q = query(
       collection(db, "registros"),
-      where("igrejaId", "==", igrejaId),
+      where("igrejaId", "==", churchId),
       orderBy("reg", "desc")
     );
     const snap = await getDocs(q);
-    lista = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-  } catch (errIndex) {
+    list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  } catch (indexError) {
     const q2 = query(
       collection(db, "registros"),
-      where("igrejaId", "==", igrejaId)
+      where("igrejaId", "==", churchId)
     );
     const snap2 = await getDocs(q2);
-    lista = snap2.docs
+    list = snap2.docs
       .map((d) => ({ id: d.id, ...d.data() }))
       .sort((a, b) => (b.reg || b.data || 0) - (a.reg || a.data || 0));
   }
 
-  return lista;
+  return list;
 }
 
-export async function buscarCaixinhasIgreja(igrejaId) {
-  let lista = [];
+export async function fetchChurchCashBoxes(churchId) {
+  let list = [];
 
   try {
     const q = query(
       collection(db, "caixinhas"),
-      where("igrejaId", "==", igrejaId),
+      where("igrejaId", "==", churchId),
       orderBy("reg", "desc")
     );
     const snap = await getDocs(q);
-    lista = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
   } catch (e) {
     const q2 = query(
       collection(db, "caixinhas"),
-      where("igrejaId", "==", igrejaId)
+      where("igrejaId", "==", churchId)
     );
     const snap2 = await getDocs(q2);
-    lista = snap2.docs.map((d) => ({ id: d.id, ...d.data() }));
+    list = snap2.docs.map((d) => ({ id: d.id, ...d.data() }));
   }
 
-  return lista;
+  return list;
 }
 
-export async function buscarLixeiraIgreja(igrejaId) {
+export async function fetchChurchTrash(churchId) {
   const q = query(
     collection(db, "lixeira"),
-    where("igrejaId", "==", igrejaId),
+    where("igrejaId", "==", churchId),
     orderBy("dataexclusao", "desc")
   );
   const snap = await getDocs(q);
@@ -97,33 +97,33 @@ export async function buscarLixeiraIgreja(igrejaId) {
 // histórico é criado DENTRO dela, junto com o ajuste do saldo da
 // caixinha. Sem `tx` o comportamento é o de antes (addDoc avulso),
 // usado por CriarCaixinha.
-export async function registrarMovimentoCaixinhaHistorico(
-  { igrejaId, userId, caixinha, acaoCaixinha, valor },
+export async function recordCashBoxMovementHistory(
+  { churchId, userId, cashBox, cashBoxAction, amount },
   tx = null
 ) {
-  const agora = Date.now();
-  const nomeCaixinha = String(caixinha?.nome || "Caixinha").trim();
-  const ehRetirada = acaoCaixinha === "retirar";
+  const now = Date.now();
+  const cashBoxName = String(cashBox?.name || "Caixinha").trim();
+  const isWithdrawal = cashBoxAction === "retirar";
 
   const payload = {
-    igrejaId,
+    igrejaId: churchId,
     idUsuario: userId,
     tipoMovimento: "caixinha",
     tipoRegistro: "caixinha",
     isCaixinha: true,
-    acaoCaixinha: ehRetirada ? "retirar" : "guardar",
-    caixinhaId: caixinha?.id || null,
-    nomeCaixinha,
-    caixinhaNome: nomeCaixinha,
+    acaoCaixinha: isWithdrawal ? "retirar" : "guardar",
+    caixinhaId: cashBox?.id || null,
+    nomeCaixinha: cashBoxName,
+    caixinhaNome: cashBoxName,
     tipo: "Caixinha",
-    descricao: ehRetirada
-      ? `Retirada · ${nomeCaixinha}`
-      : `Guardado · ${nomeCaixinha}`,
-    valor: arredondarMoney(valor),
-    valorTotal: arredondarMoney(valor),
-    data: agora,
-    reg: agora,
-    createdAt: agora,
+    descricao: isWithdrawal
+      ? `Retirada · ${cashBoxName}`
+      : `Guardado · ${cashBoxName}`,
+    valor: roundMoney(amount),
+    valorTotal: roundMoney(amount),
+    data: now,
+    reg: now,
+    createdAt: now,
   };
 
   if (tx) {
@@ -134,21 +134,21 @@ export async function registrarMovimentoCaixinhaHistorico(
   await addDoc(collection(db, "registros"), payload);
 }
 
-export async function criarReservaEmergenciaDocumento({ igrejaId, userId }) {
-  const agora = Date.now();
+export async function createEmergencyReserveDocument({ churchId, userId }) {
+  const now = Date.now();
 
   const payload = {
-    igrejaId,
+    igrejaId: churchId,
     idUsuario: userId,
-    nome: NOME_RESERVA_EMERGENCIA,
+    nome: EMERGENCY_RESERVE_NAME,
     valor: 0,
     diaReservaEmergencia: null,
     valorMensalEmergencia: 0,
     ultimoCicloReservaEmergencia: null,
     editavel: false,
     naoExcluir: true,
-    reg: agora,
-    createdAt: agora,
+    reg: now,
+    createdAt: now,
   };
 
   const docRef = await addDoc(collection(db, "caixinhas"), payload);
@@ -159,12 +159,12 @@ export async function criarReservaEmergenciaDocumento({ igrejaId, userId }) {
   };
 }
 
-export async function criarCaixinhaDocumento({ igrejaId, userId, nome, valor }) {
+export async function createCashBoxDocument({ churchId, userId, name, amount }) {
   const docRef = await addDoc(collection(db, "caixinhas"), {
-    igrejaId,
+    igrejaId: churchId,
     idUsuario: userId,
-    nome,
-    valor,
+    nome: name,
+    valor: amount,
     reg: Date.now(),
     createdAt: Date.now(),
   });
@@ -175,30 +175,30 @@ export async function criarCaixinhaDocumento({ igrejaId, userId, nome, valor }) 
 // transação, com `increment` no servidor: dois depósitos simultâneos
 // não perdem valores e não existe saldo atualizado sem o lançamento
 // correspondente.
-export async function depositarNaCaixinhaTx({
-  igrejaId,
+export async function depositToCashBoxTx({
+  churchId,
   userId,
-  caixinhaId,
-  valor,
-  nomeCaixinha,
+  cashBoxId,
+  amount,
+  cashBoxName,
 }) {
   await runTransaction(db, async (tx) => {
-    const cxRef = doc(db, "caixinhas", caixinhaId);
-    const cxSnap = await tx.get(cxRef);
-    if (!cxSnap.exists()) throw new Error("Caixinha não encontrada.");
+    const cashBoxRef = doc(db, "caixinhas", cashBoxId);
+    const cashBoxSnap = await tx.get(cashBoxRef);
+    if (!cashBoxSnap.exists()) throw new Error("Caixinha não encontrada.");
 
-    tx.update(cxRef, { valor: increment(valor) });
+    tx.update(cashBoxRef, { valor: increment(amount) });
 
-    await registrarMovimentoCaixinhaHistorico(
+    await recordCashBoxMovementHistory(
       {
-        igrejaId,
+        churchId,
         userId,
-        caixinha: {
-          id: caixinhaId,
-          nome: cxSnap.data()?.nome || nomeCaixinha,
+        cashBox: {
+          id: cashBoxId,
+          nome: cashBoxSnap.data()?.nome || cashBoxName,
         },
-        acaoCaixinha: "guardar",
-        valor,
+        cashBoxAction: "guardar",
+        amount,
       },
       tx
     );
@@ -209,45 +209,45 @@ export async function depositarNaCaixinhaTx({
 // transação: o "saldo insuficiente" é verificado no valor atual do
 // banco (não no estado da tela) e duas retiradas simultâneas não
 // deixam o saldo negativo nem perdem valores.
-export async function retirarDaCaixinhaTx({
-  igrejaId,
+export async function withdrawFromCashBoxTx({
+  churchId,
   userId,
-  caixinhaId,
-  valor,
-  nomeCaixinha,
+  cashBoxId,
+  amount,
+  cashBoxName,
 }) {
   await runTransaction(db, async (tx) => {
-    const cxRef = doc(db, "caixinhas", caixinhaId);
-    const cxSnap = await tx.get(cxRef);
-    if (!cxSnap.exists()) throw new Error("Caixinha não encontrada.");
+    const cashBoxRef = doc(db, "caixinhas", cashBoxId);
+    const cashBoxSnap = await tx.get(cashBoxRef);
+    if (!cashBoxSnap.exists()) throw new Error("Caixinha não encontrada.");
 
-    const atual = Number(cxSnap.data()?.valor) || 0;
-    if (valor > atual + 0.001) {
+    const current = Number(cashBoxSnap.data()?.valor) || 0;
+    if (amount > current + 0.001) {
       throw new Error("Saldo insuficiente na caixinha.");
     }
 
-    tx.update(cxRef, { valor: increment(-valor) });
+    tx.update(cashBoxRef, { valor: increment(-amount) });
 
-    await registrarMovimentoCaixinhaHistorico(
+    await recordCashBoxMovementHistory(
       {
-        igrejaId,
+        churchId,
         userId,
-        caixinha: {
-          id: caixinhaId,
-          nome: cxSnap.data()?.nome || nomeCaixinha,
+        cashBox: {
+          id: cashBoxId,
+          nome: cashBoxSnap.data()?.nome || cashBoxName,
         },
-        acaoCaixinha: "retirar",
-        valor,
+        cashBoxAction: "retirar",
+        amount,
       },
       tx
     );
   });
 }
 
-export async function excluirCaixinhaDocumento(caixinhaId) {
-  await deleteDoc(doc(db, "caixinhas", caixinhaId));
+export async function deleteCashBoxDocument(cashBoxId) {
+  await deleteDoc(doc(db, "caixinhas", cashBoxId));
 }
 
-export async function atualizarCaixinhaDocumento(caixinhaId, patch) {
-  await updateDoc(doc(db, "caixinhas", caixinhaId), patch);
+export async function updateCashBoxDocument(cashBoxId, patch) {
+  await updateDoc(doc(db, "caixinhas", cashBoxId), patch);
 }

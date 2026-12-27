@@ -8,102 +8,102 @@
 // tentativa de gerar o Pix devolvia "Serviço de pagamento não configurado
 // no servidor."
 //
-// DEPOIS: a URL vem da constante `BACKEND_PAGAMENTO_URL` de
+// DEPOIS: a URL vem da constante `PAYMENT_BACKEND_URL` de
 // `src/constants/appConfig.js` — o mesmo lugar onde já vivem as outras
 // configurações do app. Depois de publicar as funções, cole lá a URL da
 // Cloud Function `mercadoPagoPagamentos` (console do Firebase → Functions).
 // Nenhum segredo vai para o app: o Access Token fica só no servidor.
 //
 // O formato das chamadas não mudou: o backend expõe
-//   POST {BACKEND_PAGAMENTO_URL}/criar-pix
-//   GET  {BACKEND_PAGAMENTO_URL}/status-pix/{paymentId}
+//   POST {PAYMENT_BACKEND_URL}/criar-pix
+//   GET  {PAYMENT_BACKEND_URL}/status-pix/{paymentId}
 // e devolve { paymentId, qrCode, qrCodeBase64, status } e
 // { status, aprovado }, respectivamente.
-import { PLAN_CONFIG, BACKEND_PAGAMENTO_URL } from "../constants/appConfig";
+import { PLAN_CONFIG, PAYMENT_BACKEND_URL } from "../constants/appConfig";
 
-export async function gerarPagamentoPix({
-  plano = "RELATORIO_15_DIAS",
-  valor = PLAN_CONFIG.VALOR_RELATORIO_PIX,
-  emailUsuario,
-  nomeIgreja,
-  igrejaId,
+export async function createPixPayment({
+  plan = "RELATORIO_15_DIAS",
+  amount = PLAN_CONFIG.PIX_REPORT_AMOUNT,
+  userEmail,
+  churchName,
+  churchId,
 }) {
-  if (!BACKEND_PAGAMENTO_URL) {
+  if (!PAYMENT_BACKEND_URL) {
     return {
-      sucesso: false,
-      erro: "Serviço de pagamento não configurado no servidor.",
+      success: false,
+      error: "Serviço de pagamento não configurado no servidor.",
     };
   }
 
-  const endpointCriarPix = `${BACKEND_PAGAMENTO_URL.replace(/\/+$/, "")}/criar-pix`;
+  const createPixEndpoint = `${PAYMENT_BACKEND_URL.replace(/\/+$/, "")}/criar-pix`;
 
   try {
-    const response = await fetch(endpointCriarPix, {
+    const response = await fetch(createPixEndpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        transaction_amount: Number(valor),
-        description: `Relatórios (15 dias) - ${nomeIgreja || "Igreja"}`,
-        email: emailUsuario || "tesoureiro@apptig.com",
-        external_reference: igrejaId || "",
+        transaction_amount: Number(amount),
+        description: `Relatórios (15 dias) - ${churchName || "Igreja"}`,
+        email: userEmail || "tesoureiro@apptig.com",
+        external_reference: churchId || "",
         metadata: {
-          igreja_id: igrejaId || "",
-          plano,
-          dias_liberados: PLAN_CONFIG.DIAS_LIBERACAO_RELATORIO,
+          igreja_id: churchId || "",
+          plano: plan,
+          dias_liberados: PLAN_CONFIG.REPORT_RELEASE_DAYS,
         },
       }),
     });
 
-    const data = await response.json();
+    const responseData = await response.json();
 
-    if (response.ok && data?.paymentId && data?.qrCode) {
+    if (response.ok && responseData?.paymentId && responseData?.qrCode) {
       return {
-        sucesso: true,
-        paymentId: data.paymentId,
-        qrCode: data.qrCode,
-        qrCodeBase64: data.qrCodeBase64 || null,
-        status: data.status || "pending",
+        success: true,
+        paymentId: responseData.paymentId,
+        qrCode: responseData.qrCode,
+        qrCodeBase64: responseData.qrCodeBase64 || null,
+        status: responseData.status || "pending",
       };
     }
 
     return {
-      sucesso: false,
-      erro: data?.erro || data?.message || "Erro ao gerar cobrança Pix.",
+      success: false,
+      error: responseData?.erro || responseData?.message || "Erro ao gerar cobrança Pix.",
     };
   } catch (error) {
     console.error("Erro na requisição Pix ao backend:", error);
     return {
-      sucesso: false,
-      erro: "Não foi possível conectar ao serviço de pagamento.",
+      success: false,
+      error: "Não foi possível conectar ao serviço de pagamento.",
     };
   }
 }
 
-export async function verificarStatusPagamento(paymentId) {
-  if (!BACKEND_PAGAMENTO_URL || !paymentId) {
-    return { aprovado: false, status: "unconfigured" };
+export async function checkPaymentStatus(paymentId) {
+  if (!PAYMENT_BACKEND_URL || !paymentId) {
+    return { approved: false, status: "unconfigured" };
   }
 
-  const endpointStatus = `${BACKEND_PAGAMENTO_URL.replace(
+  const statusEndpoint = `${PAYMENT_BACKEND_URL.replace(
     /\/+$/,
     ""
   )}/status-pix/${encodeURIComponent(paymentId)}`;
 
   try {
-    const response = await fetch(endpointStatus, {
+    const response = await fetch(statusEndpoint, {
       method: "GET",
     });
 
-    const data = await response.json();
+    const responseData = await response.json();
 
     return {
-      status: data?.status || "pending",
-      aprovado: Boolean(data?.aprovado) || data?.status === "approved",
+      status: responseData?.status || "pending",
+      approved: Boolean(responseData?.aprovado) || responseData?.status === "approved",
     };
   } catch (error) {
     console.error("Erro ao verificar status do pagamento:", error);
-    return { aprovado: false, status: "error" };
+    return { approved: false, status: "error" };
   }
 }

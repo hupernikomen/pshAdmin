@@ -1,9 +1,9 @@
-// src/services/notificacoes.js
+// src/services/notifications.js
 import notifee, { TriggerType, RepeatFrequency } from '@notifee/react-native';
-import { NOTIFICACOES_CONFIG } from '../constants/notificacoesConfig';
+import { NOTIFICATIONS_CONFIG } from '../constants/notificationsConfig';
 
 // Solicitar permissão de notificação
-export async function solicitarPermissaoNotificacao() {
+export async function requestNotificationPermission() {
   try {
     const settings = await notifee.requestPermission();
     return settings.authorizationStatus >= 1;
@@ -16,42 +16,42 @@ export async function solicitarPermissaoNotificacao() {
 /**
  * Agenda uma notificação (seja semanal por dia/hora ou única por timestamp exato)
  */
-export async function agendarNotificacaoDoSistema(chaveConfig, timestampPersonalizado = null) {
-  const config = NOTIFICACOES_CONFIG[chaveConfig];
+export async function scheduleSystemNotification(configKey, customTimestamp = null) {
+  const config = NOTIFICATIONS_CONFIG[configKey];
   if (!config) {
-    console.log(`Configuração de notificação "${chaveConfig}" não encontrada.`);
+    console.log(`Configuração de notificação "${configKey}" não encontrada.`);
     return;
   }
 
-  const temPermissao = await solicitarPermissaoNotificacao();
-  if (!temPermissao) return;
+  const hasPermission = await requestNotificationPermission();
+  if (!hasPermission) return;
 
   try {
     // Remove o agendamento anterior com esse ID para evitar duplicatas
     await notifee.cancelNotification(config.idUnico);
 
-    let dataAlvo;
+    let targetDate;
 
-    if (timestampPersonalizado) {
-      dataAlvo = new Date(timestampPersonalizado);
+    if (customTimestamp) {
+      targetDate = new Date(customTimestamp);
     } else if (config.diaSemana !== undefined) {
-      const agora = new Date();
-      dataAlvo = new Date();
-      dataAlvo.setHours(config.hora, config.minuto, 0, 0);
+      const now = new Date();
+      targetDate = new Date();
+      targetDate.setHours(config.hora, config.minuto, 0, 0);
 
-      let diasAteAlvo = config.diaSemana - agora.getDay();
+      let daysUntilTarget = config.diaSemana - now.getDay();
       if (
-        diasAteAlvo < 0 ||
-        (diasAteAlvo === 0 &&
-          (agora.getHours() > config.hora ||
-            (agora.getHours() === config.hora && agora.getMinutes() >= config.minuto)))
+        daysUntilTarget < 0 ||
+        (daysUntilTarget === 0 &&
+          (now.getHours() > config.hora ||
+            (now.getHours() === config.hora && now.getMinutes() >= config.minuto)))
       ) {
-        diasAteAlvo += 7;
+        daysUntilTarget += 7;
       }
-      dataAlvo.setDate(agora.getDate() + diasAteAlvo);
+      targetDate.setDate(now.getDate() + daysUntilTarget);
     }
 
-    if (!dataAlvo || dataAlvo.getTime() <= Date.now()) {
+    if (!targetDate || targetDate.getTime() <= Date.now()) {
       console.log(`A data alvo para "${config.titulo}" já passou ou é inválida.`);
       return;
     }
@@ -59,7 +59,7 @@ export async function agendarNotificacaoDoSistema(chaveConfig, timestampPersonal
     // Configuração do gatilho com alarme exato para o Android
     const trigger = {
       type: TriggerType.TIMESTAMP,
-      timestamp: dataAlvo.getTime(),
+      timestamp: targetDate.getTime(),
       alarmManager: {
         exact: true,
       },
@@ -85,7 +85,7 @@ export async function agendarNotificacaoDoSistema(chaveConfig, timestampPersonal
       trigger,
     );
 
-    console.log(`Sucesso! Notificação "${config.titulo}" agendada para: ${dataAlvo.toLocaleString()}`);
+    console.log(`Sucesso! Notificação "${config.titulo}" agendada para: ${targetDate.toLocaleString()}`);
   } catch (e) {
     console.log('Erro ao agendar notificação:', e);
   }

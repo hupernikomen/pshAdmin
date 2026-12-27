@@ -1,10 +1,10 @@
-// src/services/historicoService.js
+// src/services/transactionsService.js
 
 // Correção 20: detecção única de dízimo — usa a função canônica
 // `isMovimentoDizimo` (normaliza acentos, exige entrada) em vez da
 // comparação exata `item.tipo === "Dízimo"`.
-import { isMovimentoDizimo } from "../domain/dizimosRegras";
-export function normalizarUri(uri) {
+import { isTitheMovement } from "../domain/titheRules";
+export function normalizeUri(uri) {
   if (!uri) return null;
   if (
     uri.startsWith("file://") ||
@@ -16,12 +16,12 @@ export function normalizarUri(uri) {
   return `file://${uri}`;
 }
 
-export function caminhoSemPrefixo(uri) {
+export function pathWithoutPrefix(uri) {
   if (!uri) return null;
   return uri.replace("file://", "");
 }
 
-export function textoOrigem(item) {
+export function originText(item) {
   if (item.tipoMovimento !== "saida" && item.kind !== "pagamento") return null;
 
   if (item.origemPagamento === "caixinha") {
@@ -31,13 +31,13 @@ export function textoOrigem(item) {
     return "Caixa livre";
   }
 
-  const pagos = item.valoresPagos || [];
-  if (pagos.length > 0) {
-    const ultimo = pagos[pagos.length - 1];
-    if (ultimo?.origemPagamento === "caixinha") {
-      return ultimo.caixinhaNome || "Caixinha";
+  const paid = item.valoresPagos || [];
+  if (paid.length > 0) {
+    const last = paid[paid.length - 1];
+    if (last?.origemPagamento === "caixinha") {
+      return last.caixinhaNome || "Caixinha";
     }
-    if (ultimo?.origemPagamento === "geral") {
+    if (last?.origemPagamento === "geral") {
       return "Caixa livre";
     }
   }
@@ -45,20 +45,20 @@ export function textoOrigem(item) {
   return null;
 }
 
-function ehSaidaParcelada(item, parcelas) {
+function isInstallmentExpense(item, installments) {
   if (item?.tipoMovimento !== "saida") return false;
-  if (Array.isArray(parcelas) && parcelas.length > 1) return true;
+  if (Array.isArray(installments) && installments.length > 1) return true;
   if ((Number(item.quantidadeParcelas) || 0) > 1) return true;
   return false;
 }
 
-function normalizarSaldoAposRegistro(valor) {
-  if (valor == null || valor === "") return null;
-  const num = typeof valor === "number" ? valor : Number(valor);
+function normalizeBalanceAfterRecord(value) {
+  if (value == null || value === "") return null;
+  const num = typeof value === "number" ? value : Number(value);
   return Number.isFinite(num) ? num : null;
 }
 
-function ehRegistroCaixinha(item) {
+function isCashBoxRecord(item) {
   return (
     item?.tipoMovimento === "caixinha" ||
     item?.tipoMovimento === "informativo" ||
@@ -67,7 +67,7 @@ function ehRegistroCaixinha(item) {
   );
 }
 
-function normalizarAcaoCaixinha(item) {
+function normalizeCashBoxAction(item) {
   const raw = String(
     item?.acaoCaixinha || item?.direcao || item?.acao || ""
   )
@@ -82,8 +82,8 @@ function normalizarAcaoCaixinha(item) {
   return null;
 }
 
-function extrairNomeResponsavel(item) {
-  const candidatos = [
+function extractResponsibleName(item) {
+  const candidates = [
     item?.nomeUsuario,
     item?.usuarioNome,
     item?.criadoPorNome,
@@ -100,7 +100,7 @@ function extrairNomeResponsavel(item) {
     item?.raw?.nomeCriador,
   ];
 
-  for (const c of candidatos) {
+  for (const c of candidates) {
     if (typeof c === "string" && c.trim().length > 0) {
       return c.trim();
     }
@@ -108,7 +108,7 @@ function extrairNomeResponsavel(item) {
   return null;
 }
 
-function extrairIdResponsavel(item) {
+function extractResponsibleId(item) {
   return (
     item?.idUsuario ||
     item?.usuarioId ||
@@ -122,65 +122,65 @@ function extrairIdResponsavel(item) {
   );
 }
 
-export function montarLinhasHistorico(
-  dadosFinancas,
-  ocultarNomesApp,
-  ocultarNomesLeitores,
-  isLeitor
+export function buildHistoryRows(
+  financeData,
+  hideNamesInApp,
+  hideNamesFromFiscal,
+  isFiscal
 ) {
-  const linhas = [];
+  const rows = [];
 
-  (dadosFinancas || []).forEach((item) => {
+  (financeData || []).forEach((item) => {
     if (item.tipo === "Saldo inicial") return;
 
     const sortBase = Number(item.data || item.reg || item.createdAt || 0) || 0;
-    const createdAtPai = Number(item.createdAt || item.reg || sortBase) || 0;
-    const nomeUsuario = extrairNomeResponsavel(item);
-    const idUsuario = extrairIdResponsavel(item);
+    const parentCreatedAt = Number(item.createdAt || item.reg || sortBase) || 0;
+    const userName = extractResponsibleName(item);
+    const userId = extractResponsibleId(item);
 
-    if (ehRegistroCaixinha(item)) {
-      const acaoCaixinha = normalizarAcaoCaixinha(item);
-      const nomeCaixinha =
+    if (isCashBoxRecord(item)) {
+      const cashBoxAction = normalizeCashBoxAction(item);
+      const cashBoxName =
         item.nomeCaixinha || item.caixinhaNome || item.caixinha || null;
-      const valorCaixinha =
+      const cashBoxAmount =
         Number(
           item.valor ?? item.valorTotal ?? item.quantia ?? item.preco ?? 0
         ) || 0;
 
-      const descricaoCaixinha =
+      const cashBoxDescription =
         item.descricao ||
-        (acaoCaixinha === "retirar"
-          ? nomeCaixinha
-            ? `Retirada · ${nomeCaixinha}`
+        (cashBoxAction === "retirar"
+          ? cashBoxName
+            ? `Retirada · ${cashBoxName}`
             : "Retirada da caixinha"
-          : acaoCaixinha === "guardar"
-          ? nomeCaixinha
-            ? `Guardado · ${nomeCaixinha}`
+          : cashBoxAction === "guardar"
+          ? cashBoxName
+            ? `Guardado · ${cashBoxName}`
             : "Guardado na caixinha"
-          : nomeCaixinha
-          ? `Caixinha · ${nomeCaixinha}`
+          : cashBoxName
+          ? `Caixinha · ${cashBoxName}`
           : "Movimento de caixinha");
 
-      linhas.push({
+      rows.push({
         ...item,
         kind: "caixinha",
-        rowId: item.id || `caixinha_${createdAtPai}`,
+        rowId: item.id || `caixinha_${parentCreatedAt}`,
         tipoMovimento: "caixinha",
         isCaixinha: true,
-        acaoCaixinha,
-        nomeCaixinha,
-        caixinhaNome: nomeCaixinha,
+        acaoCaixinha: cashBoxAction,
+        nomeCaixinha: cashBoxName,
+        caixinhaNome: cashBoxName,
         caixinhaId: item.caixinhaId || null,
-        descricao: descricaoCaixinha,
+        descricao: cashBoxDescription,
         data: sortBase,
-        valor: valorCaixinha,
-        valorTotal: valorCaixinha,
+        valor: cashBoxAmount,
+        valorTotal: cashBoxAmount,
         observacao: item.observacao || null,
-        nomeUsuario,
-        idUsuario,
-        reg: createdAtPai,
+        nomeUsuario: userName,
+        idUsuario: userId,
+        reg: parentCreatedAt,
         sortKey: sortBase,
-        createdAt: createdAtPai,
+        createdAt: parentCreatedAt,
         parcelaNumero: null,
         parcelaTotal: null,
         ocultarDizimista: false,
@@ -188,9 +188,9 @@ export function montarLinhasHistorico(
       return;
     }
 
-    const statusGeral = item.status || "quitada";
+    const overallStatus = item.status || "quitada";
     if (
-      statusGeral === "aberta" &&
+      overallStatus === "aberta" &&
       (!item.valoresPagos || item.valoresPagos.length === 0) &&
       (!item.valoresRecebidos || item.valoresRecebidos.length === 0) &&
       (!item.parcelas || item.parcelas.length === 0)
@@ -198,182 +198,182 @@ export function montarLinhasHistorico(
       return;
     }
 
-    const pagos = Array.isArray(item.valoresPagos) ? item.valoresPagos : [];
-    const recebidos = Array.isArray(item.valoresRecebidos)
+    const paid = Array.isArray(item.valoresPagos) ? item.valoresPagos : [];
+    const received = Array.isArray(item.valoresRecebidos)
       ? item.valoresRecebidos
       : [];
-    const parcelas = Array.isArray(item.parcelas) ? item.parcelas : [];
-    const saldoRegistroNum = normalizarSaldoAposRegistro(
+    const installments = Array.isArray(item.parcelas) ? item.parcelas : [];
+    const recordBalanceNum = normalizeBalanceAfterRecord(
       item.saldoAposRegistro
     );
 
-    const totalParcelasRaw =
+    const rawInstallmentCount =
       Number(item.quantidadeParcelas) ||
-      (parcelas.length > 0 ? parcelas.length : 0);
-    const isParcelada = totalParcelasRaw > 1;
-    const totalParcelas = isParcelada ? totalParcelasRaw : null;
+      (installments.length > 0 ? installments.length : 0);
+    const isInstallment = rawInstallmentCount > 1;
+    const installmentCount = isInstallment ? rawInstallmentCount : null;
 
-    const isDizimo = isMovimentoDizimo(item);
-    const ocultarDizimista =
-      isDizimo &&
-      (Boolean(ocultarNomesApp) ||
-        (Boolean(isLeitor) && Boolean(ocultarNomesLeitores)));
+    const isTithe = isTitheMovement(item);
+    const hideTither =
+      isTithe &&
+      (Boolean(hideNamesInApp) ||
+        (Boolean(isFiscal) && Boolean(hideNamesFromFiscal)));
 
-    let descricaoFinal = item.descricao || item.tipo || "Sem descrição";
-    if (ocultarDizimista) {
-      descricaoFinal = "Dízimo";
+    let finalDescription = item.descricao || item.tipo || "Sem descrição";
+    if (hideTither) {
+      finalDescription = "Dízimo";
     }
 
-    if (item.tipoMovimento === "saida" && pagos.length > 0) {
-      pagos.forEach((p, idx) => {
-        const tsPag = Number(p.data || sortBase) || sortBase;
-        const nParc = isParcelada
+    if (item.tipoMovimento === "saida" && paid.length > 0) {
+      paid.forEach((p, idx) => {
+        const paymentTimestamp = Number(p.data || sortBase) || sortBase;
+        const installmentNumber = isInstallment
           ? p.parcelaNumero != null
             ? p.parcelaNumero
             : idx + 1
           : null;
 
-        linhas.push({
+        rows.push({
           kind: "pagamento",
           rowId: `${item.id}_pag_${p.id || idx}`,
           id: item.id,
           tipoMovimento: "saida",
           tipo: item.tipo || "Pagamento",
           categoriaBem: p.categoriaBem || item.categoriaBem || null,
-          descricao: descricaoFinal,
-          data: tsPag,
+          descricao: finalDescription,
+          data: paymentTimestamp,
           valorTotal: Number(p.valor) || 0,
           valorPagoTotal: Number(p.valor) || 0,
           saldoAposRegistro:
-            normalizarSaldoAposRegistro(p.saldoAposRegistro) ?? saldoRegistroNum,
+            normalizeBalanceAfterRecord(p.saldoAposRegistro) ?? recordBalanceNum,
           status: "quitada",
           observacao: item.observacao || null,
           origemPagamento: p.origemPagamento || item.origemPagamento || null,
           caixinhaNome: p.caixinhaNome || item.caixinhaNome || null,
           caixinhaId: p.caixinhaId || item.caixinhaId || null,
-          nomeUsuario: extrairNomeResponsavel(p) || nomeUsuario,
-          idUsuario: extrairIdResponsavel(p) || idUsuario,
-          parcelaNumero: nParc,
-          parcelaTotal: totalParcelas,
+          nomeUsuario: extractResponsibleName(p) || userName,
+          idUsuario: extractResponsibleId(p) || userId,
+          parcelaNumero: installmentNumber,
+          parcelaTotal: installmentCount,
           registroPaiId: item.id,
-          reg: createdAtPai,
-          sortKey: tsPag,
-          createdAt: createdAtPai,
+          reg: parentCreatedAt,
+          sortKey: paymentTimestamp,
+          createdAt: parentCreatedAt,
           reciboUrl: item.reciboUrl || null,
-          ocultarDizimista,
+          ocultarDizimista: hideTither,
         });
       });
       return;
     }
 
-    if (item.tipoMovimento === "saida" && parcelas.length > 0) {
-      const pagas = parcelas.filter(
+    if (item.tipoMovimento === "saida" && installments.length > 0) {
+      const paidInstallments = installments.filter(
         (p) => p.status === "paga" || p.status === "quitada" || !!p.pago
       );
-      if (pagas.length > 0) {
-        pagas.forEach((p, idx) => {
-          const tsPag =
+      if (paidInstallments.length > 0) {
+        paidInstallments.forEach((p, idx) => {
+          const paymentTimestamp =
             Number(p.dataPagamento || p.pagoEm || p.data || sortBase) ||
             sortBase;
-          linhas.push({
+          rows.push({
             kind: "pagamento",
             rowId: `${item.id}_parc_${p.numero || p.id || idx}`,
             id: item.id,
             tipoMovimento: "saida",
             tipo: item.tipo || "Pagamento",
             categoriaBem: p.categoriaBem || item.categoriaBem || null,
-            descricao: descricaoFinal,
-            data: tsPag,
+            descricao: finalDescription,
+            data: paymentTimestamp,
             valorTotal: Number(p.valor) || 0,
             valorPagoTotal: Number(p.valor) || 0,
             saldoAposRegistro:
-              normalizarSaldoAposRegistro(p.saldoAposRegistro) ??
-              saldoRegistroNum,
+              normalizeBalanceAfterRecord(p.saldoAposRegistro) ??
+              recordBalanceNum,
             status: "quitada",
             observacao: item.observacao || null,
             origemPagamento: p.origemPagamento || item.origemPagamento || null,
             caixinhaNome: p.caixinhaNome || item.caixinhaNome || null,
             caixinhaId: p.caixinhaId || item.caixinhaId || null,
-            nomeUsuario: extrairNomeResponsavel(p) || nomeUsuario,
-            idUsuario: extrairIdResponsavel(p) || idUsuario,
-            parcelaNumero: isParcelada
+            nomeUsuario: extractResponsibleName(p) || userName,
+            idUsuario: extractResponsibleId(p) || userId,
+            parcelaNumero: isInstallment
               ? p.numero != null
                 ? p.numero
                 : idx + 1
               : null,
-            parcelaTotal: totalParcelas,
+            parcelaTotal: installmentCount,
             registroPaiId: item.id,
-            reg: createdAtPai,
-            sortKey: tsPag,
-            createdAt: createdAtPai,
+            reg: parentCreatedAt,
+            sortKey: paymentTimestamp,
+            createdAt: parentCreatedAt,
             reciboUrl: item.reciboUrl || null,
-            ocultarDizimista,
+            ocultarDizimista: hideTither,
           });
         });
         return;
       }
     }
 
-    if (ehSaidaParcelada(item, parcelas)) {
+    if (isInstallmentExpense(item, installments)) {
       return;
     }
 
-    if (item.tipoMovimento === "entrada" && recebidos.length > 0) {
-      recebidos.forEach((p, idx) => {
-        const tsRec = Number(p.data || sortBase) || sortBase;
-        linhas.push({
+    if (item.tipoMovimento === "entrada" && received.length > 0) {
+      received.forEach((p, idx) => {
+        const receiptTimestamp = Number(p.data || sortBase) || sortBase;
+        rows.push({
           kind: "recebimento",
           rowId: `${item.id}_rec_${p.id || idx}`,
           id: item.id,
           tipoMovimento: "entrada",
           tipo: item.tipo || "Recebimento",
-          descricao: descricaoFinal,
-          data: tsRec,
+          descricao: finalDescription,
+          data: receiptTimestamp,
           observacao: item.observacao || null,
           valorTotal: Number(p.valor) || 0,
           valorRecebidoTotal: Number(p.valor) || 0,
           saldoAposRegistro:
-            normalizarSaldoAposRegistro(p.saldoAposRegistro) ?? saldoRegistroNum,
+            normalizeBalanceAfterRecord(p.saldoAposRegistro) ?? recordBalanceNum,
           status: "quitada",
-          nomeUsuario: extrairNomeResponsavel(p) || nomeUsuario,
-          idUsuario: extrairIdResponsavel(p) || idUsuario,
+          nomeUsuario: extractResponsibleName(p) || userName,
+          idUsuario: extractResponsibleId(p) || userId,
           registroPaiId: item.id,
-          reg: createdAtPai,
-          sortKey: tsRec,
-          createdAt: createdAtPai,
+          reg: parentCreatedAt,
+          sortKey: receiptTimestamp,
+          createdAt: parentCreatedAt,
           reciboUrl: item.reciboUrl || null,
-          ocultarDizimista,
+          ocultarDizimista: hideTither,
         });
       });
       return;
     }
 
-    if (statusGeral !== "quitada" && statusGeral !== "paga") {
+    if (overallStatus !== "quitada" && overallStatus !== "paga") {
       return;
     }
 
-    linhas.push({
+    rows.push({
       ...item,
       kind: "registro",
       rowId: item.id,
       sortKey: sortBase,
-      createdAt: createdAtPai,
-      saldoAposRegistro: saldoRegistroNum,
+      createdAt: parentCreatedAt,
+      saldoAposRegistro: recordBalanceNum,
       observacao: item.observacao || null,
-      nomeUsuario,
-      idUsuario,
-      reg: createdAtPai,
+      nomeUsuario: userName,
+      idUsuario: userId,
+      reg: parentCreatedAt,
       parcelaNumero: null,
       parcelaTotal: null,
-      descricao: descricaoFinal,
-      ocultarDizimista,
+      descricao: finalDescription,
+      ocultarDizimista: hideTither,
     });
   });
 
-  return linhas.sort((a, b) => {
-    const da = Number(a.sortKey || a.data || a.reg || 0) || 0;
-    const db = Number(b.sortKey || b.data || b.reg || 0) || 0;
-    if (db !== da) return db - da;
+  return rows.sort((a, b) => {
+    const dateA = Number(a.sortKey || a.data || a.reg || 0) || 0;
+    const dateB = Number(b.sortKey || b.data || b.reg || 0) || 0;
+    if (dateB !== dateA) return dateB - dateA;
     return String(b.rowId || "").localeCompare(String(a.rowId || ""));
   });
 }

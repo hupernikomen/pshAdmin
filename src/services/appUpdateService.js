@@ -1,8 +1,8 @@
-// src/services/atualizacaoService.js
+// src/services/appUpdateService.js
 import { Platform } from "react-native";
 import SpInAppUpdates, { IAUUpdateKind } from "sp-react-native-in-app-updates";
 
-export async function verificarAtualizacaoApp() {
+export async function checkAppUpdate() {
   if (Platform.OS !== "android") return;
 
   try {

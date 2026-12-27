@@ -6,15 +6,15 @@ import {
 } from "firebase/auth";
 import { auth } from "../firebaseConnection";
 
-function normalizarEmail(email) {
+function normalizeEmail(email) {
   return String(email || "")
     .trim()
     .toLowerCase();
 }
 
-export async function cadastrarComEmail(email, senha, nome) {
-  const e = normalizarEmail(email);
-  const s = String(senha || "");
+export async function emailSignUp(email, password, name) {
+  const e = normalizeEmail(email);
+  const s = String(password || "");
 
   if (!e || !e.includes("@")) {
     throw new Error("Informe um e-mail válido.");
@@ -25,7 +25,7 @@ export async function cadastrarComEmail(email, senha, nome) {
 
   const cred = await createUserWithEmailAndPassword(auth, e, s);
 
-  const displayName = String(nome || "").trim();
+  const displayName = String(name || "").trim();
   if (displayName) {
     await updateProfile(cred.user, { displayName });
   }
@@ -33,9 +33,9 @@ export async function cadastrarComEmail(email, senha, nome) {
   return cred.user;
 }
 
-export async function entrarComEmail(email, senha) {
-  const e = normalizarEmail(email);
-  const s = String(senha || "");
+export async function emailSignIn(email, password) {
+  const e = normalizeEmail(email);
+  const s = String(password || "");
 
   if (!e || !s) {
     throw new Error("Informe e-mail e senha.");
@@ -45,8 +45,8 @@ export async function entrarComEmail(email, senha) {
   return cred.user;
 }
 
-export async function redefinirSenha(email) {
-  const e = normalizarEmail(email);
+export async function resetPassword(email) {
+  const e = normalizeEmail(email);
   if (!e || !e.includes("@")) {
     throw new Error("Informe um e-mail válido.");
   }
