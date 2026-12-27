@@ -10,12 +10,12 @@ import {
   Platform,
   UIManager,
 } from "react-native";
-import Ionicons from "react-native-vector-icons/Ionicons";
-import { usePreferencias } from "../context/PreferenciasContext";
+import { Circle, Ellipsis, Paperclip, Pencil } from "lucide-react-native";
+import { usePreferences } from "../context/PreferencesContext";
 import { useTheme } from "@react-navigation/native";
 import AppText from "./AppText";
-import ValorOculto from "./ValorOculto";
-import ValorFormatado from "./ValorFormatado";
+import HiddenValue from "./HiddenValue";
+import FormattedValue from "./FormattedValue";
 
 if (
   Platform.OS === "android" &&
@@ -28,31 +28,33 @@ const ACTION_WIDTH = 64;
 const OPEN_THRESHOLD = 40;
 
 export default function SwipeCard({
-  icon = "ellipse-outline",
+  // Ícone Lucide (componente, não string): ex. icon={Wallet}.
+  icon = Circle,
   iconColor = "#333",
   tint = "#f4f5f7",
   title = "",
   subtitle = "",
   value = "",
   valueVariant,
-  colorirValorPorSinal = false,
+  colorValueBySign = false,
   actions = [],
   open = false,
   onOpenChange,
   onPress,
-  hasRecibo = false,
+  hasReceipt = false,
   canEdit = false,
 }) {
   const { colors, dark } = useTheme();
-  const { ocultarValores } = usePreferencias();
+  const { hideValues } = usePreferences();
 
   const [expanded, setExpanded] = useState(false);
 
   const muted = colors.muted || "#888";
   const text = colors.text || "#1f2933";
 
-  const qtd = Array.isArray(actions) ? actions.length : 0;
-  const maxOpen = qtd * ACTION_WIDTH;
+  const count = Array.isArray(actions) ? actions.length : 0;
+  const maxOpen = count * ACTION_WIDTH;
+  const Icon = icon || Circle;
 
   const translateX = useRef(new Animated.Value(0)).current;
   const startX = useRef(0);
@@ -66,7 +68,7 @@ export default function SwipeCard({
     }).start();
   }, [open, maxOpen, translateX]);
 
-  function fechar() {
+  function closeCard() {
     onOpenChange?.(false);
     Animated.spring(translateX, {
       toValue: 0,
@@ -76,7 +78,7 @@ export default function SwipeCard({
     }).start();
   }
 
-  function abrir() {
+  function openCard() {
     if (maxOpen <= 0) {
       onPress?.();
       return;
@@ -91,11 +93,11 @@ export default function SwipeCard({
   }
 
   function toggle() {
-    if (open) fechar();
-    else abrir();
+    if (open) closeCard();
+    else openCard();
   }
 
-  function toggleExpandirObservacoes() {
+  function toggleExpandNotes() {
     if (!subtitle && typeof title !== "string") return;
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setExpanded((prev) => !prev);
@@ -122,34 +124,34 @@ export default function SwipeCard({
         const current = startX.current + g.dx;
         const shouldOpen =
           current < -OPEN_THRESHOLD || (open && current < -maxOpen / 2);
-        if (shouldOpen) abrir();
-        else fechar();
+        if (shouldOpen) openCard();
+        else closeCard();
       },
     })
   ).current;
 
   const backgroundContainer = dark ? "#292929" : "#eaeef2";
 
-  function renderValor() {
+  function renderValue() {
     if (isValidElement(value)) return value;
 
-    if (ocultarValores) {
-      return <ValorOculto size="medium" style={{ alignSelf: "center" }} />;
+    if (hideValues) {
+      return <HiddenValue size="medium" style={{ alignSelf: "center" }} />;
     }
 
-    const valorComoNumero =
+    const valueAsNumber =
       typeof value === "number"
         ? value
         : valueVariant
         ? Number(String(value).replace(",", "."))
         : NaN;
 
-    if (Number.isFinite(valorComoNumero)) {
+    if (Number.isFinite(valueAsNumber)) {
       return (
-        <ValorFormatado
-          valor={valorComoNumero}
-          variant={valueVariant || "sinal"}
-          colorirPorSinal={colorirValorPorSinal}
+        <FormattedValue
+          value={valueAsNumber}
+          variant={valueVariant || "sign"}
+          colorBySign={colorValueBySign}
           appTextProps={{ variant: "medium", numberOfLines: 1 }}
           style={[styles.value, { color: text }]}
         />
@@ -169,7 +171,7 @@ export default function SwipeCard({
 
   return (
     <View style={styles.wrap}>
-      {qtd > 0 && (
+      {count > 0 && (
         <View
           style={[
             styles.actionsContainer,
@@ -177,35 +179,35 @@ export default function SwipeCard({
           ]}
         >
           <View style={styles.actionsBehind}>
-            {actions.map((a) => (
-              <TouchableOpacity
-                key={a.key || a.icon}
-                style={[
-                  styles.actionBtn,
-                  { backgroundColor: a.backgroundColor || "#666" },
-                ]}
-                onPress={() => {
-                  fechar();
-                  a.onPress?.();
-                }}
-                activeOpacity={0.85}
-              >
-                <Ionicons
-                  name={a.icon || "ellipsis-horizontal"}
-                  size={20}
-                  color="#fff"
-                />
-                {!!a.label && (
-                  <AppText
-                    variant="medium"
-                    style={styles.actionLabel}
-                    numberOfLines={1}
-                  >
-                    {a.label}
-                  </AppText>
-                )}
-              </TouchableOpacity>
-            ))}
+            {actions.map((a, index) => {
+              // Ícone Lucide da ação (componente, não string).
+              const ActionIcon = a.icon || Ellipsis;
+              return (
+                <TouchableOpacity
+                  key={a.key || `action-${index}`}
+                  style={[
+                    styles.actionButton,
+                    { backgroundColor: a.backgroundColor || "#666" },
+                  ]}
+                  onPress={() => {
+                    closeCard();
+                    a.onPress?.();
+                  }}
+                  activeOpacity={0.85}
+                >
+                  <ActionIcon size={20} color="#fff" strokeWidth={1.75} />
+                  {!!a.label && (
+                    <AppText
+                      variant="medium"
+                      style={styles.actionLabel}
+                      numberOfLines={1}
+                    >
+                      {a.label}
+                    </AppText>
+                  )}
+                </TouchableOpacity>
+              );
+            })}
           </View>
         </View>
       )}
@@ -219,12 +221,12 @@ export default function SwipeCard({
       >
         <Pressable
           onPress={toggle}
-          onLongPress={toggleExpandirObservacoes}
+          onLongPress={toggleExpandNotes}
           delayLongPress={260}
           style={styles.cardInner}
         >
           <View style={[styles.iconCircle, { backgroundColor: tint }]}>
-            <Ionicons name={icon} size={18} color={iconColor} />
+            <Icon size={18} color={iconColor} strokeWidth={1.75} />
           </View>
 
           <View style={styles.center}>
@@ -236,7 +238,7 @@ export default function SwipeCard({
               >
                 {title}
               </AppText>
-              {renderValor()}
+              {renderValue()}
             </View>
 
             <View style={styles.subRow}>
@@ -249,20 +251,20 @@ export default function SwipeCard({
                 {subtitle}
               </AppText>
               <View style={styles.badges}>
-                {hasRecibo && (
-                  <Ionicons
-                    name="attach-outline"
+                {hasReceipt && (
+                  <Paperclip
                     size={14}
                     color={muted}
                     style={styles.badgeIcon}
+                    strokeWidth={1.75}
                   />
                 )}
                 {canEdit && (
-                  <Ionicons
-                    name="create-outline"
+                  <Pencil
                     size={14}
                     color={muted}
                     style={styles.badgeIcon}
+                    strokeWidth={1.75}
                   />
                 )}
               </View>
@@ -298,7 +300,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
     gap: 4,
   },
-  actionBtn: {
+  actionButton: {
     width: ACTION_WIDTH - 8,
     height: "80%",
     borderRadius: 14,

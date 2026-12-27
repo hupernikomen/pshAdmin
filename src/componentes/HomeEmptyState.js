@@ -1,21 +1,21 @@
 // src/componentes/HomeEmptyState.js
 import React from "react";
 import { View, Text, StyleSheet, TouchableOpacity } from "react-native";
-import Ionicons from "react-native-vector-icons/Ionicons";
+import { ArrowUpDown } from "lucide-react-native";
 
 export default function HomeEmptyState({
-  principal,
+  brand,
   text,
   muted,
-  onPressCriar,
-  onPressSair,
+  onPressCreate,
+  onPressExit,
   paddingTop,
 }) {
   return (
     <View style={[styles.emptyContainer, { paddingTop }]}>
       <View style={styles.emptyContent}>
-        <View style={[styles.emptyIconContainer, { backgroundColor: principal + "12" }]}>
-          <Ionicons name="swap-vertical" size={32} color={principal} />
+        <View style={[styles.emptyIconContainer, { backgroundColor: brand + "12" }]}>
+          <ArrowUpDown size={32} color={brand} strokeWidth={1.75} />
         </View>
 
         <Text style={[styles.emptyTitle, { color: text }]}>
@@ -27,15 +27,15 @@ export default function HomeEmptyState({
         </Text>
 
         <TouchableOpacity
-          style={[styles.emptyBtn, { backgroundColor: principal }]}
-          onPress={onPressCriar}
+          style={[styles.emptyBtn, { backgroundColor: brand }]}
+          onPress={onPressCreate}
           activeOpacity={0.85}
         >
           <Text style={styles.emptyBtnText}>Criar Igreja Agora</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
-          onPress={onPressSair}
+          onPress={onPressExit}
           style={styles.logoutTextBtn}
           activeOpacity={0.6}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}

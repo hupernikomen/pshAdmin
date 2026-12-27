@@ -5,9 +5,9 @@ import { useAppTheme } from "../context/ThemeContext"; // Ajuste o caminho se ne
 const { width } = Dimensions.get("window");
 
 export default function Load() {
-  const { tema } = useAppTheme();
-  const colors = tema?.colors || {};
-  const principalColor = colors.principal || "#000";
+  const { theme } = useAppTheme();
+  const colors = theme?.colors || {};
+  const brandColor = colors.brand || "#000";
 
   const translateX = useRef(new Animated.Value(-width)).current;
 
@@ -26,12 +26,12 @@ export default function Load() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background || "#f4f5f7" }]}>
-      <View style={[styles.track, { backgroundColor: principalColor + "5" }]}>
+      <View style={[styles.track, { backgroundColor: brandColor + "5" }]}>
         <Animated.View
           style={[
             styles.bar,
             {
-              backgroundColor: principalColor,
+              backgroundColor: brandColor,
               transform: [{ translateX }],
             },
           ]}

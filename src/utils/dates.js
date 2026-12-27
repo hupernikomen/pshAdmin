@@ -1,14 +1,14 @@
 /**
  * Utilitários únicos de data (correção 23).
  *
- * `paraTs`, `fimDoDiaTs` e `dataDoItem` viviam copiados em
- * utils/financeiro.js e domain/saldoRegras.js (implementações
+ * `toTs`, `endOfDayTs` e `itemDate` viviam copiados em
+ * utils/financial.js e domain/balanceRules.js (implementações
  * idênticas) e em variantes divergentes em outros módulos — essas
  * variantes NÃO foram unificadas (ver os comentários em
- * `paraTsCaixinha`, `paraTsPlano`, `dataDoItemDizimo` e
- * `dataDoItemDespesa`).
+ * `toTsCashBox`, `toTsPlan`, `titheItemDate` e
+ * `expenseItemDate`).
  *
- * Este módulo não importa nada: utils/financeiro.js apenas
+ * Este módulo não importa nada: utils/financial.js apenas
  * re-exporta daqui, então não há ciclo de import.
  */
 
@@ -17,7 +17,7 @@
  * ("DD/MM/AAAA" ou formato aceito por `Date.parse`) em ms.
  * Retorna 0 para vazio/inválido.
  */
-export function paraTs(val) {
+export function toTs(val) {
   if (!val) return 0;
   if (typeof val === "number") return Number.isFinite(val) ? val : 0;
   if (val instanceof Date) {
@@ -33,10 +33,10 @@ export function paraTs(val) {
     const s = val.trim();
     const brMatch = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s);
     if (brMatch) {
-      const dia = Number(brMatch[1]);
-      const mes = Number(brMatch[2]) - 1;
-      const ano = Number(brMatch[3]);
-      return new Date(ano, mes, dia).getTime();
+      const day = Number(brMatch[1]);
+      const month = Number(brMatch[2]) - 1;
+      const year = Number(brMatch[3]);
+      return new Date(year, month, day).getTime();
     }
     const parsed = Date.parse(s);
     return Number.isNaN(parsed) ? 0 : parsed;
@@ -46,13 +46,13 @@ export function paraTs(val) {
 }
 
 /** Fim do dia local (23:59:59.999) em ms. */
-export function fimDoDiaTs(d = new Date()) {
+export function endOfDayTs(d = new Date()) {
   const x = new Date(d);
   x.setHours(23, 59, 59, 999);
   return x.getTime();
 }
 
 /** Data de um lançamento (`data`/`createdAt`/`reg`) em ms; 0 se ausente. */
-export function dataDoItem(item) {
-  return paraTs(item?.data || item?.createdAt || item?.reg) || 0;
+export function itemDate(item) {
+  return toTs(item?.data || item?.createdAt || item?.reg) || 0;
 }

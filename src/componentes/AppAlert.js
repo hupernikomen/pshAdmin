@@ -8,7 +8,7 @@ export default function AppAlert() {
 
   if (!config) return null;
 
-  const principal = colors.principal || colors.primary || "#65C556";
+  const brand = colors.brand || colors.primary || "#65C556";
   const text = colors.text || "#1f2933";
   const muted = colors.muted || "#888";
   const card = colors.card || (dark ? "#1e1e1e" : "#fff");
@@ -17,7 +17,7 @@ export default function AppAlert() {
   const buttons = config.buttons || [{ text: "OK" }];
   const vertical = buttons.length > 2;
 
-  async function onPressBtn(btn) {
+  async function onPressButton(btn) {
     hideAlert();
     if (typeof btn?.onPress === "function") {
       try {
@@ -55,14 +55,14 @@ export default function AppAlert() {
                 ? true
                 : btn.style === "default" && index === buttons.length - 1;
 
-              let color = principal;
+              let color = brand;
               if (isDestructive) color = "#C62828";
               if (isCancel) color = muted;
 
               return (
                 <Pressable
                   key={`${btn.text}-${index}`}
-                  onPress={() => onPressBtn(btn)}
+                  onPress={() => onPressButton(btn)}
                   style={({ pressed }) => [
                     styles.btn,
                     vertical && styles.btnVertical,

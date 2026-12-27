@@ -1,8 +1,8 @@
 import { Text } from "react-native";
-import { FONTES } from "../constants/fontes";
+import { FONTS } from "../constants/fonts";
 
 export default function AppText({ variant = "regular", style, ...props }) {
-  const fontFamily = FONTES[variant] || FONTES.regular;
+  const fontFamily = FONTS[variant] || FONTS.regular;
 
   return <Text {...props} style={[{ fontFamily }, style]} />;
 }

@@ -47,23 +47,23 @@ const AppTextInput = forwardRef(function AppTextInput(
   const defaultPlaceholder =
     placeholderTextColor || (dark ? "#656565ff" : "#b7babcff");
 
-  const temValor = String(value ?? "").length > 0;
-  const [focado, setFocado] = useState(false);
+  const hasValue = String(value ?? "").length > 0;
+  const [focused, setFocused] = useState(false);
 
-  const expandido = !label || focado || temValor;
-  const animProgress = useRef(new Animated.Value(expandido ? 1 : 0)).current;
+  const expanded = !label || focused || hasValue;
+  const animProgress = useRef(new Animated.Value(expanded ? 1 : 0)).current;
 
   useEffect(() => {
     Animated.timing(animProgress, {
-      toValue: expandido ? 1 : 0,
+      toValue: expanded ? 1 : 0,
       duration: 140,
       useNativeDriver: true,
     }).start();
-  }, [expandido, animProgress]);
+  }, [expanded, animProgress]);
 
   const handlePressContainer = useCallback(() => {
     if (editable === false) return;
-    setFocado(true);
+    setFocused(true);
     requestAnimationFrame(() => {
       inputRef.current?.focus();
     });
@@ -71,7 +71,7 @@ const AppTextInput = forwardRef(function AppTextInput(
 
   const handleFocus = useCallback(
     (e) => {
-      setFocado(true);
+      setFocused(true);
       onFocus?.(e);
     },
     [onFocus]
@@ -79,7 +79,7 @@ const AppTextInput = forwardRef(function AppTextInput(
 
   const handleBlur = useCallback(
     (e) => {
-      setFocado(false);
+      setFocused(false);
       onBlur?.(e);
     },
     [onBlur]
@@ -110,7 +110,7 @@ const AppTextInput = forwardRef(function AppTextInput(
             ]}
             value={value}
             onChangeText={onChangeText}
-            placeholder={expandido ? placeholder : ""}
+            placeholder={expanded ? placeholder : ""}
             placeholderTextColor={defaultPlaceholder}
             multiline={multiline}
             editable={editable}
@@ -134,7 +134,7 @@ const AppTextInput = forwardRef(function AppTextInput(
         ]}
         value={value}
         onChangeText={onChangeText}
-        placeholder={expandido ? placeholder : ""}
+        placeholder={expanded ? placeholder : ""}
         placeholderTextColor={defaultPlaceholder}
         multiline={multiline}
         editable={editable}
@@ -178,10 +178,10 @@ const AppTextInput = forwardRef(function AppTextInput(
       )}
 
       <Animated.View
-        pointerEvents={expandido ? "auto" : "none"}
+        pointerEvents={expanded ? "auto" : "none"}
         style={[
           styles.inputWrapper,
-          !expandido && styles.inputColapsado,
+          !expanded && styles.inputCollapsed,
           {
             opacity: animProgress,
             transform: [{ translateY: inputTranslateY }],
@@ -220,7 +220,7 @@ const styles = StyleSheet.create({
   inputWrapper: {
     justifyContent: "center",
   },
-  inputColapsado: {
+  inputCollapsed: {
     opacity: 0,
   },
   fieldRow: {

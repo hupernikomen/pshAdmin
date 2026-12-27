@@ -18,7 +18,7 @@ import {
   Dimensions,
 } from "react-native";
 import { useTheme } from "@react-navigation/native";
-import Ionicons from "react-native-vector-icons/Ionicons";
+import { Check, ChevronDown } from "lucide-react-native";
 import AppText from "./AppText";
 
 /**
@@ -65,46 +65,46 @@ const AppPicker = forwardRef(function AppPicker(
   ref
 ) {
   const { colors, dark } = useTheme();
-  const [aberto, setAberto] = useState(false);
+  const [open, setOpen] = useState(false);
   // Posição do campo na tela, medida na hora de abrir: é ela que
-  // ancora a telinha flutuante.
-  const [ancora, setAncora] = useState(null);
-  const campoRef = useRef(null);
+  // anchor a telinha flutuante.
+  const [anchor, setAnchor] = useState(null);
+  const fieldRef = useRef(null);
 
-  const abrirModal = useCallback(() => {
+  const openModal = useCallback(() => {
     if (disabled) return;
     // Mede o campo e só então abre, para a telinha já nascer no lugar.
-    campoRef.current?.measureInWindow((x, y, width, height) => {
-      const janela = Dimensions.get("window");
+    fieldRef.current?.measureInWindow((x, y, width, height) => {
+      const windowSize = Dimensions.get("window");
       // Altura estimada do menu (linhas de ~44px + respiro).
-      const alturaEstimada = Math.min(
+      const estimatedHeight = Math.min(
         300,
         (options?.length || 0) * 44 + (clearLabel ? 44 : 0) + 12
       );
-      const espacoAbaixo = janela.height - (y + height + 8);
+      const spaceBelow = windowSize.height - (y + height + 8);
       // Pouco espaço embaixo e mais espaço em cima: abre para cima.
-      const paraCima = espacoAbaixo < 180 && y > espacoAbaixo;
-      setAncora({ x, y, width, height, paraCima, alturaEstimada });
-      setAberto(true);
+      const opensUpward = spaceBelow < 180 && y > spaceBelow;
+      setAnchor({ x, y, width, height, opensUpward, estimatedHeight });
+      setOpen(true);
       onOpen?.();
     });
   }, [disabled, onOpen, options, clearLabel]);
 
-  const fecharModal = useCallback(() => {
-    setAberto(false);
+  const closeModal = useCallback(() => {
+    setOpen(false);
     onClose?.();
   }, [onClose]);
 
   useImperativeHandle(
     ref,
     () => ({
-      open: abrirModal,
-      close: fecharModal,
+      open: openModal,
+      close: closeModal,
     }),
-    [abrirModal, fecharModal]
+    [openModal, closeModal]
   );
 
-  const principal = colors.principal || colors.primary;
+  const brand = colors.brand || colors.primary;
   const text = colors.text;
   const muted = colors.muted || (dark ? "#9aa0a6" : "#adb0b6ff");
   const card = colors.card;
@@ -116,19 +116,19 @@ const AppPicker = forwardRef(function AppPicker(
     [options, value]
   );
 
-  const temValor =
+  const hasValue =
     selectedOption != null || (value !== undefined && value !== null && String(value).length > 0);
 
-  const expandido = !label || aberto || temValor;
-  const animProgress = useRef(new Animated.Value(expandido ? 1 : 0)).current;
+  const expanded = !label || open || hasValue;
+  const animProgress = useRef(new Animated.Value(expanded ? 1 : 0)).current;
 
   useEffect(() => {
     Animated.timing(animProgress, {
-      toValue: expandido ? 1 : 0,
+      toValue: expanded ? 1 : 0,
       duration: 140,
       useNativeDriver: true,
     }).start();
-  }, [expandido, animProgress]);
+  }, [expanded, animProgress]);
 
   const labelTranslateY = animProgress.interpolate({
     inputRange: [0, 1],
@@ -144,57 +144,57 @@ const AppPicker = forwardRef(function AppPicker(
     (opt) => {
       if (opt?.disabled) return;
       onChange?.(opt.value, opt);
-      fecharModal();
+      closeModal();
     },
-    [onChange, fecharModal]
+    [onChange, closeModal]
   );
 
   const handleClear = useCallback(() => {
     onChange?.(null, null);
-    fecharModal();
-  }, [onChange, fecharModal]);
+    closeModal();
+  }, [onChange, closeModal]);
 
-  const textoExibido = selectedOption
+  const displayedText = selectedOption
     ? selectedOption.label
-    : temValor
+    : hasValue
     ? String(value)
     : placeholder;
 
-  const iconeDireita =
+  const rightIcon =
     rightElement !== undefined ? (
       rightElement
     ) : (
-      <Ionicons
-        name="chevron-down"
+      <ChevronDown
         size={18}
         color={disabled ? defaultPlaceholder : muted}
+       strokeWidth={1.75}
       />
     );
 
   // Geometria do menuzinho, calculada a partir da âncora:
   // - largura só para o maior título (mín. 180, máx. 300);
   // - borda direita alinhada com a borda direita do campo.
-  const janela = Dimensions.get("window");
-  const maiorRotulo = useMemo(() => {
-    const rotulos = options.map((opt) => String(opt.label ?? ""));
-    if (clearLabel) rotulos.push(String(clearLabel));
-    return rotulos.reduce((m, r) => Math.max(m, r.length), 0);
+  const windowSize = Dimensions.get("window");
+  const longestLabel = useMemo(() => {
+    const labels = options.map((opt) => String(opt.label ?? ""));
+    if (clearLabel) labels.push(String(clearLabel));
+    return labels.reduce((m, r) => Math.max(m, r.length), 0);
   }, [options, clearLabel]);
-  const larguraPopup = Math.min(300, Math.max(180, maiorRotulo * 8.5 + 64));
-  const direitaPopup = ancora
-    ? Math.max(0, janela.width - (ancora.x + ancora.width))
+  const popupWidth = Math.min(300, Math.max(180, longestLabel * 8.5 + 64));
+  const popupRight = anchor
+    ? Math.max(0, windowSize.width - (anchor.x + anchor.width))
     : 0;
-  const topoPopup = ancora
-    ? ancora.paraCima
-      ? Math.max(12, ancora.y - ancora.alturaEstimada - 8)
-      : ancora.y + ancora.height + 8
+  const popupTop = anchor
+    ? anchor.paraCima
+      ? Math.max(12, anchor.y - anchor.alturaEstimada - 8)
+      : anchor.y + anchor.height + 8
     : 0;
 
   return (
     <>
       <Pressable
-        ref={campoRef}
-        onPress={abrirModal}
+        ref={fieldRef}
+        onPress={openModal}
         disabled={disabled}
         style={[
           styles.field,
@@ -224,10 +224,10 @@ const AppPicker = forwardRef(function AppPicker(
         )}
 
         <Animated.View
-          pointerEvents={expandido ? "auto" : "none"}
+          pointerEvents={expanded ? "auto" : "none"}
           style={[
             styles.valueWrapper,
-            !expandido && styles.valueColapsado,
+            !expanded && styles.valueCollapsed,
             {
               opacity: animProgress,
               transform: [{ translateY: valueTranslateY }],
@@ -241,43 +241,43 @@ const AppPicker = forwardRef(function AppPicker(
               style={[
                 styles.fieldValue,
                 styles.flex,
-                { color: temValor ? text : defaultPlaceholder },
+                { color: hasValue ? text : defaultPlaceholder },
                 valueStyle,
               ]}
             >
-              {expandido ? textoExibido : ""}
+              {expanded ? displayedText : ""}
             </AppText>
-            {iconeDireita}
+            {rightIcon}
           </View>
         </Animated.View>
       </Pressable>
 
       <Modal
-        visible={aberto}
+        visible={open}
         transparent
         animationType="fade"
-        onRequestClose={fecharModal}
+        onRequestClose={closeModal}
       >
         {/* Fundo transparente (sem escurecer a tela): tocar fora fecha. */}
-        <Pressable style={styles.modalOverlay} onPress={fecharModal}>
-          {ancora ? (
+        <Pressable style={styles.modalOverlay} onPress={closeModal}>
+          {anchor ? (
             <Pressable
               style={[
                 styles.popup,
                 {
                   backgroundColor: card,
-                  right: direitaPopup,
-                  top: topoPopup,
-                  width: larguraPopup,
-                  maxHeight: Math.min(300, ancora.alturaEstimada),
+                  right: popupRight,
+                  top: popupTop,
+                  width: popupWidth,
+                  maxHeight: Math.min(300, anchor.alturaEstimada),
                 },
                 modalCardStyle,
               ]}
               onPress={() => {}}
             >
               <ScrollView
-                style={styles.popupLista}
-                contentContainerStyle={styles.popupListaContent}
+                style={styles.popupList}
+                contentContainerStyle={styles.popupListContent}
                 showsVerticalScrollIndicator={false}
                 keyboardShouldPersistTaps="handled"
                 nestedScrollEnabled
@@ -301,27 +301,27 @@ const AppPicker = forwardRef(function AppPicker(
                       {clearLabel}
                     </AppText>
                     {(value === null || value === undefined || value === "") && (
-                      <Ionicons name="checkmark" size={18} color={principal} />
+                      <Check size={18} color={brand} strokeWidth={1.75} />
                     )}
                   </Pressable>
                 )}
 
                 {options.map((opt, index) => {
-                  const ativo = opt.value === value;
-                  const ultimo = index === options.length - 1;
-                  const itemDesabilitado = Boolean(opt.disabled);
+                  const active = opt.value === value;
+                  const last = index === options.length - 1;
+                  const disabledItem = Boolean(opt.disabled);
 
                   return (
                     <Pressable
                       key={String(opt.value ?? index)}
-                      disabled={itemDesabilitado}
+                      disabled={disabledItem}
                       style={[
                         styles.popupItem,
-                        !ultimo && {
+                        !last && {
                           borderBottomWidth: StyleSheet.hairlineWidth,
                           borderBottomColor: separator,
                         },
-                        itemDesabilitado && styles.itemDisabled,
+                        disabledItem && styles.itemDisabled,
                       ]}
                       onPress={() => handleSelectOption(opt)}
                     >
@@ -332,8 +332,8 @@ const AppPicker = forwardRef(function AppPicker(
                       >
                         {opt.label}
                       </AppText>
-                      {ativo && (
-                        <Ionicons name="checkmark" size={18} color={principal} />
+                      {active && (
+                        <Check size={18} color={brand} strokeWidth={1.75} />
                       )}
                     </Pressable>
                   );
@@ -370,7 +370,7 @@ const styles = StyleSheet.create({
   valueWrapper: {
     justifyContent: "center",
   },
-  valueColapsado: {
+  valueCollapsed: {
     opacity: 0,
   },
   fieldRow: {
@@ -404,10 +404,10 @@ const styles = StyleSheet.create({
     // Sombra no Android.
     elevation: 8,
   },
-  popupLista: {
+  popupList: {
     maxHeight: 260,
   },
-  popupListaContent: {
+  popupListContent: {
     paddingBottom: 2,
   },
   popupItem: {
