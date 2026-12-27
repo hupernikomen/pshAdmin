@@ -828,7 +828,7 @@ export default function Home() {
           { transform: [{ translateY: topSplashTranslateY }] },
         ]}
       >
-        <TopSplash cor={dark ? colors.background : colors.brand} />
+        <TopSplash color={dark ? colors.background : colors.brand} />
       </Animated.View>
 
       <AnimatedFlatList
