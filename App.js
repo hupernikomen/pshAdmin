@@ -4,55 +4,55 @@ import { NavigationContainer } from "@react-navigation/native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 
 import AppAlert from "./src/componentes/AppAlert";
-import TelaSemConexao from "./src/componentes/TelaSemConexao";
+import NoConnectionScreen from "./src/componentes/OfflineScreen";
 import AuthProvider, { AuthContext } from "./src/context/AuthContext";
-import { IgrejaProvider, useIgreja } from "./src/context/IgrejaContext";
-import { FinanceiroProvider, useFinanceiro } from "./src/context/FinanceiroContext";
-import { PreferenciasProvider } from "./src/context/PreferenciasContext";
+import { ChurchProvider, useChurch } from "./src/context/ChurchContext";
+import { FinancialProvider, useFinancial } from "./src/context/FinancialContext";
+import { PreferencesProvider } from "./src/context/PreferencesContext";
 import AlertProvider from "./src/context/AlertContext";
 import ThemeProvider, { useAppTheme } from "./src/context/ThemeContext";
-import Rotas from "./src/rotas";
+import Routes from "./src/routes";
 import Login from "./src/screens/Login";
 import Load from "./src/componentes/Load";
-import { verificarAtualizacaoApp } from "./src/services/atualizacaoSvc";
+import { checkAppUpdate } from "./src/services/appUpdateService";
 
 function AppNavigator() {
-  const { user, authPronto, sessaoQrPronta, isSessaoQrAtiva } =
+  const { user, authReady, qrSessionReady, isQrSessionActive } =
     useContext(AuthContext);
   const {
-    igrejasProntas,
-    igrejasDoUsuario,
-    semConexao,
-    carregarIgrejasDoUsuario,
-    igrejaAtiva,
-  } = useIgreja();
-  const { financasProntas } = useFinanceiro();
-  const { tema, ready } = useAppTheme();
-  const { colors } = tema;
+    churchesReady,
+    userChurches,
+    isOffline,
+    loadUserChurches,
+    activeChurch,
+  } = useChurch();
+  const { financesReady } = useFinancial();
+  const { theme, ready } = useAppTheme();
+  const { colors } = theme;
 
   useEffect(() => {
-    verificarAtualizacaoApp();
+    checkAppUpdate();
   }, []);
 
-  const estaCarregandoDados =
-    !isSessaoQrAtiva &&
+  const isLoadingData =
+    !isQrSessionActive &&
     user &&
-    (!igrejasProntas ||
-      !financasProntas ||
-      ((igrejasDoUsuario || []).length > 0 && !igrejaAtiva));
+    (!churchesReady ||
+      !financesReady ||
+      ((userChurches || []).length > 0 && !activeChurch));
 
-  const estaPronto =
-    ready && authPronto && sessaoQrPronta && !estaCarregandoDados;
+  const isReady =
+    ready && authReady && qrSessionReady && !isLoadingData;
 
-  if (!estaPronto) {
+  if (!isReady) {
     return <Load />;
   }
 
-  if (!user && !isSessaoQrAtiva) {
+  if (!user && !isQrSessionActive) {
     return (
-      <NavigationContainer theme={tema}>
+      <NavigationContainer theme={theme}>
         <StatusBar
-          barStyle={tema.dark ? "light-content" : "dark-content"}
+          barStyle={theme.dark ? "light-content" : "dark-content"}
           backgroundColor="transparent"
           translucent
         />
@@ -67,17 +67,17 @@ function AppNavigator() {
     );
   }
 
-  if (user && semConexao && !igrejaAtiva?.id) {
+  if (user && isOffline && !activeChurch?.id) {
     return (
-      <NavigationContainer theme={tema}>
+      <NavigationContainer theme={theme}>
         <StatusBar
-          barStyle={tema.dark ? "light-content" : "dark-content"}
+          barStyle={theme.dark ? "light-content" : "dark-content"}
           backgroundColor="transparent"
           translucent
         />
-        <TelaSemConexao
+        <NoConnectionScreen
           colors={colors}
-          onRetry={() => carregarIgrejasDoUsuario?.()}
+          onRetry={() => loadUserChurches?.()}
         />
         <AppAlert />
       </NavigationContainer>
@@ -85,13 +85,13 @@ function AppNavigator() {
   }
 
   return (
-    <NavigationContainer theme={tema}>
+    <NavigationContainer theme={theme}>
       <StatusBar
-        barStyle={tema.dark ? "light-content" : "dark-content"}
+        barStyle={theme.dark ? "light-content" : "dark-content"}
         backgroundColor="transparent"
         translucent
       />
-      <Rotas />
+      <Routes />
       <AppAlert />
     </NavigationContainer>
   );
@@ -101,17 +101,17 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <ThemeProvider>
-        <PreferenciasProvider>
+        <PreferencesProvider>
           <AlertProvider>
             <AuthProvider>
-              <IgrejaProvider>
-                <FinanceiroProvider>
+              <ChurchProvider>
+                <FinancialProvider>
                   <AppNavigator />
-                </FinanceiroProvider>
-              </IgrejaProvider>
+                </FinancialProvider>
+              </ChurchProvider>
             </AuthProvider>
           </AlertProvider>
-        </PreferenciasProvider>
+        </PreferencesProvider>
       </ThemeProvider>
     </SafeAreaProvider>
   );
