@@ -1,4 +1,4 @@
-export const MINISTERIOS = [
+export const MINISTRIES = [
   "Administração",
   "Ação social",
   "Casais",

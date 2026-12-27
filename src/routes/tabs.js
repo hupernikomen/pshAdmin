@@ -1,6 +1,7 @@
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { ArrowUpDown, ChartPie, Newspaper } from 'lucide-react-native';
 
-import TabBar from '../componentes/TabBar';
+import TabBar from '../componentes/CustomTabBar';
 
 import Home from '../screens/Home';
 import Reports from '../screens/Reports';
@@ -32,7 +33,7 @@ export default function Tabs() {
         name="Home"
         component={Home}
         options={{
-          tabBarIcon: 'pie-chart-outline',
+          tabBarIcon: ChartPie,
           headerShown: false,
         }}
         />
@@ -40,7 +41,7 @@ export default function Tabs() {
         name="Histórico"
         component={Transactions}
         options={{
-          tabBarIcon: 'swap-vertical',
+          tabBarIcon: ArrowUpDown,
           headerShown: false,
         }}
         />
@@ -48,7 +49,7 @@ export default function Tabs() {
         name="Relatório Financeiro"
         component={Reports}
         options={{
-          tabBarIcon: 'reader-outline',
+          tabBarIcon: Newspaper,
           headerShown: false,
         }}
       />

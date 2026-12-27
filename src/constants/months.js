@@ -24,7 +24,7 @@
  */
 
 // Nomes por extenso, índice 0 = janeiro.
-export const MESES = [
+export const MONTHS = [
   "Janeiro",
   "Fevereiro",
   "Março",
@@ -40,7 +40,7 @@ export const MESES = [
 ];
 
 // Nomes abreviados, índice 0 = janeiro.
-export const MESES_CURTO = [
+export const SHORT_MONTHS = [
   "Jan",
   "Fev",
   "Mar",
@@ -59,6 +59,6 @@ export const MESES_CURTO = [
  * Nome por extenso do mês (0–11). Devolve "" quando o índice é inválido,
  * mesmo comportamento da versão que vivia em `FinanceiroContext.js`.
  */
-export function obterNomeMes(mes) {
-  return MESES[mes] || "";
+export function getMonthName(month) {
+  return MONTHS[month] || "";
 }

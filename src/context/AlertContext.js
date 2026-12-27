@@ -23,7 +23,7 @@ export function AlertProvider({ children }) {
       buttons,
     } = opts;
 
-    const lista =
+    const list =
       Array.isArray(buttons) && buttons.length
         ? buttons
         : [{ text: "OK", style: "default" }];
@@ -31,7 +31,7 @@ export function AlertProvider({ children }) {
     setConfig({
       title,
       message,
-      buttons: lista,
+      buttons: list,
     });
   }, []);
 

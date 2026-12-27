@@ -4,157 +4,157 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { onAuthStateChanged } from "firebase/auth";
 import { auth } from "../firebaseConnection";
 import {
-  configurarGoogleSignIn,
-  entrarComGoogle,
-  sairDaConta,
+  configureGoogleSignIn,
+  googleSignIn,
+  signOutFromAccount,
 } from "../services/authGoogle";
 import {
-  cadastrarComEmail,
-  entrarComEmail,
-  redefinirSenha,
+  emailSignUp,
+  emailSignIn,
+  resetPassword,
 } from "../services/authEmail";
 
 export const AuthContext = createContext({});
 
-const CHAVE_SESSAO_QR = "@tig_sessao_qr_v1";
+const QR_SESSION_KEY = "@tig_sessao_qr_v1";
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
-  const [authPronto, setAuthPronto] = useState(false);
-  const [sessaoQr, setSessaoQr] = useState(null);
-  const [sessaoQrPronta, setSessaoQrPronta] = useState(false);
+  const [authReady, setAuthReady] = useState(false);
+  const [qrSession, setQrSession] = useState(null);
+  const [qrSessionReady, setQrSessionReady] = useState(false);
 
   useEffect(() => {
-    let ativo = true;
+    let active = true;
 
-    async function carregarSessaoQrSalva() {
+    async function loadSavedQrSession() {
       try {
-        const bruto = await AsyncStorage.getItem(CHAVE_SESSAO_QR);
-        if (!bruto) {
-          if (ativo) setSessaoQrPronta(true);
+        const raw = await AsyncStorage.getItem(QR_SESSION_KEY);
+        if (!raw) {
+          if (active) setQrSessionReady(true);
           return;
         }
-        const parsed = JSON.parse(bruto);
-        const dados = parsed?.sessaoQr || parsed;
+        const parsed = JSON.parse(raw);
+        const data = parsed?.sessaoQr || parsed;
 
-        if (dados?.expiraEm && Number(dados.expiraEm) < Date.now()) {
-          await AsyncStorage.removeItem(CHAVE_SESSAO_QR);
-          if (ativo) {
-            setSessaoQr(null);
-            setSessaoQrPronta(true);
+        if (data?.expiraEm && Number(data.expiraEm) < Date.now()) {
+          await AsyncStorage.removeItem(QR_SESSION_KEY);
+          if (active) {
+            setQrSession(null);
+            setQrSessionReady(true);
           }
           return;
         }
 
-        if (ativo) {
-          setSessaoQr(dados?.igrejaId ? dados : null);
-          setSessaoQrPronta(true);
+        if (active) {
+          setQrSession(data?.igrejaId ? data : null);
+          setQrSessionReady(true);
         }
       } catch {
-        if (ativo) {
-          setSessaoQr(null);
-          setSessaoQrPronta(true);
+        if (active) {
+          setQrSession(null);
+          setQrSessionReady(true);
         }
       }
     }
 
-    carregarSessaoQrSalva();
+    loadSavedQrSession();
     return () => {
-      ativo = false;
+      active = false;
     };
   }, []);
 
   useEffect(() => {
-    configurarGoogleSignIn();
+    configureGoogleSignIn();
 
     const unsub = onAuthStateChanged(auth, (firebaseUser) => {
       setUser(firebaseUser);
-      setAuthPronto(true);
+      setAuthReady(true);
     });
 
     return () => unsub();
   }, []);
 
-  async function entrarComSessaoQr(dadosQr) {
-    if (!dadosQr?.igrejaId) {
+  async function signInWithQrSession(qrData) {
+    if (!qrData?.igrejaId) {
       throw new Error("Sessão QR inválida: igreja não identificada.");
     }
 
-    const normalizada = {
+    const normalized = {
       modoRestritoQr: true,
-      rotaPermitida: dadosQr.rota || "Caixa",
-      igrejaId: dadosQr.igrejaId,
-      igrejaNome: dadosQr.igrejaNome || "Igreja",
-      qrId: dadosQr.qrId || dadosQr.id || "",
-      caixaId: dadosQr.caixaId || "",
-      nomeCaixa: dadosQr.nomeCaixa || dadosQr.titulo || "",
-      chavePix: dadosQr.chavePix || "",
-      nomeRecebedor: dadosQr.nomeRecebedor || "",
-      expiraEm: dadosQr.expiraEm || null,
+      rotaPermitida: qrData.rota || "Caixa",
+      igrejaId: qrData.igrejaId,
+      igrejaNome: qrData.igrejaNome || "Igreja",
+      qrId: qrData.qrId || qrData.id || "",
+      caixaId: qrData.caixaId || "",
+      nomeCaixa: qrData.nomeCaixa || qrData.titulo || "",
+      chavePix: qrData.chavePix || "",
+      nomeRecebedor: qrData.nomeRecebedor || "",
+      expiraEm: qrData.expiraEm || null,
       criadoEm: Date.now(),
     };
 
-    await AsyncStorage.setItem(CHAVE_SESSAO_QR, JSON.stringify(normalizada));
-    setSessaoQr(normalizada);
-    return normalizada;
+    await AsyncStorage.setItem(QR_SESSION_KEY, JSON.stringify(normalized));
+    setQrSession(normalized);
+    return normalized;
   }
 
-  async function sairSessaoQr() {
+  async function signOutQrSession() {
     try {
-      await AsyncStorage.removeItem(CHAVE_SESSAO_QR);
+      await AsyncStorage.removeItem(QR_SESSION_KEY);
     } finally {
-      setSessaoQr(null);
+      setQrSession(null);
     }
   }
 
-  async function loginComGoogle() {
-    await sairSessaoQr();
-    const u = await entrarComGoogle();
+  async function signInWithGoogle() {
+    await signOutQrSession();
+    const u = await googleSignIn();
     setUser(u);
     return u;
   }
 
-  async function loginComEmail(email, senha) {
-    await sairSessaoQr();
-    const u = await entrarComEmail(email, senha);
+  async function signInWithEmail(email, password) {
+    await signOutQrSession();
+    const u = await emailSignIn(email, password);
     setUser(u);
     return u;
   }
 
-  async function registrarComEmail(email, senha, nome) {
-    await sairSessaoQr();
-    const u = await cadastrarComEmail(email, senha, nome);
+  async function signUpWithEmail(email, password, name) {
+    await signOutQrSession();
+    const u = await emailSignUp(email, password, name);
     setUser(u);
     return u;
   }
 
-  async function enviarRedefinicaoSenha(email) {
-    await redefinirSenha(email);
+  async function sendPasswordReset(email) {
+    await resetPassword(email);
   }
 
   async function logout() {
-    await sairDaConta();
-    await sairSessaoQr();
+    await signOutFromAccount();
+    await signOutQrSession();
     setUser(null);
   }
 
-  const isSessaoQrAtiva = Boolean(sessaoQr?.igrejaId && !user);
+  const isQrSessionActive = Boolean(qrSession?.igrejaId && !user);
 
   return (
     <AuthContext.Provider
       value={{
         user,
         uid: user?.uid ?? null,
-        authPronto,
-        sessaoQr,
-        sessaoQrPronta,
-        isSessaoQrAtiva,
-        entrarComSessaoQr,
-        sairSessaoQr,
-        loginComGoogle,
-        loginComEmail,
-        registrarComEmail,
-        enviarRedefinicaoSenha,
+        authReady,
+        qrSession,
+        qrSessionReady,
+        isQrSessionActive,
+        signInWithQrSession,
+        signOutQrSession,
+        signInWithGoogle,
+        signInWithEmail,
+        signUpWithEmail,
+        sendPasswordReset,
         logout,
       }}
     >

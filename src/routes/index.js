@@ -7,38 +7,38 @@ import { useAuth } from "../context/AuthContext";
 import AppText from "../componentes/AppText";
 
 import Tabs from "./tabs";
-import Registro from "../screens/Registro";
-import Caixinhas from "../screens/Caixinhas";
+import Record from "../screens/NewRecord";
+import CashBoxes from "../screens/CashBoxes";
 import Payables from "../screens/Payables";
-import AReceber from "../screens/AReceber";
-import EditarRegistro from "../screens/EditarRegistro";
-import Membros from "../screens/Membros";
+import Receivables from "../screens/Receivables";
+import EditRecord from "../screens/EditRecord";
+import Members from "../screens/Members";
 import Settings from "../screens/Settings";
-import Dizimos from "../screens/Dizimos";
-import Projecao from "../screens/ProjecaoGastos";
-import Menu from "../screens/Menu";
-import TrocarIgreja from "../screens/TrocarIgreja";
+import Tithes from "../screens/Tithes";
+import ExpenseProjection from "../screens/ExpenseProjection";
+import MenuScreen from "../screens/Menu";
+import SwitchChurch from "../screens/SwitchChurch";
 import PaywallScreen from "../screens/PaywallScreen";
-import PagamentoPixScreen from "../screens/PagamentoPixScreen";
+import PixPaymentScreen from "../screens/PixPaymentScreen";
 import Sales from "../screens/Sales";
-import DespesasFixas from "../screens/DespesasFixas"
+import FixedExpenses from "../screens/FixedExpenses"
 
 const Stack = createNativeStackNavigator();
 
-export default function Rotas() {
+export default function Routes() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const {
-    authPronto,
-    sessaoQr,
-    sessaoQrPronta,
-    isSessaoQrAtiva,
-    sairSessaoQr,
+    authReady,
+    qrSession,
+    qrSessionReady,
+    isQrSessionActive,
+    signOutQrSession,
   } = useAuth();
 
-  const principal = colors.principal || colors.primary;
+  const brand = colors.brand || colors.primary;
 
-  if (!authPronto || !sessaoQrPronta) {
+  if (!authReady || !qrSessionReady) {
     return (
       <View
         style={{
@@ -49,7 +49,7 @@ export default function Rotas() {
           justifyContent: "center",
         }}
       >
-        <ActivityIndicator size="large" color={principal} />
+        <ActivityIndicator size="large" color={brand} />
       </View>
     );
   }
@@ -77,7 +77,7 @@ export default function Rotas() {
           },
         }}
       >
-        {!isSessaoQrAtiva && (
+        {!isQrSessionActive && (
           <>
             <Stack.Screen
               name="Tabs"
@@ -87,25 +87,25 @@ export default function Rotas() {
 
             <Stack.Screen
               name="Projecao"
-              component={Projecao}
+              component={ExpenseProjection}
               options={{ title: "Projeção de Gastos" }}
             />
 
             <Stack.Screen
               name="Menu"
-              component={Menu}
+              component={MenuScreen}
               options={{ headerShown: false, animation: "slide_from_left" }}
             />
 
             <Stack.Screen
               name="AReceber"
-              component={AReceber}
+              component={Receivables}
               options={{ title: "A receber" }}
             />
 
             <Stack.Screen
               name="Membros"
-              component={Membros}
+              component={Members}
               options={{ title: "Membros" }}
             />
 
@@ -117,7 +117,7 @@ export default function Rotas() {
 
             <Stack.Screen
               name="EditarRegistro"
-              component={EditarRegistro}
+              component={EditRecord}
               options={{ title: "Editar registro" }}
             />
 
@@ -127,23 +127,23 @@ export default function Rotas() {
               options={{ title: "A pagar" }}
             />
 
-            <Stack.Screen name="Caixinhas" component={Caixinhas} />
+            <Stack.Screen name="Caixinhas" component={CashBoxes} />
 
             <Stack.Screen
               name="Registro"
-              component={Registro}
+              component={Record}
               options={{ animation: "fade_from_bottom" }}
             />
 
             <Stack.Screen
               name="Dizimos"
-              component={Dizimos}
+              component={Tithes}
               options={{ title: "Dízimos" }}
             />
 
             <Stack.Screen
               name="TrocarIgreja"
-              component={TrocarIgreja}
+              component={SwitchChurch}
               options={{ title: "Trocar Igreja" }}
             />
 
@@ -154,12 +154,12 @@ export default function Rotas() {
             />
             <Stack.Screen
               name="PagamentoPix"
-              component={PagamentoPixScreen}
+              component={PixPaymentScreen}
               options={{ title: "Pagamento Pix" }}
             />
             <Stack.Screen
               name="DespesasFixas"
-              component={DespesasFixas}
+              component={FixedExpenses}
               options={{ title: "Despesas Fixas" }}
             />
           </>
@@ -169,16 +169,16 @@ export default function Rotas() {
           name="Caixa"
           component={Sales}
           options={{
-            title: isSessaoQrAtiva
-              ? sessaoQr?.nomeCaixa || "Caixa Vendas"
+            title: isQrSessionActive
+              ? qrSession?.nomeCaixa || "Caixa Vendas"
               : "Caixa Vendas",
-            headerRight: isSessaoQrAtiva
+            headerRight: isQrSessionActive
               ? () => (
                   <TouchableOpacity
-                    onPress={sairSessaoQr}
+                    onPress={signOutQrSession}
                     hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                   >
-                    <AppText variant="medium" style={{ color: principal }}>
+                    <AppText variant="medium" style={{ color: brand }}>
                       Sair
                     </AppText>
                   </TouchableOpacity>
