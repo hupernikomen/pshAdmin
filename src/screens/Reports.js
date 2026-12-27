@@ -11,77 +11,77 @@ import {
 
 import { useTheme, useFocusEffect } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Ionicons from "react-native-vector-icons/Ionicons";
+import { Calendar, Copy, Eye, Link, LockOpen, QrCode, Trash } from "lucide-react-native";
 import QRCode from "react-native-qrcode-svg";
 import { useAuth } from "../context/AuthContext";
 import { useAppAlert } from "../context/AlertContext";
 import Load from "../componentes/Load";
-import SeletorMesAno from "../componentes/SeletorMesAno";
+import MonthYearPicker from "../componentes/MonthYearPicker";
 import AppText from "../componentes/AppText";
-import { gerarRelatorioPDFBytes } from "../utils/relatorioPdf";
-import { mesclarPdfs } from "../domain/mesclarPdfs";
-import { chaveMes, indiceMesChave } from "../domain/chaveMes";
-import { calcularCaixinhasAteData } from "../domain/caixinhasRegras";
-import { avaliarStatusRelatorioIgreja } from "../domain/planoRegras";
-import { useFinanceiro } from "../context/FinanceiroContext";
-import { useIgreja } from "../context/IgrejaContext";
-import { usePreferencias } from "../context/PreferenciasContext";
+import { generateReportPdfBytes } from "../utils/reportPdf";
+import { mergePdfs } from "../domain/mergePdfs";
+import { monthKey, monthKeyIndex } from "../domain/monthKey";
+import { calculateCashBoxesUntilDate } from "../domain/cashBoxRules";
+import { evaluateChurchReportStatus } from "../domain/planRules";
+import { useFinancial } from "../context/FinancialContext";
+import { useChurch } from "../context/ChurchContext";
+import { usePreferences } from "../context/PreferencesContext";
 import {
-  seedSaldoInicial,
-  realizadoNoIntervalo,
-  acumuladoAte,
-  montarHistoricoPeriodo,
-  formatarMensagemStatusRelatorio,
-} from "../services/reports_srv";
+  seedInitialBalance,
+  realizedInRange,
+  accumulatedUntil,
+  buildPeriodHistory,
+  formatReportStatusMessage,
+} from "../services/reportsService";
 import {
-  BACKEND_VISUALIZACAO_URL,
-  abrirRelatorioPdf,
-  criarPartilha,
-  listarPartilhas,
-  excluirPartilha,
-} from "../services/relatorioCompartilhadoService";
-import { MESES } from "../constants/meses";
+  REPORT_VIEWER_BACKEND_URL,
+  openReportPdf,
+  createShare,
+  listShares,
+  deleteShare,
+} from "../services/sharedReportService";
+import { MONTHS } from "../constants/months";
 
 // Formata a chave "AAAA-MM" como "MM/AAAA" para exibição.
-function formatarChaveMes(chave) {
-  if (typeof chave !== "string" || chave.length !== 7) return chave || "";
-  return `${chave.slice(5, 7)}/${chave.slice(0, 4)}`;
+function formatMonthKey(key) {
+  if (typeof key !== "string" || key.length !== 7) return key || "";
+  return `${key.slice(5, 7)}/${key.slice(0, 4)}`;
 }
 
-function CabecalhoRelatorio({ titulo = "Relatórios", paddingTop, text }) {
+function ReportHeader({ title = "Relatórios", paddingTop, text }) {
   return (
-    <View style={[styles.topoCustom, { paddingTop }]}>
-      <AppText variant="bold" style={[styles.topoTitulo, { color: text }]}>
-        {titulo}
+    <View style={[styles.customHeader, { paddingTop }]}>
+      <AppText variant="bold" style={[styles.headerTitle, { color: text }]}>
+        {title}
       </AppText>
     </View>
   );
 }
 
 export default function Reports({ navigation }) {
-  const { dadosFinancas, caixinhas, financasProntas, formatoMoeda } =
-    useFinanceiro();
-  const { igrejaAtiva } = useIgreja();
-  const { ocultarNomesDoadores } = usePreferencias();
+  const { financeData, cashBoxes, financesReady, currencyFormatter } =
+    useFinancial();
+  const { activeChurch } = useChurch();
+  const { hideDonorNames } = usePreferences();
 
   const { showAlert } = useAppAlert();
-  const { user, authPronto } = useAuth();
+  const { user, authReady } = useAuth();
   const { colors, dark } = useTheme();
   const insets = useSafeAreaInsets();
 
-  const agora = new Date();
-  const [mesesSelecionados, setMesesSelecionados] = useState(() => [
-    chaveMes(agora),
+  const now = new Date();
+  const [selectedMonths, setSelectedMonths] = useState(() => [
+    monthKey(now),
   ]);
-  const [anoCalendario, setAnoCalendario] = useState(agora.getFullYear());
-  const [gerando, setGerando] = useState(false);
-  const [partilhaAtual, setPartilhaAtual] = useState(null);
-  const [partilhas, setPartilhas] = useState([]);
-  const [carregandoLista, setCarregandoLista] = useState(false);
+  const [calendarYear, setCalendarYear] = useState(now.getFullYear());
+  const [generating, setGenerating] = useState(false);
+  const [currentShare, setCurrentShare] = useState(null);
+  const [shares, setShares] = useState([]);
+  const [loadingList, setLoadingList] = useState(false);
   const [qrModal, setQrModal] = useState(null);
 
-  const principal = colors.principal || colors.primary || "#65C556";
-  const bloqueadoCorBotao = "#E5A91C";
+  const brand = colors.brand || colors.primary || "#65C556";
+  const blockedButtonColor = "#E5A91C";
   const muted = colors.muted || (dark ? "#8e959e" : "#9aa0a6");
   const card = colors.card || (dark ? "#181a1d" : "#ffffff");
   const bg = colors.background;
@@ -89,132 +89,132 @@ export default function Reports({ navigation }) {
   const text = colors.text;
   const danger = "#D32F2F";
 
-  const igrejaId = igrejaAtiva?.id || null;
-  const temPartilhaAtiva = partilhas.length > 0;
+  const churchId = activeChurch?.id || null;
+  const hasActiveShare = shares.length > 0;
 
-  const statusRelatorio = useMemo(
-    () => avaliarStatusRelatorioIgreja(igrejaAtiva),
-    [igrejaAtiva]
+  const reportStatus = useMemo(
+    () => evaluateChurchReportStatus(activeChurch),
+    [activeChurch]
   );
-  const relatorioBloqueado = !statusRelatorio.liberado;
+  const reportBlocked = !reportStatus.released;
 
-  const mensagemStatus = useMemo(
-    () => formatarMensagemStatusRelatorio(statusRelatorio),
-    [statusRelatorio]
+  const statusMessage = useMemo(
+    () => formatReportStatusMessage(reportStatus),
+    [reportStatus]
   );
 
-  const ocultarDizimistasNoRelatorio = useMemo(() => {
-    const flagIgreja = igrejaAtiva?.privacidade?.ocultarNomesDoadores;
-    if (typeof flagIgreja === "boolean") return flagIgreja;
-    if (typeof ocultarNomesDoadores === "boolean") return ocultarNomesDoadores;
+  const hideDonorsInReport = useMemo(() => {
+    const churchFlag = activeChurch?.privacidade?.ocultarNomesDoadores;
+    if (typeof churchFlag === "boolean") return churchFlag;
+    if (typeof hideDonorNames === "boolean") return hideDonorNames;
     return true;
-  }, [igrejaAtiva?.privacidade?.ocultarNomesDoadores, ocultarNomesDoadores]);
+  }, [activeChurch?.privacidade?.ocultarNomesDoadores, hideDonorNames]);
 
-  const montarDadosDoMes = useCallback(
-    (chave) => {
-      const ano = Number(String(chave || "").slice(0, 4));
-      const mes = indiceMesChave(chave);
-      const intervalo = {
-        ini: new Date(ano, mes, 1, 0, 0, 0, 0).getTime(),
-        fim: new Date(ano, mes + 1, 0, 23, 59, 59, 999).getTime(),
+  const buildMonthData = useCallback(
+    (key) => {
+      const year = Number(String(key || "").slice(0, 4));
+      const month = monthKeyIndex(key);
+      const interval = {
+        ini: new Date(year, month, 1, 0, 0, 0, 0).getTime(),
+        fim: new Date(year, month + 1, 0, 23, 59, 59, 999).getTime(),
       };
-      const lista = dadosFinancas || [];
-      const historicoPeriodo = montarHistoricoPeriodo(
-        lista,
-        intervalo.ini,
-        intervalo.fim
+      const list = financeData || [];
+      const periodHistory = buildPeriodHistory(
+        list,
+        interval.ini,
+        interval.fim
       );
-      const caixinhasList = calcularCaixinhasAteData(
-        caixinhas || [],
-        lista,
-        intervalo.fim
+      const cashBoxesList = calculateCashBoxesUntilDate(
+        cashBoxes || [],
+        list,
+        interval.fim
       );
-      const seed = seedSaldoInicial(lista, igrejaAtiva);
-      const saldoAnterior = acumuladoAte(lista, seed, intervalo.ini - 1);
-      const mov = realizadoNoIntervalo(lista, intervalo.ini, intervalo.fim);
-      const saldoAtual = Number(
-        (saldoAnterior + mov.entradas - mov.saidas).toFixed(2)
+      const seed = seedInitialBalance(list, activeChurch);
+      const previousBalance = accumulatedUntil(list, seed, interval.ini - 1);
+      const movement = realizedInRange(list, interval.ini, interval.fim);
+      const currentBalance = Number(
+        (previousBalance + movement.income - movement.expenses).toFixed(2)
       );
-      const resumo = {
-        ...mov,
-        saldoAnterior,
-        saldoAtual,
-        saldo: Number((mov.entradas - mov.saidas).toFixed(2)),
+      const summary = {
+        ...movement,
+        previousBalance: previousBalance,
+        currentBalance: currentBalance,
+        balance: Number((movement.income - movement.expenses).toFixed(2)),
       };
       return {
-        resumo,
-        historicoPeriodo,
-        caixinhasList,
-        labelPeriodo: `${MESES[mes]} de ${ano}`,
+        resumo: summary,
+        historicoPeriodo: periodHistory,
+        caixinhasList: cashBoxesList,
+        labelPeriodo: `${MONTHS[month]} de ${year}`,
       };
     },
-    [dadosFinancas, caixinhas, igrejaAtiva]
+    [financeData, cashBoxes, activeChurch]
   );
 
-  const carregarPartilhas = useCallback(async () => {
-    if (!igrejaId) return;
-    setCarregandoLista(true);
+  const loadShares = useCallback(async () => {
+    if (!churchId) return;
+    setLoadingList(true);
     try {
-      const lista = await listarPartilhas(igrejaId);
-      setPartilhas(lista);
+      const list = await listShares(churchId);
+      setShares(list);
     } catch (e) {
       console.error("ERRO listar partilhas:", e);
     } finally {
-      setCarregandoLista(false);
+      setLoadingList(false);
     }
-  }, [igrejaId]);
+  }, [churchId]);
 
   useFocusEffect(
     useCallback(() => {
-      carregarPartilhas();
-    }, [carregarPartilhas])
+      loadShares();
+    }, [loadShares])
   );
 
-  function onToggleMes(ano, indiceMes) {
-    const chave = chaveMes(new Date(ano, indiceMes, 1));
-    if (!chave) return;
-    setMesesSelecionados((prev) =>
-      prev.includes(chave)
-        ? prev.filter((c) => c !== chave)
-        : [...prev, chave].sort()
+  function onToggleMonth(year, monthIndex) {
+    const key = monthKey(new Date(year, monthIndex, 1));
+    if (!key) return;
+    setSelectedMonths((prev) =>
+      prev.includes(key)
+        ? prev.filter((c) => c !== key)
+        : [...prev, key].sort()
     );
   }
 
-  const resumoSelecao = useMemo(() => {
-    if (mesesSelecionados.length === 0) return "Selecione os meses";
-    if (mesesSelecionados.length <= 2)
-      return [...mesesSelecionados].sort().map(formatarChaveMes).join(", ");
-    return `${mesesSelecionados.length} meses selecionados`;
-  }, [mesesSelecionados]);
+  const selectionSummary = useMemo(() => {
+    if (selectedMonths.length === 0) return "Selecione os meses";
+    if (selectedMonths.length <= 2)
+      return [...selectedMonths].sort().map(formatMonthKey).join(", ");
+    return `${selectedMonths.length} meses selecionados`;
+  }, [selectedMonths]);
 
-  const totalRegistrosSelecionados = useMemo(
+  const selectedRecordsTotal = useMemo(
     () =>
-      mesesSelecionados.reduce(
-        (acc, chave) => acc + montarDadosDoMes(chave).historicoPeriodo.length,
+      selectedMonths.reduce(
+        (acc, key) => acc + buildMonthData(key).historicoPeriodo.length,
         0
       ),
-    [mesesSelecionados, montarDadosDoMes]
+    [selectedMonths, buildMonthData]
   );
 
-  function urlDaPartilha(partilha) {
-    if (!BACKEND_VISUALIZACAO_URL) return "";
-    return `${BACKEND_VISUALIZACAO_URL}/${partilha.shareId}`;
+  function shareUrl(share) {
+    if (!REPORT_VIEWER_BACKEND_URL) return "";
+    return `${REPORT_VIEWER_BACKEND_URL}/${share.shareId}`;
   }
 
-  function abrirQrPartilha(partilha) {
-    const url = urlDaPartilha(partilha);
+  function openShareQr(share) {
+    const url = shareUrl(share);
     if (!url) {
       showAlert({
         title: "URL não configurada",
         message:
-          "A URL de visualização ainda não foi configurada. Cole a URL pública da função verRelatorio em BACKEND_VISUALIZACAO_URL (src/services/relatorioCompartilhadoService.js).",
+          "A URL de visualização ainda não foi configurada. Cole a URL pública da função verRelatorio em REPORT_VIEWER_BACKEND_URL (src/services/sharedReportService.js).",
       });
       return;
     }
-    setQrModal({ url, meses: partilha.meses || [] });
+    setQrModal({ url, meses: share.meses || [] });
   }
 
-  function copiarLink(url) {
+  function copyLink(url) {
     if (!url) return;
     try {
       const Clipboard =
@@ -235,30 +235,30 @@ export default function Reports({ navigation }) {
   // usado pela partilha e pela visualização: um PDF por mês, na mesma
   // ordem, com os mesmos parâmetros. Não cria partilha nem toca no
   // Firestore/Storage — só devolve os bytes.
-  async function gerarPdfMesesSelecionados() {
-    const mesesOrdenados = [...mesesSelecionados].sort();
+  async function generateSelectedMonthsPdf() {
+    const sortedMonths = [...selectedMonths].sort();
     const pdfs = [];
-    for (const chave of mesesOrdenados) {
-      const dadosMes = montarDadosDoMes(chave);
-      const bytes = await gerarRelatorioPDFBytes({
-        nomeIgreja: igrejaAtiva?.nome || "Tesouraria",
-        labelPeriodo: dadosMes.labelPeriodo,
-        resumo: dadosMes.resumo,
-        historicoPeriodo: dadosMes.historicoPeriodo,
-        dadosFinancas,
-        caixinhasList: dadosMes.caixinhasList,
-        formatoMoeda,
-        nomeTesoureiro: user?.displayName || user?.email || "Tesoureiro",
-        ocultarNomesDoadores: ocultarDizimistasNoRelatorio,
+    for (const key of sortedMonths) {
+      const monthData = buildMonthData(key);
+      const bytes = await generateReportPdfBytes({
+        churchName: activeChurch?.nome || "Tesouraria",
+        periodLabel: monthData.labelPeriodo,
+        summary: monthData.resumo,
+        periodHistory: monthData.historicoPeriodo,
+        financeData,
+        cashBoxesList: monthData.caixinhasList,
+        currencyFormatter,
+        treasurerName: user?.displayName || user?.email || "Tesoureiro",
+        hideDonorNames: hideDonorsInReport,
       });
       pdfs.push(bytes);
     }
-    const pdfFinal = await mesclarPdfs(pdfs);
-    return { pdfFinal, mesesOrdenados };
+    const finalPdf = await mergePdfs(pdfs);
+    return { finalPdf, sortedMonths };
   }
 
-  async function gerarPartilha() {
-    if (mesesSelecionados.length === 0) {
+  async function generateShare() {
+    if (selectedMonths.length === 0) {
       showAlert({
         title: "Selecione um mês",
         message: "Escolha ao menos um mês para gerar o relatório.",
@@ -266,7 +266,7 @@ export default function Reports({ navigation }) {
       return null;
     }
 
-    if (partilhas.length > 0) {
+    if (shares.length > 0) {
       showAlert({
         title: "Você já tem um link ativo",
         message:
@@ -275,20 +275,20 @@ export default function Reports({ navigation }) {
       return null;
     }
 
-    setGerando(true);
+    setGenerating(true);
     try {
-      const { pdfFinal, mesesOrdenados } =
-        await gerarPdfMesesSelecionados();
-      const nova = await criarPartilha({
-        igrejaId,
-        criadoPor: user?.uid || null,
-        meses: mesesOrdenados,
-        pdfBytes: pdfFinal,
+      const { finalPdf, sortedMonths } =
+        await generateSelectedMonthsPdf();
+      const newShare = await createShare({
+        churchId,
+        createdBy: user?.uid || null,
+        months: sortedMonths,
+        pdfBytes: finalPdf,
       });
-      const partilhaCriada = { ...nova, meses: mesesOrdenados };
-      setPartilhaAtual(partilhaCriada);
-      await carregarPartilhas();
-      return partilhaCriada;
+      const createdShare = { ...newShare, meses: sortedMonths };
+      setCurrentShare(createdShare);
+      await loadShares();
+      return createdShare;
     } catch (e) {
       console.error("ERRO partilha:", e);
       showAlert({
@@ -299,15 +299,15 @@ export default function Reports({ navigation }) {
       });
       return null;
     } finally {
-      setGerando(false);
+      setGenerating(false);
     }
   }
 
   // Visualizar: abre o PDF direto no visualizador do sistema, sem criar
   // partilha e sem consumir a vaga do 1 link — por isso não passa pela
   // guarda de `partilhas.length` e fica sempre disponível.
-  async function onVisualizar() {
-    if (mesesSelecionados.length === 0) {
+  async function onPreview() {
+    if (selectedMonths.length === 0) {
       showAlert({
         title: "Selecione um mês",
         message: "Escolha ao menos um mês para gerar o relatório.",
@@ -315,13 +315,13 @@ export default function Reports({ navigation }) {
       return;
     }
 
-    setGerando(true);
+    setGenerating(true);
     try {
-      const { pdfFinal } = await gerarPdfMesesSelecionados();
+      const { finalPdf } = await generateSelectedMonthsPdf();
       // O uid vai para o fallback na web: se o aparelho não tiver
       // visualizador de PDF, o arquivo sobe para um caminho fixo por
       // usuário no Storage e abre no navegador.
-      await abrirRelatorioPdf(pdfFinal, user?.uid);
+      await openReportPdf(finalPdf, user?.uid);
     } catch (e) {
       console.error("ERRO visualizar:", e);
       showAlert({
@@ -331,52 +331,52 @@ export default function Reports({ navigation }) {
           "O relatório não foi aberto. Tente novamente; se o problema continuar, feche e abra o aplicativo e tente de novo.",
       });
     } finally {
-      setGerando(false);
+      setGenerating(false);
     }
   }
 
-  async function onCompartilharLink() {
-    const nova = await gerarPartilha();
-    if (nova) copiarLink(nova.url);
+  async function onShareLink() {
+    const newShare = await generateShare();
+    if (newShare) copyLink(newShare.url);
   }
 
-  async function onCompartilharQr() {
-    const nova = await gerarPartilha();
-    if (nova) setQrModal({ url: nova.url, meses: nova.meses || [] });
+  async function onShareQr() {
+    const newShare = await generateShare();
+    if (newShare) setQrModal({ url: newShare.url, meses: newShare.meses || [] });
   }
 
-  function pedirExcluirPartilha(partilha) {
-    const mesesTexto = (partilha.meses || [])
-      .map(formatarChaveMes)
+  function requestDeleteShare(share) {
+    const monthsText = (share.meses || [])
+      .map(formatMonthKey)
       .join(", ");
     showAlert({
       title: "Excluir exibição",
-      message: `O link do relatório (${mesesTexto || "sem meses"}) deixará de funcionar imediatamente. Quem já abriu a página não conseguirá mais ver o relatório.`,
+      message: `O link do relatório (${monthsText || "sem meses"}) deixará de funcionar imediatamente. Quem já abriu a página não conseguirá mais ver o relatório.`,
       buttons: [
         { text: "Cancelar", style: "cancel" },
         {
           text: "Excluir exibição",
           style: "destructive",
-          onPress: () => excluirConfirmado(partilha),
+          onPress: () => deleteShareConfirmed(share),
         },
       ],
     });
   }
 
-  async function excluirConfirmado(partilha) {
+  async function deleteShareConfirmed(share) {
     try {
-      await excluirPartilha(partilha);
-      if (partilhaAtual?.shareId === partilha.shareId) {
-        setPartilhaAtual(null);
+      await deleteShare(share);
+      if (currentShare?.shareId === share.shareId) {
+        setCurrentShare(null);
       }
       if (
         qrModal &&
-        partilha.shareId &&
-        qrModal.url.endsWith(`/${partilha.shareId}`)
+        share.shareId &&
+        qrModal.url.endsWith(`/${share.shareId}`)
       ) {
         setQrModal(null);
       }
-      await carregarPartilhas();
+      await loadShares();
     } catch (e) {
       console.error("ERRO excluir partilha:", e);
       showAlert({
@@ -387,11 +387,11 @@ export default function Reports({ navigation }) {
     }
   }
 
-  const topPaddingHeader = Math.max(insets.top, 10) + 8;
+  const topHeaderPadding = Math.max(insets.top, 10) + 8;
 
-  if (!authPronto) return <Load />;
-  if (!financasProntas && !(dadosFinancas || []).length) return <Load />;
-  if (gerando) return <Load />;
+  if (!authReady) return <Load />;
+  if (!financesReady && !(financeData || []).length) return <Load />;
+  if (generating) return <Load />;
 
   return (
     <View style={[styles.container, { backgroundColor: bg }]}>
@@ -399,62 +399,62 @@ export default function Reports({ navigation }) {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.content}
       >
-        <CabecalhoRelatorio
-          titulo="Relatórios"
-          paddingTop={topPaddingHeader}
+        <ReportHeader
+          title="Relatórios"
+          paddingTop={topHeaderPadding}
           text={text}
         />
 
         {/* Calendário e ações */}
         <View style={[styles.block, { backgroundColor: card }]}>
-          <SeletorMesAno
-            multiplo
-            ano={anoCalendario}
-            onChangeAno={setAnoCalendario}
-            mesesSelecionados={mesesSelecionados}
-            onToggleMes={onToggleMes}
+          <MonthYearPicker
+            multiple
+            year={calendarYear}
+            onChangeYear={setCalendarYear}
+            selectedMonths={selectedMonths}
+            onToggleMonth={onToggleMonth}
           />
 
-          <View style={[styles.filtroAtivo, { borderTopColor: hair }]}>
-            <Ionicons name="calendar-outline" size={14} color={muted} />
+          <View style={[styles.activeFilter, { borderTopColor: hair }]}>
+            <Calendar size={14} color={muted} strokeWidth={1.75} />
             <AppText
               variant="regular"
-              style={[styles.filtroAtivoText, { color: muted }]}
+              style={[styles.activeFilterText, { color: muted }]}
               numberOfLines={1}
             >
-              {resumoSelecao}
+              {selectionSummary}
             </AppText>
             <AppText
               variant="medium"
-              style={[styles.filtroQtd, { color: muted }]}
+              style={[styles.filterCount, { color: muted }]}
             >
-              {totalRegistrosSelecionados} reg.
+              {selectedRecordsTotal} reg.
             </AppText>
           </View>
 
-          {relatorioBloqueado ? (
+          {reportBlocked ? (
             <>
               <TouchableOpacity
                 style={[
-                  styles.pdfBtn,
-                  { backgroundColor: bloqueadoCorBotao },
-                  gerando && { opacity: 0.75 },
+                  styles.pdfButton,
+                  { backgroundColor: blockedButtonColor },
+                  generating && { opacity: 0.75 },
                 ]}
                 onPress={() => navigation.navigate("Paywall")}
-                disabled={gerando}
+                disabled={generating}
                 activeOpacity={0.85}
               >
-                <Ionicons name="lock-open-outline" size={20} color="#fff" />
-                <AppText variant="bold" style={styles.pdfBtnText}>
+                <LockOpen size={20} color="#fff" strokeWidth={1.75} />
+                <AppText variant="bold" style={styles.pdfButtonText}>
                   Liberar Relatório
                 </AppText>
               </TouchableOpacity>
 
               <AppText
                 variant="regular"
-                style={[styles.mensagemStatus, { color: muted }]}
+                style={[styles.statusMessage, { color: muted }]}
               >
-                {mensagemStatus}
+                {statusMessage}
               </AppText>
             </>
           ) : (
@@ -466,71 +466,71 @@ export default function Reports({ navigation }) {
                   não cria partilha e fica sempre normal. */}
               <View
                 style={[
-                  styles.barraAcoes,
+                  styles.actionsBar,
                   { backgroundColor: card, borderColor: hair },
                 ]}
               >
                 <TouchableOpacity
                   style={[
-                    styles.acaoCelula,
-                    (gerando || temPartilhaAtiva) && { opacity: 0.45 },
+                    styles.actionCell,
+                    (generating || hasActiveShare) && { opacity: 0.45 },
                   ]}
-                  onPress={onCompartilharLink}
-                  disabled={gerando}
+                  onPress={onShareLink}
+                  disabled={generating}
                   activeOpacity={0.7}
                   accessibilityLabel="Compartilhar por link"
                 >
-                  <Ionicons name="link-outline" size={22} color={principal} />
+                  <Link size={22} color={brand} strokeWidth={1.75} />
                   <AppText
                     variant="medium"
-                    style={[styles.acaoRotulo, { color: principal }]}
+                    style={[styles.actionLabel, { color: brand }]}
                   >
                     Link
                   </AppText>
                 </TouchableOpacity>
 
                 <View
-                  style={[styles.divisorAcoes, { backgroundColor: hair }]}
+                  style={[styles.actionsDivider, { backgroundColor: hair }]}
                 />
 
                 <TouchableOpacity
                   style={[
-                    styles.acaoCelula,
-                    (gerando || temPartilhaAtiva) && { opacity: 0.45 },
+                    styles.actionCell,
+                    (generating || hasActiveShare) && { opacity: 0.45 },
                   ]}
-                  onPress={onCompartilharQr}
-                  disabled={gerando}
+                  onPress={onShareQr}
+                  disabled={generating}
                   activeOpacity={0.7}
                   accessibilityLabel="Compartilhar por QR code"
                 >
-                  <Ionicons
-                    name="qr-code-outline"
+                  <QrCode
                     size={22}
                     color={text}
+                   strokeWidth={1.75}
                   />
                   <AppText
                     variant="medium"
-                    style={[styles.acaoRotulo, { color: text }]}
+                    style={[styles.actionLabel, { color: text }]}
                   >
                     QR Code
                   </AppText>
                 </TouchableOpacity>
 
                 <View
-                  style={[styles.divisorAcoes, { backgroundColor: hair }]}
+                  style={[styles.actionsDivider, { backgroundColor: hair }]}
                 />
 
                 <TouchableOpacity
-                  style={styles.acaoCelula}
-                  onPress={onVisualizar}
-                  disabled={gerando}
+                  style={styles.actionCell}
+                  onPress={onPreview}
+                  disabled={generating}
                   activeOpacity={0.7}
                   accessibilityLabel="Visualizar relatório em PDF"
                 >
-                  <Ionicons name="eye-outline" size={22} color={text} />
+                  <Eye size={22} color={text} strokeWidth={1.75} />
                   <AppText
                     variant="medium"
-                    style={[styles.acaoRotulo, { color: text }]}
+                    style={[styles.actionLabel, { color: text }]}
                   >
                     Visualizar
                   </AppText>
@@ -539,11 +539,11 @@ export default function Reports({ navigation }) {
 
               <AppText
                 variant="regular"
-                style={[styles.mensagemStatus, { color: muted }]}
+                style={[styles.statusMessage, { color: muted }]}
               >
-                {temPartilhaAtiva
+                {hasActiveShare
                   ? "Já há um link ativo. Exclua-o abaixo para gerar outro."
-                  : mensagemStatus}
+                  : statusMessage}
               </AppText>
             </>
           )}
@@ -554,21 +554,21 @@ export default function Reports({ navigation }) {
             exclusão continua limitada pelas regras do Firestore — só o
             criador da igreja ou quem criou a partilha. */}
         <View style={[styles.block, { backgroundColor: card }]}>
-            <View style={styles.secaoHeader}>
+            <View style={styles.sectionHeader}>
               <AppText
                 variant="medium"
-                style={[styles.secaoTitulo, { color: text }]}
+                style={[styles.sectionTitle, { color: text }]}
               >
                 Exibições ativas
               </AppText>
-              {temPartilhaAtiva && (
-                <View style={styles.ativoRow}>
+              {hasActiveShare && (
+                <View style={styles.activeRow}>
                   <View
-                    style={[styles.ativoDot, { backgroundColor: principal }]}
+                    style={[styles.activeDot, { backgroundColor: brand }]}
                   />
                   <AppText
                     variant="regular"
-                    style={[styles.ativoLabel, { color: principal }]}
+                    style={[styles.activeLabel, { color: brand }]}
                   >
                     Ativo
                   </AppText>
@@ -576,38 +576,38 @@ export default function Reports({ navigation }) {
               )}
             </View>
 
-            {carregandoLista && partilhas.length === 0 ? (
+            {loadingList && shares.length === 0 ? (
               <ActivityIndicator
-                color={principal}
+                color={brand}
                 style={{ marginVertical: 14 }}
               />
-            ) : partilhas.length === 0 ? (
+            ) : shares.length === 0 ? (
               <AppText
                 variant="regular"
-                style={[styles.vazioTexto, { color: muted }]}
+                style={[styles.emptyText, { color: muted }]}
               >
                 Nenhum relatório compartilhado no momento.
               </AppText>
             ) : (
-              partilhas.map((p) => (
+              shares.map((p) => (
                 <View
                   key={p.shareId}
-                  style={[styles.partilhaLinha, { borderTopColor: hair }]}
+                  style={[styles.shareRow, { borderTopColor: hair }]}
                 >
                   <TouchableOpacity
-                    style={styles.partilhaToque}
-                    onPress={() => abrirQrPartilha(p)}
+                    style={styles.shareTouch}
+                    onPress={() => openShareQr(p)}
                     activeOpacity={0.65}
                   >
                     <AppText
                       variant="medium"
-                      style={[styles.partilhaMeses, { color: text }]}
+                      style={[styles.shareMonths, { color: text }]}
                     >
-                      {(p.meses || []).map(formatarChaveMes).join(", ")}
+                      {(p.meses || []).map(formatMonthKey).join(", ")}
                     </AppText>
                     <AppText
                       variant="regular"
-                      style={[styles.partilhaData, { color: muted }]}
+                      style={[styles.shareDate, { color: muted }]}
                     >
                       {p.criadoEm
                         ? new Date(p.criadoEm).toLocaleString("pt-BR", {
@@ -621,20 +621,20 @@ export default function Reports({ navigation }) {
                     </AppText>
                   </TouchableOpacity>
 
-                  <View style={styles.acoesLinha}>
+                  <View style={styles.actionsRow}>
                     <TouchableOpacity
-                      onPress={() => copiarLink(urlDaPartilha(p))}
+                      onPress={() => copyLink(shareUrl(p))}
                       hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
                       accessibilityLabel="Copiar link"
                     >
-                      <Ionicons name="copy-outline" size={19} color={muted} />
+                      <Copy size={19} color={muted} strokeWidth={1.75} />
                     </TouchableOpacity>
                     <TouchableOpacity
-                      onPress={() => pedirExcluirPartilha(p)}
+                      onPress={() => requestDeleteShare(p)}
                       hitSlop={{ top: 10, bottom: 10, left: 8, right: 6 }}
                       accessibilityLabel="Excluir exibição"
                     >
-                      <Ionicons name="trash-outline" size={19} color={danger} />
+                      <Trash size={19} color={danger} strokeWidth={1.75} />
                     </TouchableOpacity>
                   </View>
                 </View>
@@ -660,54 +660,54 @@ export default function Reports({ navigation }) {
           >
             <AppText
               variant="bold"
-              style={[styles.modalTitulo, { color: text }]}
+              style={[styles.modalTitle, { color: text }]}
             >
               QR code
             </AppText>
             <AppText
               variant="regular"
-              style={[styles.qrMeses, { color: muted }]}
+              style={[styles.qrMonths, { color: muted }]}
             >
-              {(qrModal?.meses || []).map(formatarChaveMes).join(", ")}
+              {(qrModal?.meses || []).map(formatMonthKey).join(", ")}
             </AppText>
             {qrModal?.url ? (
               <View style={styles.qrWrap}>
-                <View style={styles.qrBoxBranco}>
+                <View style={styles.whiteQrBox}>
                   <QRCode value={qrModal.url} size={210} quietZone={6} />
                 </View>
               </View>
             ) : null}
             <AppText
               variant="regular"
-              style={[styles.urlTexto, { color: muted }]}
+              style={[styles.urlText, { color: muted }]}
               numberOfLines={1}
               ellipsizeMode="middle"
             >
               {qrModal?.url || ""}
             </AppText>
-            <View style={styles.modalBotoes}>
+            <View style={styles.modalButtons}>
               <TouchableOpacity
-                style={[styles.modalBtnFantasma, { borderColor: hair }]}
+                style={[styles.modalGhostButton, { borderColor: hair }]}
                 onPress={() => setQrModal(null)}
                 activeOpacity={0.7}
               >
                 <AppText
                   variant="medium"
-                  style={[styles.modalBtnFantasmaTexto, { color: muted }]}
+                  style={[styles.modalGhostButtonText, { color: muted }]}
                 >
                   Fechar
                 </AppText>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[
-                  styles.modalBtnConfirmar,
-                  { backgroundColor: principal },
+                  styles.modalConfirmButton,
+                  { backgroundColor: brand },
                 ]}
-                onPress={() => copiarLink(qrModal?.url)}
+                onPress={() => copyLink(qrModal?.url)}
                 activeOpacity={0.85}
               >
-                <Ionicons name="copy-outline" size={18} color="#fff" />
-                <AppText variant="bold" style={styles.modalBtnConfirmarTexto}>
+                <Copy size={18} color="#fff" strokeWidth={1.75} />
+                <AppText variant="bold" style={styles.modalConfirmButtonText}>
                   Copiar link
                 </AppText>
               </TouchableOpacity>
@@ -725,10 +725,10 @@ const styles = StyleSheet.create({
     paddingBottom: 100,
     paddingHorizontal: 16,
   },
-  topoCustom: {
+  customHeader: {
     marginBottom: 16,
   },
-  topoTitulo: {
+  headerTitle: {
     fontSize: 21,
     letterSpacing: -0.3,
   },
@@ -737,7 +737,7 @@ const styles = StyleSheet.create({
     padding: 16,
     marginBottom: 14,
   },
-  filtroAtivo: {
+  activeFilter: {
     marginTop: 14,
     paddingTop: 12,
     borderTopWidth: StyleSheet.hairlineWidth,
@@ -745,14 +745,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 6,
   },
-  filtroAtivoText: {
+  activeFilterText: {
     flex: 1,
     fontSize: 13,
   },
-  filtroQtd: {
+  filterCount: {
     fontSize: 12,
   },
-  pdfBtn: {
+  pdfButton: {
     marginTop: 16,
     height: 50,
     borderRadius: 14,
@@ -761,7 +761,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 8,
   },
-  pdfBtnText: {
+  pdfButtonText: {
     color: "#fff",
     fontSize: 15,
   },
@@ -769,7 +769,7 @@ const styles = StyleSheet.create({
   // dentro do bloco, 3 células iguais, ícone acima do rótulo, divisores
   // finos entre as células. O fundo é o mesmo `card` do bloco — a borda
   // fina (cor do tema) é o que delimita o grupo.
-  barraAcoes: {
+  actionsBar: {
     marginTop: 16,
     flexDirection: "row",
     alignItems: "stretch",
@@ -777,48 +777,48 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     overflow: "hidden",
   },
-  acaoCelula: {
+  actionCell: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
     paddingVertical: 12,
     gap: 6,
   },
-  acaoRotulo: {
+  actionLabel: {
     fontSize: 13,
   },
-  divisorAcoes: {
+  actionsDivider: {
     width: StyleSheet.hairlineWidth,
     marginVertical: 12,
   },
-  mensagemStatus: {
+  statusMessage: {
     fontSize: 12,
     lineHeight: 17,
     marginTop: 12,
     textAlign: "center",
   },
-  secaoHeader: {
+  sectionHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
   },
-  secaoTitulo: {
+  sectionTitle: {
     fontSize: 15,
   },
-  ativoRow: {
+  activeRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
   },
-  ativoDot: {
+  activeDot: {
     width: 6,
     height: 6,
     borderRadius: 999,
   },
-  ativoLabel: {
+  activeLabel: {
     fontSize: 12,
   },
-  partilhaLinha: {
+  shareRow: {
     marginTop: 12,
     paddingTop: 12,
     borderTopWidth: StyleSheet.hairlineWidth,
@@ -826,23 +826,23 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 12,
   },
-  partilhaToque: {
+  shareTouch: {
     flex: 1,
     minWidth: 0,
   },
-  partilhaMeses: {
+  shareMonths: {
     fontSize: 15,
   },
-  partilhaData: {
+  shareDate: {
     fontSize: 12,
     marginTop: 2,
   },
-  acoesLinha: {
+  actionsRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 14,
   },
-  vazioTexto: {
+  emptyText: {
     fontSize: 13,
     marginTop: 10,
   },
@@ -859,11 +859,11 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     padding: 20,
   },
-  modalTitulo: {
+  modalTitle: {
     fontSize: 17,
     textAlign: "center",
   },
-  qrMeses: {
+  qrMonths: {
     fontSize: 13,
     textAlign: "center",
     marginTop: 4,
@@ -872,21 +872,21 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginVertical: 18,
   },
-  qrBoxBranco: {
+  whiteQrBox: {
     backgroundColor: "#fff",
     padding: 12,
     borderRadius: 16,
   },
-  urlTexto: {
+  urlText: {
     fontSize: 12,
     textAlign: "center",
   },
-  modalBotoes: {
+  modalButtons: {
     flexDirection: "row",
     gap: 10,
     marginTop: 18,
   },
-  modalBtnFantasma: {
+  modalGhostButton: {
     flex: 1,
     height: 44,
     borderRadius: 12,
@@ -894,10 +894,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  modalBtnFantasmaTexto: {
+  modalGhostButtonText: {
     fontSize: 14,
   },
-  modalBtnConfirmar: {
+  modalConfirmButton: {
     flex: 1,
     height: 44,
     borderRadius: 12,
@@ -906,7 +906,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 6,
   },
-  modalBtnConfirmarTexto: {
+  modalConfirmButtonText: {
     color: "#fff",
     fontSize: 14,
   },

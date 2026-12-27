@@ -13,53 +13,63 @@ import {
 } from "react-native";
 import { useNavigation, useTheme } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Ionicons from "react-native-vector-icons/Ionicons";
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Image,
+  Minus,
+  Pencil,
+  Plus,
+  Receipt,
+  X,
+} from "lucide-react-native";
 import RNFS from "react-native-fs";
 import { useAuth } from "../context/AuthContext";
 import { useAppAlert } from "../context/AlertContext";
 import Load from "../componentes/Load";
 import SwipeCard from "../componentes/SwipeCard";
-import ValorOculto from "../componentes/ValorOculto";
+import HiddenValue from "../componentes/HiddenValue";
 import AppText from "../componentes/AppText";
 
-import { useFinanceiro } from "../context/FinanceiroContext";
-import { useIgreja } from "../context/IgrejaContext";
-import { usePreferencias } from "../context/PreferenciasContext";
+import { useFinancial } from "../context/FinancialContext";
+import { useChurch } from "../context/ChurchContext";
+import { usePreferences } from "../context/PreferencesContext";
 
 import {
-  normalizarUri,
-  caminhoSemPrefixo,
-  textoOrigem,
-  montarLinhasHistorico,
-} from "../services/transactions_srv";
+  normalizeUri,
+  pathWithoutPrefix,
+  originText,
+  buildHistoryRows,
+} from "../services/transactionsService";
 
 // CORREÇÕES 6 e 12 — regras de edição num único lugar (registroEdit.js):
 // prazo de tempo (48h, do appConfig) e últimos N registros editáveis
 // (3, do appConfig). Nada de constante local nem função duplicada aqui.
 import {
-  podeEditarRegistro,
-  ehMovimentoCaixinha,
-  extrairTimestampRegistro,
-  obterIdsUltimosEditaveis,
-  getQuantidadeUltimosEditaveis,
-} from "../utils/registroEdit";
+  canEditRecord,
+  isCashBoxMovement,
+  extractRecordTimestamp,
+  getLatestEditableIds,
+  getLatestEditableCount,
+} from "../utils/recordEdit";
 
-const LOTE_HISTORICO = 15;
-const ATRASO_CARGA_MS = 3000;
+const HISTORY_BATCH = 15;
+const LOAD_DELAY_MS = 3000;
 const ZOOM_MIN = 1;
 const ZOOM_MAX = 4;
 const ZOOM_PASSO = 0.75;
 
-function limitarZoom(valor) {
-  return Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Number(valor.toFixed(2))));
+function clampZoom(amount) {
+  return Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Number(amount.toFixed(2))));
 }
 
-function limitarDeslocamento(valor, limite) {
+function clampOffset(amount, limite) {
   if (limite <= 0) return 0;
-  return Math.max(-limite, Math.min(limite, valor));
+  return Math.max(-limite, Math.min(limite, amount));
 }
 
-function formatarCondicaoPagamento(item, temParcelaDetalhada = false) {
+function formatPaymentCondition(item, temParcelaDetalhada = false) {
   if (item?.tipoMovimento === "entrada") {
     return item?.tipo || null;
   }
@@ -79,7 +89,7 @@ function formatarCondicaoPagamento(item, temParcelaDetalhada = false) {
   return null;
 }
 
-function formatarNaturezaDespesa(item) {
+function formatExpenseNature(item) {
   if (item?.tipoMovimento !== "saida") return null;
 
   const cat =
@@ -95,25 +105,25 @@ function formatarNaturezaDespesa(item) {
   return null;
 }
 
-function formatarFormaRecebimento(item) {
+function formatReceiptMethod(item) {
   if (item?.tipoMovimento !== "entrada") return null;
   const forma = String(item?.formaRecebimento || item?.raw?.formaRecebimento || "").trim();
   return forma || null;
 }
 
-function obterNomeResponsavelRegistro(item, contextoUsuario = {}) {
-  const { user, uid, ocultarNomesApp, ocultarNomesLeitores, isLeitor } =
-    contextoUsuario;
+function getRecordResponsibleName(item, userContext = {}) {
+  const { user, uid, hideNamesInApp, hideNamesFromFiscal, isFiscal } =
+    userContext;
 
   if (
     item?.ocultarDizimista ||
-    ocultarNomesApp ||
-    (isLeitor && ocultarNomesLeitores)
+    hideNamesInApp ||
+    (isFiscal && hideNamesFromFiscal)
   ) {
     return null;
   }
 
-  const candidatosNome = [
+  const nameCandidates = [
     item?.nomeUsuario,
     item?.usuarioNome,
     item?.criadoPorNome,
@@ -130,13 +140,13 @@ function obterNomeResponsavelRegistro(item, contextoUsuario = {}) {
     item?.raw?.nomeCriador,
   ];
 
-  for (const candidato of candidatosNome) {
-    if (typeof candidato === "string" && candidato.trim().length > 0) {
-      return candidato.trim();
+  for (const candidate of nameCandidates) {
+    if (typeof candidate === "string" && candidate.trim().length > 0) {
+      return candidate.trim();
     }
   }
 
-  const autorId =
+  const authorId =
     item?.idUsuario ||
     item?.usuarioId ||
     item?.criadoPor ||
@@ -146,14 +156,14 @@ function obterNomeResponsavelRegistro(item, contextoUsuario = {}) {
     item?.raw?.criadoPor ||
     item?.raw?.uid;
 
-  if (uid && autorId && autorId === uid && user?.displayName?.trim()) {
+  if (uid && authorId && authorId === uid && user?.displayName?.trim()) {
     return user.displayName.trim();
   }
 
   return null;
 }
 
-function obterDirecaoCaixinha(item) {
+function getCashBoxDirection(item) {
   const raw = String(
     item?.acaoCaixinha || item?.direcao || item?.acao || ""
   )
@@ -173,109 +183,109 @@ function obterDirecaoCaixinha(item) {
   return null;
 }
 
-function limparTituloCaixinha(item) {
-  const nomeCaixinha =
+function cleanCashBoxTitle(item) {
+  const cashBoxName =
     item?.nomeCaixinha || item?.caixinhaNome || item?.caixinha || null;
 
   if (!item?.descricao) {
-    return nomeCaixinha || "Movimento de caixinha";
+    return cashBoxName || "Movimento de caixinha";
   }
 
-  const limpo = String(item.descricao)
+  const clean = String(item.descricao)
     .replace(/^(retirada|guardado)\s*[·\-–—:]\s*/i, "")
     .trim();
 
   if (
-    !limpo ||
-    /^retirada\s+(da|de)\s+caixinha$/i.test(limpo) ||
-    /^guardado\s+(na|em)\s+caixinha$/i.test(limpo)
+    !clean ||
+    /^retirada\s+(da|de)\s+caixinha$/i.test(clean) ||
+    /^guardado\s+(na|em)\s+caixinha$/i.test(clean)
   ) {
-    return nomeCaixinha || "Movimento de caixinha";
+    return cashBoxName || "Movimento de caixinha";
   }
 
-  return limpo;
+  return clean;
 }
 
-function formatarSubtituloHistorico(item, formatoMoeda, contextoUsuario = {}) {
-  const dataStr = item.data
+function formatHistorySubtitle(item, currencyFormatter, userContext = {}) {
+  const dateStr = item.data
     ? new Date(item.data).toLocaleDateString("pt-BR")
     : "-";
 
-  const nomeResponsavel = obterNomeResponsavelRegistro(item, contextoUsuario);
-  const textoResponsavel = nomeResponsavel ? `${nomeResponsavel}` : null;
+  const responsibleName = getRecordResponsibleName(item, userContext);
+  const responsibleText = responsibleName ? `${responsibleName}` : null;
 
-  if (ehMovimentoCaixinha(item)) {
-    const nomeCaixinha =
+  if (isCashBoxMovement(item)) {
+    const cashBoxName =
       item.nomeCaixinha || item.caixinhaNome || item.caixinha || null;
 
-    const obsLimpa =
+    const cleanNotes =
       !item.ocultarDizimista && item.observacao
         ? String(item.observacao).trim().replace(/\n/g, " ")
         : null;
 
     return [
-      dataStr,
-      nomeCaixinha ? `Caixinha: ${nomeCaixinha}` : null,
+      dateStr,
+      cashBoxName ? `Caixinha: ${cashBoxName}` : null,
       "Sem impacto no saldo",
-      textoResponsavel,
-      obsLimpa,
+      responsibleText,
+      cleanNotes,
     ]
       .filter(Boolean)
       .join(" · ");
   }
 
-  const textoParcela =
+  const installmentText =
     item.parcelaNumero != null &&
     item.parcelaTotal != null &&
     item.parcelaTotal > 1
       ? `Parcela ${item.parcelaNumero}/${item.parcelaTotal}`
       : null;
 
-  const condicaoLabel = formatarCondicaoPagamento(item, Boolean(textoParcela));
-  const naturezaLabel = formatarNaturezaDespesa(item);
-  const formaRecebimentoLabel = formatarFormaRecebimento(item);
-  const origem = textoOrigem(item);
+  const conditionLabel = formatPaymentCondition(item, Boolean(installmentText));
+  const natureLabel = formatExpenseNature(item);
+  const receiptMethodLabel = formatReceiptMethod(item);
+  const origin = originText(item);
 
-  const temSaldoRegistrado =
+  const hasRecordedBalance =
     !item.ocultarDizimista &&
     typeof item.saldoAposRegistro === "number" &&
     Number.isFinite(item.saldoAposRegistro);
 
-  const textoSaldoMomento = temSaldoRegistrado
-    ? `Saldo: R$ ${formatoMoeda.format(item.saldoAposRegistro)}`
+  const balanceAtMomentText = hasRecordedBalance
+    ? `Saldo: R$ ${currencyFormatter.format(item.saldoAposRegistro)}`
     : null;
 
-  const mostrarObs = !item.ocultarDizimista && !!item.observacao;
-  const obsLimpa = mostrarObs
+  const showNotes = !item.ocultarDizimista && !!item.observacao;
+  const cleanNotes = showNotes
     ? String(item.observacao).trim().replace(/\n/g, " ")
     : null;
 
   return [
-    dataStr,
-    condicaoLabel,
-    naturezaLabel,
-    textoParcela,
-    formaRecebimentoLabel ? `Via ${formaRecebimentoLabel}` : null,
-    origem ? `Pago: ${origem}` : null,
-    textoSaldoMomento,
-    textoResponsavel,
-    obsLimpa,
+    dateStr,
+    conditionLabel,
+    natureLabel,
+    installmentText,
+    receiptMethodLabel ? `Via ${receiptMethodLabel}` : null,
+    origin ? `Pago: ${origin}` : null,
+    balanceAtMomentText,
+    responsibleText,
+    cleanNotes,
   ]
     .filter(Boolean)
     .join(" · ");
 }
 
-function CabecalhoHistorico({
+function HistoryHeader({
   titulo = "Histórico",
   paddingTop,
   colors,
 }) {
   return (
-    <View style={[styles.topoCustom, { paddingTop }]}>
-      <View style={styles.topoCentro}>
+    <View style={[styles.customHeader, { paddingTop }]}>
+      <View style={styles.headerCenter}>
         <AppText
           variant="bold"
-          style={[styles.topoTitulo, { color: colors.text }]}
+          style={[styles.headerTitle, { color: colors.text }]}
           numberOfLines={1}
         >
           {titulo}
@@ -285,75 +295,75 @@ function CabecalhoHistorico({
   );
 }
 
-function ReciboViewerModal({ uri, insets, onFechar }) {
+function ReceiptViewerModal({ uri, insets, onClose }) {
   const [zoom, setZoom] = useState(1);
-  const [areaTamanho, setAreaTamanho] = useState({ width: 320, height: 420 });
+  const [areaSize, setAreaSize] = useState({ width: 320, height: 420 });
 
   const scaleAnim = useRef(new Animated.Value(1)).current;
   const translateXAnim = useRef(new Animated.Value(0)).current;
   const translateYAnim = useRef(new Animated.Value(0)).current;
 
-  const estadoRef = useRef({
+  const stateRef = useRef({
     zoom: 1,
     x: 0,
     y: 0,
     width: 320,
     height: 420,
-    ultimoToque: 0,
+    lastTouch: 0,
   });
 
   useEffect(() => {
-    estadoRef.current.zoom = 1;
-    estadoRef.current.x = 0;
-    estadoRef.current.y = 0;
-    estadoRef.current.ultimoToque = 0;
+    stateRef.current.zoom = 1;
+    stateRef.current.x = 0;
+    stateRef.current.y = 0;
+    stateRef.current.lastTouch = 0;
     setZoom(1);
     scaleAnim.setValue(1);
     translateXAnim.setValue(0);
     translateYAnim.setValue(0);
   }, [uri, scaleAnim, translateXAnim, translateYAnim]);
 
-  function calcularLimites(escalaAtual, larguraArea, alturaArea) {
-    const excessoX = Math.max(0, (larguraArea * (escalaAtual - 1)) / 2);
-    const excessoY = Math.max(0, (alturaArea * (escalaAtual - 1)) / 2);
-    return { excessoX, excessoY };
+  function calculateLimits(currentScale, areaWidth, areaHeight) {
+    const overflowX = Math.max(0, (areaWidth * (currentScale - 1)) / 2);
+    const overflowY = Math.max(0, (areaHeight * (currentScale - 1)) / 2);
+    return { overflowX, overflowY };
   }
 
-  function aplicarZoom(proximoValor) {
-    const validado = limitarZoom(proximoValor);
-    const { excessoX, excessoY } = calcularLimites(
-      validado,
-      estadoRef.current.width,
-      estadoRef.current.height
+  function applyZoom(nextValue) {
+    const validated = clampZoom(nextValue);
+    const { overflowX, overflowY } = calculateLimits(
+      validated,
+      stateRef.current.width,
+      stateRef.current.height
     );
 
-    const novoX =
-      validado === 1
+    const newX =
+      validated === 1
         ? 0
-        : limitarDeslocamento(estadoRef.current.x, excessoX);
-    const novoY =
-      validado === 1
+        : clampOffset(stateRef.current.x, overflowX);
+    const newY =
+      validated === 1
         ? 0
-        : limitarDeslocamento(estadoRef.current.y, excessoY);
+        : clampOffset(stateRef.current.y, overflowY);
 
-    estadoRef.current.zoom = validado;
-    estadoRef.current.x = novoX;
-    estadoRef.current.y = novoY;
-    setZoom(validado);
+    stateRef.current.zoom = validated;
+    stateRef.current.x = newX;
+    stateRef.current.y = newY;
+    setZoom(validated);
 
     Animated.parallel([
       Animated.timing(scaleAnim, {
-        toValue: validado,
+        toValue: validated,
         duration: 180,
         useNativeDriver: true,
       }),
       Animated.timing(translateXAnim, {
-        toValue: novoX,
+        toValue: newX,
         duration: 180,
         useNativeDriver: true,
       }),
       Animated.timing(translateYAnim, {
-        toValue: novoY,
+        toValue: newY,
         duration: 180,
         useNativeDriver: true,
       }),
@@ -365,53 +375,53 @@ function ReciboViewerModal({ uri, insets, onFechar }) {
       PanResponder.create({
         onStartShouldSetPanResponder: () => true,
         onMoveShouldSetPanResponder: (_, gestureState) =>
-          estadoRef.current.zoom > 1.01 &&
+          stateRef.current.zoom > 1.01 &&
           (Math.abs(gestureState.dx) > 3 || Math.abs(gestureState.dy) > 3),
         onPanResponderMove: (_, gestureState) => {
-          if (estadoRef.current.zoom <= 1.01) return;
-          const { excessoX, excessoY } = calcularLimites(
-            estadoRef.current.zoom,
-            estadoRef.current.width,
-            estadoRef.current.height
+          if (stateRef.current.zoom <= 1.01) return;
+          const { overflowX, overflowY } = calculateLimits(
+            stateRef.current.zoom,
+            stateRef.current.width,
+            stateRef.current.height
           );
-          const proxX = limitarDeslocamento(
-            estadoRef.current.x + gestureState.dx,
-            excessoX
+          const proxX = clampOffset(
+            stateRef.current.x + gestureState.dx,
+            overflowX
           );
-          const proxY = limitarDeslocamento(
-            estadoRef.current.y + gestureState.dy,
-            excessoY
+          const proxY = clampOffset(
+            stateRef.current.y + gestureState.dy,
+            overflowY
           );
           translateXAnim.setValue(proxX);
           translateYAnim.setValue(proxY);
         },
         onPanResponderRelease: (_, gestureState) => {
-          const movimentoCurto =
+          const shortMovement =
             Math.abs(gestureState.dx) < 7 && Math.abs(gestureState.dy) < 7;
 
-          if (estadoRef.current.zoom > 1.01) {
-            const { excessoX, excessoY } = calcularLimites(
-              estadoRef.current.zoom,
-              estadoRef.current.width,
-              estadoRef.current.height
+          if (stateRef.current.zoom > 1.01) {
+            const { overflowX, overflowY } = calculateLimits(
+              stateRef.current.zoom,
+              stateRef.current.width,
+              stateRef.current.height
             );
-            estadoRef.current.x = limitarDeslocamento(
-              estadoRef.current.x + gestureState.dx,
-              excessoX
+            stateRef.current.x = clampOffset(
+              stateRef.current.x + gestureState.dx,
+              overflowX
             );
-            estadoRef.current.y = limitarDeslocamento(
-              estadoRef.current.y + gestureState.dy,
-              excessoY
+            stateRef.current.y = clampOffset(
+              stateRef.current.y + gestureState.dy,
+              overflowY
             );
           }
 
-          if (movimentoCurto) {
-            const agora = Date.now();
-            if (agora - estadoRef.current.ultimoToque < 300) {
-              aplicarZoom(estadoRef.current.zoom > 1.05 ? 1 : 2.25);
-              estadoRef.current.ultimoToque = 0;
+          if (shortMovement) {
+            const now = Date.now();
+            if (now - stateRef.current.lastTouch < 300) {
+              applyZoom(stateRef.current.zoom > 1.05 ? 1 : 2.25);
+              stateRef.current.lastTouch = 0;
             } else {
-              estadoRef.current.ultimoToque = agora;
+              stateRef.current.lastTouch = now;
             }
           }
         },
@@ -419,12 +429,12 @@ function ReciboViewerModal({ uri, insets, onFechar }) {
     [scaleAnim, translateXAnim, translateYAnim]
   );
 
-  function handleLayoutCartao(event) {
+  function handleCardLayout(event) {
     const { width, height } = event.nativeEvent.layout || {};
     if (!width || !height) return;
-    estadoRef.current.width = width;
-    estadoRef.current.height = height;
-    setAreaTamanho((prev) =>
+    stateRef.current.width = width;
+    stateRef.current.height = height;
+    setAreaSize((prev) =>
       prev.width === width && prev.height === height ? prev : { width, height }
     );
   }
@@ -441,25 +451,25 @@ function ReciboViewerModal({ uri, insets, onFechar }) {
     >
       <View style={styles.modalHeader}>
         <View style={styles.modalBadge}>
-          <Ionicons name="receipt-outline" size={16} color="#fff" />
-          <AppText variant="medium" style={styles.modalTitulo}>
+          <Receipt size={16} color="#fff" strokeWidth={1.75} />
+          <AppText variant="medium" style={styles.modalTitle}>
             Comprovante / Recibo
           </AppText>
         </View>
 
         <TouchableOpacity
-          style={styles.btnTopoFechar}
-          onPress={onFechar}
+          style={styles.topCloseButton}
+          onPress={onClose}
           activeOpacity={0.8}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         >
-          <Ionicons name="close" size={22} color="#fff" />
+          <X size={22} color="#fff" strokeWidth={1.75} />
         </TouchableOpacity>
       </View>
 
       <View
-        style={styles.cartaoImagem}
-        onLayout={handleLayoutCartao}
+        style={styles.imageCard}
+        onLayout={handleCardLayout}
         {...panResponder.panHandlers}
       >
         <Animated.Image
@@ -467,8 +477,8 @@ function ReciboViewerModal({ uri, insets, onFechar }) {
           style={[
             styles.modalImage,
             {
-              width: areaTamanho.width,
-              height: areaTamanho.height,
+              width: areaSize.width,
+              height: areaSize.height,
               transform: [
                 { translateX: translateXAnim },
                 { translateY: translateYAnim },
@@ -480,19 +490,19 @@ function ReciboViewerModal({ uri, insets, onFechar }) {
         />
       </View>
 
-      <View style={styles.rodapeAcoes}>
-        <View style={styles.controlesZoom}>
+      <View style={styles.footerActions}>
+        <View style={styles.zoomControls}>
           <TouchableOpacity
-            style={styles.btnZoom}
-            onPress={() => aplicarZoom(zoom - ZOOM_PASSO)}
+            style={styles.zoomButton}
+            onPress={() => applyZoom(zoom - ZOOM_PASSO)}
             activeOpacity={0.8}
           >
-            <Ionicons name="remove-outline" size={20} color="#fff" />
+            <Minus size={20} color="#fff" strokeWidth={1.75} />
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={styles.btnZoomReset}
-            onPress={() => aplicarZoom(1)}
+            style={styles.zoomResetButton}
+            onPress={() => applyZoom(1)}
             activeOpacity={0.8}
           >
             <AppText variant="bold" style={styles.zoomLabel}>
@@ -501,11 +511,11 @@ function ReciboViewerModal({ uri, insets, onFechar }) {
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={styles.btnZoom}
-            onPress={() => aplicarZoom(zoom + ZOOM_PASSO)}
+            style={styles.zoomButton}
+            onPress={() => applyZoom(zoom + ZOOM_PASSO)}
             activeOpacity={0.8}
           >
-            <Ionicons name="add-outline" size={20} color="#fff" />
+            <Plus size={20} color="#fff" strokeWidth={1.75} />
           </TouchableOpacity>
         </View>
       </View>
@@ -513,54 +523,54 @@ function ReciboViewerModal({ uri, insets, onFechar }) {
   );
 }
 
-export default function Historico() {
+export default function History() {
   const {
-    dadosFinancas,
-    load,
-    financasProntas,
-    HistoricoMovimentos,
-    formatoMoeda,
-  } = useFinanceiro();
+    financeData,
+    loading,
+    financesReady,
+    fetchMovementHistory,
+    currencyFormatter,
+  } = useFinancial();
 
-  const { igrejaAtiva, podeEditarFinanceiro } = useIgreja();
+  const { activeChurch, canEditFinances } = useChurch();
 
   const {
-    ocultarNomesApp: prefOcultarNomesApp,
-    ocultarNomesLeitores: prefOcultarNomesLeitores,
-  } = usePreferencias();
+    hideNamesInApp: prefHideNamesInApp,
+    hideNamesFromFiscal: prefHideNamesFromFiscal,
+  } = usePreferences();
 
-  const privacidadeIgreja = igrejaAtiva?.privacidade;
-  const ocultarNomesApp =
-    typeof privacidadeIgreja?.ocultarNomesApp === "boolean"
-      ? privacidadeIgreja.ocultarNomesApp
-      : !!prefOcultarNomesApp;
-  const ocultarNomesLeitores =
-    typeof privacidadeIgreja?.ocultarNomesLeitores === "boolean"
-      ? privacidadeIgreja.ocultarNomesLeitores
-      : !!prefOcultarNomesLeitores;
+  const churchPrivacy = activeChurch?.privacidade;
+  const hideNamesInApp =
+    typeof churchPrivacy?.ocultarNomesApp === "boolean"
+      ? churchPrivacy.ocultarNomesApp
+      : !!prefHideNamesInApp;
+  const hideNamesFromFiscal =
+    typeof churchPrivacy?.ocultarNomesLeitores === "boolean"
+      ? churchPrivacy.ocultarNomesLeitores
+      : !!prefHideNamesFromFiscal;
 
   const { showAlert } = useAppAlert();
-  const { uid, authPronto, user } = useAuth();
+  const { uid, authReady, user } = useAuth();
   const { colors, dark } = useTheme();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const [refreshing, setRefreshing] = useState(false);
-  const [fotoSelecionada, setFotoSelecionada] = useState(null);
-  const [quantidadeVisivel, setQuantidadeVisivel] = useState(LOTE_HISTORICO);
-  const [carregandoMais, setCarregandoMais] = useState(false);
-  const [abertoId, setAbertoId] = useState(null);
-  const timerCargaRef = useRef(null);
+  const [selectedPhoto, setSelectedPhoto] = useState(null);
+  const [visibleCount, setVisibleCount] = useState(HISTORY_BATCH);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [openId, setOpenId] = useState(null);
+  const loadTimerRef = useRef(null);
 
-  const limparTimerCarga = useCallback(() => {
-    if (timerCargaRef.current) {
-      clearTimeout(timerCargaRef.current);
-      timerCargaRef.current = null;
+  const clearLoadTimer = useCallback(() => {
+    if (loadTimerRef.current) {
+      clearTimeout(loadTimerRef.current);
+      loadTimerRef.current = null;
     }
   }, []);
 
-  useEffect(() => () => limparTimerCarga(), [limparTimerCarga]);
+  useEffect(() => () => clearLoadTimer(), [clearLoadTimer]);
 
-  const principal = colors.principal || colors.primary || "#65C556";
+  const brand = colors.brand || colors.primary || "#65C556";
   const text = colors.text;
   const muted = colors.muted || (dark ? "#9aa0a6" : "#888");
   const card = colors.card || (dark ? "#1e1e1e" : "#ffffff");
@@ -568,126 +578,126 @@ export default function Historico() {
 
   const onRefresh = async () => {
     if (!uid) return;
-    limparTimerCarga();
-    setCarregandoMais(false);
+    clearLoadTimer();
+    setLoadingMore(false);
     setRefreshing(true);
-    await HistoricoMovimentos();
-    setQuantidadeVisivel(LOTE_HISTORICO);
+    await fetchMovementHistory();
+    setVisibleCount(HISTORY_BATCH);
     setRefreshing(false);
   };
 
-  const podeEditarPapel = podeEditarFinanceiro?.() !== false;
-  const isLeitor = igrejaAtiva?.papel === "fiscal";
+  const canEditByRole = canEditFinances?.() !== false;
+  const isFiscal = activeChurch?.papel === "fiscal";
 
-  const contextoUsuario = useMemo(
+  const userContext = useMemo(
     () => ({
       user,
       uid,
-      ocultarNomesApp,
-      ocultarNomesLeitores,
-      isLeitor,
+      hideNamesInApp,
+      hideNamesFromFiscal,
+      isFiscal,
     }),
-    [user, uid, ocultarNomesApp, ocultarNomesLeitores, isLeitor]
+    [user, uid, hideNamesInApp, hideNamesFromFiscal, isFiscal]
   );
 
-  async function abrirRecibo(reciboUrl) {
-    if (!reciboUrl) return;
+  async function openReceipt(receiptUrl) {
+    if (!receiptUrl) return;
 
-    if (reciboUrl.startsWith("http://") || reciboUrl.startsWith("https://")) {
-      setFotoSelecionada(reciboUrl);
+    if (receiptUrl.startsWith("http://") || receiptUrl.startsWith("https://")) {
+      setSelectedPhoto(receiptUrl);
       return;
     }
 
-    const uri = normalizarUri(reciboUrl);
-    const path = caminhoSemPrefixo(uri);
+    const uri = normalizeUri(receiptUrl);
+    const path = pathWithoutPrefix(uri);
     try {
-      const existe = await RNFS.exists(path);
-      if (!existe) {
+      const exists = await RNFS.exists(path);
+      if (!exists) {
         showAlert({
           title: "Recibo não encontrado",
           message: "O arquivo da foto não está mais neste aparelho.",
         });
         return;
       }
-      setFotoSelecionada(uri);
+      setSelectedPhoto(uri);
     } catch (e) {
-      setFotoSelecionada(uri);
+      setSelectedPhoto(uri);
     }
   }
 
-  const linhas = useMemo(() => {
-    const base = montarLinhasHistorico(
-      dadosFinancas,
-      ocultarNomesApp,
-      ocultarNomesLeitores,
-      isLeitor
+  const rows = useMemo(() => {
+    const base = buildHistoryRows(
+      financeData,
+      hideNamesInApp,
+      hideNamesFromFiscal,
+      isFiscal
     );
     return [...base].sort(
-      (a, b) => extrairTimestampRegistro(b) - extrairTimestampRegistro(a)
+      (a, b) => extractRecordTimestamp(b) - extractRecordTimestamp(a)
     );
-  }, [dadosFinancas, ocultarNomesApp, ocultarNomesLeitores, isLeitor]);
+  }, [financeData, hideNamesInApp, hideNamesFromFiscal, isFiscal]);
 
   useEffect(() => {
-    limparTimerCarga();
-    setCarregandoMais(false);
-    setQuantidadeVisivel(LOTE_HISTORICO);
-  }, [linhas.length, limparTimerCarga]);
+    clearLoadTimer();
+    setLoadingMore(false);
+    setVisibleCount(HISTORY_BATCH);
+  }, [rows.length, clearLoadTimer]);
 
-  const linhasVisiveis = useMemo(
-    () => linhas.slice(0, quantidadeVisivel),
-    [linhas, quantidadeVisivel]
+  const visibleRows = useMemo(
+    () => rows.slice(0, visibleCount),
+    [rows, visibleCount]
   );
 
-  const carregarMaisItens = useCallback(() => {
-    if (carregandoMais || quantidadeVisivel >= linhas.length) return;
-    setCarregandoMais(true);
-    limparTimerCarga();
-    timerCargaRef.current = setTimeout(() => {
-      timerCargaRef.current = null;
-      setQuantidadeVisivel((atual) =>
-        Math.min(linhas.length, atual + LOTE_HISTORICO)
+  const loadMoreItems = useCallback(() => {
+    if (loadingMore || visibleCount >= rows.length) return;
+    setLoadingMore(true);
+    clearLoadTimer();
+    loadTimerRef.current = setTimeout(() => {
+      loadTimerRef.current = null;
+      setVisibleCount((current) =>
+        Math.min(rows.length, current + HISTORY_BATCH)
       );
-      setCarregandoMais(false);
-    }, ATRASO_CARGA_MS);
-  }, [carregandoMais, quantidadeVisivel, linhas.length, limparTimerCarga]);
+      setLoadingMore(false);
+    }, LOAD_DELAY_MS);
+  }, [loadingMore, visibleCount, rows.length, clearLoadTimer]);
 
   // Ids dos últimos N registros editáveis (correção 6), calculados
   // sobre a lista COMPLETA ordenada (`linhas`), não só sobre a página
   // visível — os 3 registros não-caixinha mais recentes. A quantidade
   // vem do appConfig (PLAN_CONFIG.ULTIMOS_REGISTROS_EDITAVEIS).
-  const idsUltimosEditaveis = useMemo(() => {
-    return obterIdsUltimosEditaveis(linhas, getQuantidadeUltimosEditaveis());
-  }, [linhas]);
+  const latestEditableIds = useMemo(() => {
+    return getLatestEditableIds(rows, getLatestEditableCount());
+  }, [rows]);
 
-  const topPaddingHeader = Math.max(insets.top, 10) + 8;
+  const topHeaderPadding = Math.max(insets.top, 10) + 8;
 
-  if (!authPronto) return <Load />;
-  if (!financasProntas && !refreshing) return <Load />;
-  if (load && !refreshing) return <Load />;
+  if (!authReady) return <Load />;
+  if (!financesReady && !refreshing) return <Load />;
+  if (loading && !refreshing) return <Load />;
 
   return (
     <View style={[styles.container, { backgroundColor: bg }]}>
       <FlatList
-        data={linhasVisiveis}
+        data={visibleRows}
         keyExtractor={(item) => item.rowId}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.listContent}
-        onEndReached={carregarMaisItens}
+        onEndReached={loadMoreItems}
         onEndReachedThreshold={0.35}
         ListHeaderComponent={
-          <CabecalhoHistorico
+          <HistoryHeader
             titulo="Histórico"
-            paddingTop={topPaddingHeader}
+            paddingTop={topHeaderPadding}
             colors={colors}
           />
         }
         ListFooterComponent={
-          carregandoMais ? (
-            <View style={styles.footerLoad}>
-              <ActivityIndicator size="small" color={principal} />
+          loadingMore ? (
+            <View style={styles.footerLoading}>
+              <ActivityIndicator size="small" color={brand} />
               <AppText
                 variant="regular"
-                style={[styles.footerLoadText, { color: muted }]}
+                style={[styles.footerLoadingText, { color: muted }]}
               >
                 Carregando mais...
               </AppText>
@@ -697,7 +707,7 @@ export default function Historico() {
         ListEmptyComponent={
           <View style={styles.emptyContainer}>
             <View style={[styles.emptyIcon, { backgroundColor: card }]}>
-              <Ionicons name="receipt-outline" size={28} color={muted} />
+              <Receipt size={28} color={muted} strokeWidth={1.75} />
             </View>
             <AppText
               variant="medium"
@@ -719,51 +729,51 @@ export default function Historico() {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            colors={[principal]}
-            tintColor={principal}
+            colors={[brand]}
+            tintColor={brand}
           />
         }
         renderItem={({ item }) => {
-          const isCaixinha = ehMovimentoCaixinha(item);
-          const direcaoCaixinha = isCaixinha ? obterDirecaoCaixinha(item) : null;
-          const isEntrada = !isCaixinha && item.tipoMovimento === "entrada";
-          const valor =
+          const isCashBox = isCashBoxMovement(item);
+          const cashBoxDirection = isCashBox ? getCashBoxDirection(item) : null;
+          const isIncome = !isCashBox && item.tipoMovimento === "entrada";
+          const amount =
             item.valorRecebidoTotal ||
             item.valorPagoTotal ||
             item.valorTotal ||
             item.valor ||
             0;
-          const temRecibo = !isCaixinha && !!item.reciboUrl;
+          const hasReceipt = !isCashBox && !!item.reciboUrl;
           // Correção 6: editável só se estiver entre os últimos N
           // registros (ids calculados sobre a lista completa) e dentro
           // do prazo de 48h (podeEditarRegistro, única trava de tempo).
-          const editavel =
-            idsUltimosEditaveis.has(item.id ?? item.rowId) &&
-            !isCaixinha &&
-            podeEditarPapel &&
-            podeEditarRegistro(item);
-          const subtitulo = formatarSubtituloHistorico(
+          const editable =
+            latestEditableIds.has(item.id ?? item.rowId) &&
+            !isCashBox &&
+            canEditByRole &&
+            canEditRecord(item);
+          const subtitle = formatHistorySubtitle(
             item,
-            formatoMoeda,
-            contextoUsuario
+            currencyFormatter,
+            userContext
           );
 
           const actions = [];
 
-          if (temRecibo) {
+          if (hasReceipt) {
             actions.push({
               key: "recibo",
-              icon: "image-outline",
+              icon: Image,
               label: "Recibo",
               backgroundColor: "#6b7280",
-              onPress: () => abrirRecibo(item.reciboUrl),
+              onPress: () => openReceipt(item.reciboUrl),
             });
           }
 
-          if (editavel) {
+          if (editable) {
             actions.push({
               key: "edit",
-              icon: "create-outline",
+              icon: Pencil,
               label: "Editar",
               backgroundColor: "#1976D2",
               onPress: () =>
@@ -771,65 +781,65 @@ export default function Historico() {
             });
           }
 
-          const tintEntrada = dark ? "#11221c" : "#F0FDF4";
-          const tintSaida = dark ? "#2A1515" : "#FEF2F2";
-          const tintCaixinha = dark ? "#131F33" : "#EFF6FF";
-          const iconEntrada = "#10B981";
-          const iconSaida = "#EF4444";
-          const iconCaixinha = "#3B82F6";
+          const incomeTint = dark ? "#11221c" : "#F0FDF4";
+          const expenseTint = dark ? "#2A1515" : "#FEF2F2";
+          const cashBoxTint = dark ? "#131F33" : "#EFF6FF";
+          const incomeIcon = "#10B981";
+          const expenseIcon = "#EF4444";
+          const cashBoxIcon = "#3B82F6";
 
-          const iconeCard = isCaixinha
-            ? "swap-vertical"
-            : isEntrada
-            ? "arrow-down-outline"
-            : "arrow-up-outline";
-          const corIcone = isCaixinha
-            ? iconCaixinha
-            : isEntrada
-            ? iconEntrada
-            : iconSaida;
-          const tintCard = isCaixinha
-            ? tintCaixinha
-            : isEntrada
-            ? tintEntrada
-            : tintSaida;
+          const cardIcon = isCashBox
+            ? ArrowUpDown
+            : isIncome
+            ? ArrowDown
+            : ArrowUp;
+          const iconColor = isCashBox
+            ? cashBoxIcon
+            : isIncome
+            ? incomeIcon
+            : expenseIcon;
+          const cardTint = isCashBox
+            ? cashBoxTint
+            : isIncome
+            ? incomeTint
+            : expenseTint;
 
-          const sinalCaixinha =
-            direcaoCaixinha === "retirar"
+          const cashBoxSign =
+            cashBoxDirection === "retirar"
               ? "- "
-              : direcaoCaixinha === "guardar"
+              : cashBoxDirection === "guardar"
               ? "+ "
               : "";
 
-          const textoValor = isCaixinha
-            ? `${sinalCaixinha}${formatoMoeda.format(valor)}`
-            : `${isEntrada ? "+" : "-"} ${formatoMoeda.format(valor)}`;
+          const amountText = isCashBox
+            ? `${cashBoxSign}${currencyFormatter.format(amount)}`
+            : `${isIncome ? "+" : "-"} ${currencyFormatter.format(amount)}`;
 
-          const TituloItem = item.ocultarDizimista ? (
-            <ValorOculto
+          const ItemTitle = item.ocultarDizimista ? (
+            <HiddenValue
               size="small"
               style={{ alignSelf: "flex-start", marginVertical: 4 }}
             />
-          ) : isCaixinha ? (
-            limparTituloCaixinha(item)
+          ) : isCashBox ? (
+            cleanCashBoxTitle(item)
           ) : (
             item.descricao || "Sem descrição"
           );
 
           return (
             <SwipeCard
-              hasRecibo={temRecibo}
-              canEdit={editavel}
-              icon={iconeCard}
-              iconColor={corIcone}
-              tint={tintCard}
-              title={TituloItem}
-              subtitle={subtitulo}
-              value={textoValor}
+              hasRecibo={hasReceipt}
+              canEdit={editable}
+              icon={cardIcon}
+              iconColor={iconColor}
+              tint={cardTint}
+              title={ItemTitle}
+              subtitle={subtitle}
+              value={amountText}
               actions={actions}
-              open={abertoId === item.rowId}
+              open={openId === item.rowId}
               onOpenChange={(isOpen) =>
-                setAbertoId(isOpen ? item.rowId : null)
+                setOpenId(isOpen ? item.rowId : null)
               }
             />
           );
@@ -837,17 +847,17 @@ export default function Historico() {
       />
 
       <Modal
-        visible={!!fotoSelecionada}
+        visible={!!selectedPhoto}
         transparent
         animationType="fade"
-        onRequestClose={() => setFotoSelecionada(null)}
+        onRequestClose={() => setSelectedPhoto(null)}
       >
         <View style={styles.modalOverlay}>
-          {!!fotoSelecionada && (
-            <ReciboViewerModal
-              uri={fotoSelecionada}
+          {!!selectedPhoto && (
+            <ReceiptViewerModal
+              uri={selectedPhoto}
               insets={insets}
-              onFechar={() => setFotoSelecionada(null)}
+              onClose={() => setSelectedPhoto(null)}
             />
           )}
         </View>
@@ -862,17 +872,17 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingHorizontal: 14,
   },
-  topoCustom: {
+  customHeader: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
     marginBottom: 14,
   },
-  topoCentro: {
+  headerCenter: {
     flex: 1,
     minWidth: 0,
   },
-  topoTitulo: {
+  headerTitle: {
     fontSize: 19,
     letterSpacing: -0.2,
   },
@@ -881,14 +891,14 @@ const styles = StyleSheet.create({
     paddingBottom: 100,
     gap: 7,
   },
-  footerLoad: {
+  footerLoading: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
     paddingVertical: 16,
   },
-  footerLoadText: {
+  footerLoadingText: {
     fontSize: 12.5,
   },
   emptyContainer: {
@@ -937,11 +947,11 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 999,
   },
-  modalTitulo: {
+  modalTitle: {
     color: "#fff",
     fontSize: 13,
   },
-  btnTopoFechar: {
+  topCloseButton: {
     width: 38,
     height: 38,
     borderRadius: 19,
@@ -949,7 +959,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  cartaoImagem: {
+  imageCard: {
     flex: 1,
     borderRadius: 20,
     backgroundColor: "rgba(255,255,255,0.04)",
@@ -962,11 +972,11 @@ const styles = StyleSheet.create({
   modalImage: {
     borderRadius: 12,
   },
-  rodapeAcoes: {
+  footerActions: {
     alignItems: "center",
     gap: 10,
   },
-  controlesZoom: {
+  zoomControls: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
@@ -977,7 +987,7 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     borderRadius: 16,
   },
-  btnZoom: {
+  zoomButton: {
     width: 34,
     height: 34,
     borderRadius: 10,
@@ -985,7 +995,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  btnZoomReset: {
+  zoomResetButton: {
     minWidth: 50,
     alignItems: "center",
     justifyContent: "center",

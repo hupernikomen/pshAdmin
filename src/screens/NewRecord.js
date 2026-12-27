@@ -37,70 +37,70 @@ if (
 import { useTheme, useNavigation, useRoute } from "@react-navigation/native";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import Load from "../componentes/Load";
-import Ionicons from "react-native-vector-icons/Ionicons";
+import { Camera } from "lucide-react-native";
 import { useAuth } from "../context/AuthContext";
 import { useAppAlert } from "../context/AlertContext";
-import { MINISTERIOS } from "../constants/ministerios";
+import { MINISTRIES } from "../constants/ministries";
 import AppText from "../componentes/AppText";
 import AppTextInput from "../componentes/AppTextInput";
 import AppPicker from "../componentes/AppPicker";
 
 // 👈 Importando os hooks especializados
-import { useFinanceiro } from "../context/FinanceiroContext";
-import { useIgreja } from "../context/IgrejaContext";
+import { useFinancial } from "../context/FinancialContext";
+import { useChurch } from "../context/ChurchContext";
 
 // 👈 Importando o serviço isolado de Registro
 import {
-  parseNumero,
-  arred,
-  inicioDoDia,
-  maisUmMes,
-  isDataFutura,
-  montarParcelas,
-  salvarImagemNoStorage,
+  parseNumber,
+  roundCurrency,
+  startOfDay,
+  addOneMonth,
+  isFutureDate,
+  buildInstallments,
+  saveImageToStorage,
   // CORREÇÃO 31 — escritas no Firestore fora da tela: a criação do
   // registro com débito da caixinha, a baixa na origem e a remoção da
   // projeção vivem no serviço; a tela só orquestra e valida.
-  salvarRegistroComDebito,
-  removerProjecaoVinculada,
-  baixarOrigemVinculada,
-} from "../services/registroService";
-import { classificarCategoriaDespesa } from "../domain/categoriaDespesaRegras";
+  saveRecordWithDebit,
+  removeLinkedProjection,
+  settleLinkedSource,
+} from "../services/recordService";
+import { classifyExpenseCategory } from "../domain/expenseCategoryRules";
 // CORREÇÃO 27 — opções do registro e galeria de recibo num único lugar:
 // TIPOS_ENTRADA, CONDICOES_PAGAMENTO e NATUREZAS_DESPESA viviam copiados
 // aqui e em EditarRegistro.js; agora vêm de constants/opcoesRegistro.js.
 import {
-  TIPOS_ENTRADA,
-  CONDICOES_PAGAMENTO,
-  NATUREZAS_DESPESA,
-} from "../constants/opcoesRegistro";
-import { escolherImagemDaGaleria } from "../utils/reciboImagem";
+  INCOME_TYPES,
+  PAYMENT_TERMS,
+  EXPENSE_NATURES,
+} from "../constants/recordOptions";
+import { chooseImageFromGallery } from "../utils/receiptImage";
 
-const FORMAS_RECEBIMENTO = [
+const RECEIPT_METHODS = [
   { id: "Pix", label: "Pix", descricao: "Transferência ou chave Pix" },
   { id: "Espécie", label: "Espécie", descricao: "Dinheiro vivo em cédulas/moedas" },
 ];
 
-function normalizarMinisterioOpcao(valorMinisterio) {
-  const bruto = String(valorMinisterio || "").trim();
-  if (!bruto) return "";
-  const match = (MINISTERIOS || []).find(
-    (m) => String(m).trim().toLowerCase() === bruto.toLowerCase()
+function normalizeMinistryOption(ministryValue) {
+  const raw = String(ministryValue || "").trim();
+  if (!raw) return "";
+  const match = (MINISTRIES || []).find(
+    (m) => String(m).trim().toLowerCase() === raw.toLowerCase()
   );
-  return match || bruto;
+  return match || raw;
 }
 
-function formatarValorParaInput(valorBruto) {
-  if (valorBruto === null || valorBruto === undefined || valorBruto === "") {
+function formatValueForInput(rawValue) {
+  if (rawValue === null || rawValue === undefined || rawValue === "") {
     return "";
   }
   const num =
-    typeof valorBruto === "number" ? valorBruto : parseNumero(valorBruto);
+    typeof rawValue === "number" ? rawValue : parseNumber(rawValue);
   if (!Number.isFinite(num) || num <= 0) return "";
   return Number(num).toFixed(2).replace(".", ",");
 }
 
-export default function Registro() {
+export default function NewRecord() {
   const { colors, dark } = useTheme();
   const navigation = useNavigation();
   const route = useRoute();
@@ -108,115 +108,115 @@ export default function Registro() {
 
   // Guarda do carregamento das caixinhas na abertura (melhoria picker):
   // garante que o efeito de carga rode no máximo uma vez por montagem.
-  const caixinhasVerificadasRef = useRef(false);
+  const cashBoxesCheckedRef = useRef(false);
 
   // 👈 Consumindo do FinanceiroContext
   const {
-    load,
-    setLoad,
-    financasProntas,
-    HistoricoMovimentos,
-    ResumoFinanceiro,
-    CarregarDespesasFixas,
-    caixinhas,
-    saldoDisponivel,
-    CarregarCaixinhas,
-    formatoMoeda,
-  } = useFinanceiro();
+    loading,
+    setLoading,
+    financesReady,
+    fetchMovementHistory,
+    fetchFinancialSummary,
+    loadFixedExpenses,
+    cashBoxes,
+    availableBalance,
+    loadCashBoxes,
+    currencyFormatter,
+  } = useFinancial();
 
   // 👈 Consumindo do IgrejaContext
-  const { getIgrejaId, podeEditarFinanceiro, igrejaAtiva } = useIgreja();
+  const { getChurchId, canEditFinances, activeChurch } = useChurch();
 
   const { showAlert } = useAppAlert();
   const { uid } = useAuth();
 
-  const principal = colors.principal || colors.primary;
+  const brand = colors.brand || colors.primary;
   const text = colors.text;
   const muted = colors.muted || (dark ? "#9aa0a6" : "#adb0b6ff");
   const card = colors.card;
   const bg = colors.background;
   const placeholder = dark ? "#656565ff" : "#b7babcff";
-  const danger = colors.negativo || "#C62828";
+  const danger = colors.negative || "#C62828";
 
-  const [tipoMovimento, setTipoMovimento] = useState(null);
-  const [tipo, setTipo] = useState(null);
-  const [formaRecebimento, setFormaRecebimento] = useState(null);
-  const [categoriaBem, setCategoriaBem] = useState("consumo");
-  const [data, setData] = useState(new Date());
-  const [dataPrimeiraParcela, setDataPrimeiraParcela] = useState(() =>
-    maisUmMes(new Date())
+  const [movementType, setMovementType] = useState(null);
+  const [type, setType] = useState(null);
+  const [receiptMethod, setReceiptMethod] = useState(null);
+  const [expenseNature, setExpenseNature] = useState("consumo");
+  const [date, setDate] = useState(new Date());
+  const [firstInstallmentDate, setFirstInstallmentDate] = useState(() =>
+    addOneMonth(new Date())
   );
   const [showDatePicker, setShowDatePicker] = useState(false);
-  const [showDatePrimeira, setShowDatePrimeira] = useState(false);
-  const [descricao, setDescricao] = useState("");
-  const [valorTotal, setValorTotal] = useState("");
-  const [observacao, setObservacao] = useState("");
-  const [qtdParcelas, setQtdParcelas] = useState("1");
-  const [reciboUri, setReciboUri] = useState(null);
-  const [origemPagamento, setOrigemPagamento] = useState("geral");
-  const [caixinhaId, setCaixinhaId] = useState(null);
-  const [ministerio, setMinisterio] = useState("");
+  const [showFirstDatePicker, setShowFirstDatePicker] = useState(false);
+  const [description, setDescription] = useState("");
+  const [totalAmount, setTotalAmount] = useState("");
+  const [notes, setNotes] = useState("");
+  const [installmentCount, setInstallmentCount] = useState("1");
+  const [receiptUri, setReceiptUri] = useState(null);
+  const [paymentOrigin, setPaymentOrigin] = useState("geral");
+  const [cashBoxId, setCashBoxId] = useState(null);
+  const [ministry, setMinistry] = useState("");
 
-  const [veioDaProjecao, setVeioDaProjecao] = useState(false);
-  const [projecaoId, setProjecaoId] = useState(null);
-  const [despesaFixaId, setDespesaFixaId] = useState(null);
-  const [origemContaId, setOrigemContaId] = useState(null);
-  const [parcelaNumeroOrigem, setParcelaNumeroOrigem] = useState(null);
+  const [cameFromProjection, setCameFromProjection] = useState(false);
+  const [projectionId, setProjectionId] = useState(null);
+  const [fixedExpenseId, setFixedExpenseId] = useState(null);
+  const [sourceBillId, setSourceBillId] = useState(null);
+  const [sourceInstallmentNumber, setSourceInstallmentNumber] = useState(null);
 
   useEffect(() => {
-    const gasto = route.params?.preencherGasto;
-    if (gasto) {
-      const mov = gasto.tipoMovimento || "saida";
-      setTipoMovimento(mov);
-      setTipo(
-        mov === "saida"
-          ? gasto.tipo === "Parcelado" || gasto.tipo === "Parcelada"
+    const expense = route.params?.preencherGasto;
+    if (expense) {
+      const movement = expense.tipoMovimento || "saida";
+      setMovementType(movement);
+      setType(
+        movement === "saida"
+          ? expense.tipo === "Parcelado" || expense.tipo === "Parcelada"
             ? "Parcelado"
             : "À vista"
-          : gasto.tipo || null
+          : expense.tipo || null
       );
       // Correção 21: classificação canônica (antes cópia local que só
       // olhava categoriaBem; agora tipo "Fixa"/despesaFixa do gasto
       // projetado também preenchem a natureza correta).
-      setCategoriaBem(classificarCategoriaDespesa(gasto) ?? "consumo");
-      setDescricao(gasto.descricao || "");
-      setMinisterio(normalizarMinisterioOpcao(gasto.ministerio));
-      setObservacao(gasto.observacao || "");
+      setExpenseNature(classifyExpenseCategory(expense) ?? "consumo");
+      setDescription(expense.descricao || "");
+      setMinistry(normalizeMinistryOption(expense.ministerio));
+      setNotes(expense.observacao || "");
 
-      const valorRecebido =
-        gasto.valor ?? gasto.valorPrevisto ?? gasto.valorTotal ?? "";
-      const valorFormatado = formatarValorParaInput(valorRecebido);
-      if (valorFormatado) {
-        setValorTotal(valorFormatado);
+      const receivedAmount =
+        expense.valor ?? expense.valorPrevisto ?? expense.valorTotal ?? "";
+      const formattedAmount = formatValueForInput(receivedAmount);
+      if (formattedAmount) {
+        setTotalAmount(formattedAmount);
       }
 
-      if (gasto.quantidadeParcelas) {
-        setQtdParcelas(String(gasto.quantidadeParcelas));
+      if (expense.quantidadeParcelas) {
+        setInstallmentCount(String(expense.quantidadeParcelas));
       }
 
-      if (gasto.data) {
-        const dt = new Date(Number(gasto.data) || gasto.data);
+      if (expense.data) {
+        const dt = new Date(Number(expense.data) || expense.data);
         if (!Number.isNaN(dt.getTime())) {
-          setData(isDataFutura(dt) ? new Date() : dt);
+          setDate(isFutureDate(dt) ? new Date() : dt);
         } else {
-          setData(new Date());
+          setDate(new Date());
         }
       } else {
-        setData(new Date());
+        setDate(new Date());
       }
 
-      setVeioDaProjecao(Boolean(gasto.veioDaProjecao));
-      setProjecaoId(gasto.projecaoId || null);
-      setDespesaFixaId(gasto.despesaFixaId || null);
-      setOrigemContaId(gasto.origemContaId || null);
-      setParcelaNumeroOrigem(gasto.parcelaNumero ?? null);
+      setCameFromProjection(Boolean(expense.veioDaProjecao));
+      setProjectionId(expense.projecaoId || null);
+      setFixedExpenseId(expense.despesaFixaId || null);
+      setSourceBillId(expense.origemContaId || null);
+      setSourceInstallmentNumber(expense.parcelaNumero ?? null);
     } else {
-      setCategoriaBem("consumo");
-      setVeioDaProjecao(false);
-      setProjecaoId(null);
-      setDespesaFixaId(null);
-      setOrigemContaId(null);
-      setParcelaNumeroOrigem(null);
+      setExpenseNature("consumo");
+      setCameFromProjection(false);
+      setProjectionId(null);
+      setFixedExpenseId(null);
+      setSourceBillId(null);
+      setSourceInstallmentNumber(null);
     }
   }, [route.params]);
 
@@ -242,41 +242,41 @@ export default function Registro() {
   // (`financasProntas`) e a lista continua vazia — se já houver caixinhas,
   // não recarrega à toa.
   useEffect(() => {
-    if (!financasProntas || caixinhasVerificadasRef.current) return;
-    caixinhasVerificadasRef.current = true;
-    if ((caixinhas || []).length === 0) {
-      CarregarCaixinhas?.();
+    if (!financesReady || cashBoxesCheckedRef.current) return;
+    cashBoxesCheckedRef.current = true;
+    if ((cashBoxes || []).length === 0) {
+      loadCashBoxes?.();
     }
-  }, [financasProntas, caixinhas, CarregarCaixinhas]);
+  }, [financesReady, cashBoxes, loadCashBoxes]);
 
-  const isSaida = tipoMovimento === "saida";
-  const listaTipos = isSaida ? CONDICOES_PAGAMENTO : TIPOS_ENTRADA;
-  const igrejaId = getIgrejaId?.() || igrejaAtiva?.id || null;
+  const isExpense = movementType === "saida";
+  const typeOptions = isExpense ? PAYMENT_TERMS : INCOME_TYPES;
+  const churchId = getChurchId?.() || activeChurch?.id || null;
 
-  const opcoesMinisterio = useMemo(() => {
-    const base = [...(MINISTERIOS || [])];
-    if (ministerio && !base.includes(ministerio)) {
-      base.unshift(ministerio);
+  const ministryOptions = useMemo(() => {
+    const base = [...(MINISTRIES || [])];
+    if (ministry && !base.includes(ministry)) {
+      base.unshift(ministry);
     }
     return base.map((m) => ({
       label: m,
       value: m,
     }));
-  }, [ministerio]);
+  }, [ministry]);
 
-  const qtdNum = parseInt(qtdParcelas, 10) || 0;
-  const totalNum = parseNumero(valorTotal);
-  const previewParcela =
-    tipo === "Parcelado" && qtdNum > 0 && totalNum > 0
-      ? arred(totalNum / qtdNum)
+  const installmentCountNum = parseInt(installmentCount, 10) || 0;
+  const totalValue = parseNumber(totalAmount);
+  const installmentPreview =
+    type === "Parcelado" && installmentCountNum > 0 && totalValue > 0
+      ? roundCurrency(totalValue / installmentCountNum)
       : 0;
 
-  const valorReferenciaCaixinha = useMemo(() => {
-    if (tipo === "Parcelado") {
-      return previewParcela > 0 ? previewParcela : 0;
+  const cashBoxReferenceAmount = useMemo(() => {
+    if (type === "Parcelado") {
+      return installmentPreview > 0 ? installmentPreview : 0;
     }
-    return totalNum > 0 ? totalNum : 0;
-  }, [tipo, previewParcela, totalNum]);
+    return totalValue > 0 ? totalValue : 0;
+  }, [type, installmentPreview, totalValue]);
 
   // MELHORIA PICKER CAIXINHA — valor de referência com debounce: o valor ao
   // vivo muda a cada tecla digitada e faria o picker piscar (aparecer e
@@ -285,30 +285,30 @@ export default function Registro() {
   // salvamento e a validação final continuam usando o valor ao vivo
   // (`totalNum`/`previewParcela`) — a validação de saldo insuficiente em
   // `salvarRegistroComDebito` não muda.
-  const [valorReferenciaDebounced, setValorReferenciaDebounced] =
+  const [debouncedCashBoxReferenceAmount, setDebouncedCashBoxReferenceAmount] =
     useState(0);
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      setValorReferenciaDebounced(valorReferenciaCaixinha);
+      setDebouncedCashBoxReferenceAmount(cashBoxReferenceAmount);
     }, 500);
     return () => clearTimeout(timer);
-  }, [valorReferenciaCaixinha]);
+  }, [cashBoxReferenceAmount]);
 
-  const caixinhasElegiveis = useMemo(() => {
-    if (tipoMovimento !== "saida" || !(valorReferenciaDebounced > 0)) {
+  const eligibleCashBoxes = useMemo(() => {
+    if (movementType !== "saida" || !(debouncedCashBoxReferenceAmount > 0)) {
       return [];
     }
-    return (caixinhas || []).filter((c) => {
+    return (cashBoxes || []).filter((c) => {
       const saldo = Number(c.valor) || 0;
-      return saldo > 0 && saldo + 0.001 >= valorReferenciaDebounced;
+      return saldo > 0 && saldo + 0.001 >= debouncedCashBoxReferenceAmount;
     });
-  }, [caixinhas, tipoMovimento, valorReferenciaDebounced]);
+  }, [cashBoxes, movementType, debouncedCashBoxReferenceAmount]);
 
-  const mostrarPickerCaixinha =
-    tipoMovimento === "saida" &&
-    valorReferenciaDebounced > 0 &&
-    caixinhasElegiveis.length > 0;
+  const showCashBoxPicker =
+    movementType === "saida" &&
+    debouncedCashBoxReferenceAmount > 0 &&
+    eligibleCashBoxes.length > 0;
 
   // MELHORIA PICKER CAIXINHA — visibilidade animada: `pickerVisivel`
   // espelha `mostrarPickerCaixinha`, mas a troca é animada com
@@ -316,96 +316,96 @@ export default function Registro() {
   // campo deslizar/aparecer de forma suave em vez de empurrar o resto da
   // tela de repente. É `pickerVisivel` que decide a renderização do
   // `<AppPicker>` abaixo.
-  const [pickerVisivel, setPickerVisivel] = useState(false);
+  const [pickerVisible, setPickerVisible] = useState(false);
 
   useEffect(() => {
-    if (mostrarPickerCaixinha === pickerVisivel) return;
+    if (showCashBoxPicker === pickerVisible) return;
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-    setPickerVisivel(mostrarPickerCaixinha);
-  }, [mostrarPickerCaixinha, pickerVisivel]);
+    setPickerVisible(showCashBoxPicker);
+  }, [showCashBoxPicker, pickerVisible]);
 
   useEffect(() => {
-    if (!tipoMovimento) return;
+    if (!movementType) return;
 
-    if (tipoMovimento !== "entrada") {
-      setFormaRecebimento(null);
+    if (movementType !== "entrada") {
+      setReceiptMethod(null);
     }
 
-    if (tipoMovimento !== "saida") {
-      setOrigemPagamento("geral");
-      setCaixinhaId(null);
-      setMinisterio("");
-      setCategoriaBem("consumo");
+    if (movementType !== "saida") {
+      setPaymentOrigin("geral");
+      setCashBoxId(null);
+      setMinistry("");
+      setExpenseNature("consumo");
       return;
     }
 
     // Observa a visibilidade efetiva do picker (debounce + animação): quando
     // ele some, a seleção é limpa para nunca ficar inconsistente com a
     // elegibilidade.
-    if (!pickerVisivel) {
-      setOrigemPagamento("geral");
-      setCaixinhaId(null);
+    if (!pickerVisible) {
+      setPaymentOrigin("geral");
+      setCashBoxId(null);
       return;
     }
 
-    if (caixinhaId) {
-      const aindaElegivel = caixinhasElegiveis.some((c) => c.id === caixinhaId);
+    if (cashBoxId) {
+      const aindaElegivel = eligibleCashBoxes.some((c) => c.id === cashBoxId);
       if (!aindaElegivel) {
-        setCaixinhaId(null);
-        setOrigemPagamento("geral");
+        setCashBoxId(null);
+        setPaymentOrigin("geral");
       }
     }
-  }, [tipoMovimento, pickerVisivel, caixinhaId, caixinhasElegiveis]);
+  }, [movementType, pickerVisible, cashBoxId, eligibleCashBoxes]);
 
-  function escolherTipo(t) {
-    setTipo(t);
-    if (t === "Parcelado") {
-      if (!qtdParcelas || qtdParcelas === "1") setQtdParcelas("2");
-      setDataPrimeiraParcela(maisUmMes(data));
+  function chooseType(type) {
+    setType(type);
+    if (type === "Parcelado") {
+      if (!installmentCount || installmentCount === "1") setInstallmentCount("2");
+      setFirstInstallmentDate(addOneMonth(date));
     }
   }
 
-  function valorPagoNaCriacao(total) {
-    if (tipo === "Parcelado") return 0;
-    if (isDataFutura(data)) return 0;
-    return total;
+  function paidAmountOnCreation(amount) {
+    if (type === "Parcelado") return 0;
+    if (isFutureDate(date)) return 0;
+    return amount;
   }
 
-  function calcularSaldoAposRegistro({ movimento, valorEfetivo }) {
-    const saldoAtual = Number(saldoDisponivel) || 0;
-    const delta = Number(valorEfetivo) || 0;
-    if (movimento === "entrada") {
-      return arred(saldoAtual + delta);
+  function calculateBalanceAfterRecord({ movement, effectiveAmount }) {
+    const currentBalance = Number(availableBalance) || 0;
+    const delta = Number(effectiveAmount) || 0;
+    if (movement === "entrada") {
+      return roundCurrency(currentBalance + delta);
     }
-    if (origemPagamento === "caixinha" && caixinhaId) {
-      return arred(saldoAtual);
+    if (paymentOrigin === "caixinha" && cashBoxId) {
+      return roundCurrency(currentBalance);
     }
-    return arred(saldoAtual - delta);
+    return roundCurrency(currentBalance - delta);
   }
 
   // CORREÇÃO 27 — a abertura da galeria vive em utils/reciboImagem.js
   // (mesma implementação que EditarRegistro.js usava); aqui só aplicamos
   // a URI ao estado de recibo desta tela.
-  async function escolherDaGaleria() {
+  async function chooseFromGallery() {
     try {
-      const uri = await escolherImagemDaGaleria();
+      const uri = await chooseImageFromGallery();
       if (!uri) return;
-      setReciboUri(uri);
+      setReceiptUri(uri);
     } catch (error) {
       showAlert({ title: "Erro", message: "Não foi possível abrir a galeria." });
     }
   }
 
-  function validarOrigemSaida(valorPagoAgora) {
-    if (tipoMovimento !== "saida") return true;
-    if (!(valorPagoAgora > 0)) return true;
+  function validateExpenseOrigin(amountPaidNow) {
+    if (movementType !== "saida") return true;
+    if (!(amountPaidNow > 0)) return true;
 
-    if (origemPagamento === "geral" || !caixinhaId) {
-      if (valorPagoAgora > (Number(saldoDisponivel) || 0) + 0.001) {
+    if (paymentOrigin === "geral" || !cashBoxId) {
+      if (amountPaidNow > (Number(availableBalance) || 0) + 0.001) {
         showAlert({
           title: "Saldo insuficiente",
-          message: `Caixa livre disponível: R$ ${formatoMoeda.format(
-            saldoDisponivel || 0
+          message: `Caixa livre disponível: R$ ${currencyFormatter.format(
+            availableBalance || 0
           )}`,
         });
         return false;
@@ -413,8 +413,8 @@ export default function Registro() {
       return true;
     }
 
-    const cx = caixinhasElegiveis.find((c) => c.id === caixinhaId);
-    if (!cx) {
+    const box = eligibleCashBoxes.find((c) => c.id === cashBoxId);
+    if (!box) {
       showAlert({
         title: "Caixinha indisponível",
         message:
@@ -423,10 +423,10 @@ export default function Registro() {
       return false;
     }
 
-    if (valorPagoAgora > (Number(cx.valor) || 0) + 0.001) {
+    if (amountPaidNow > (Number(box.valor) || 0) + 0.001) {
       showAlert({
         title: "Saldo insuficiente",
-        message: `"${cx.nome}" tem R$ ${formatoMoeda.format(cx.valor || 0)}`,
+        message: `"${box.nome}" tem R$ ${currencyFormatter.format(box.valor || 0)}`,
       });
       return false;
     }
@@ -436,28 +436,28 @@ export default function Registro() {
 
   
   
-  async function salvar() {
+  async function saveRecord() {
     if (!uid) {
       showAlert({ title: "Atenção", message: "Faça login novamente." });
       return;
     }
-    if (!igrejaId) {
+    if (!churchId) {
       showAlert({ title: "Atenção", message: "Nenhuma igreja selecionada." });
       return;
     }
-    const podeEditar = podeEditarFinanceiro?.() !== false;
-    if (!podeEditar) {
+    const canEdit = canEditFinances?.() !== false;
+    if (!canEdit) {
       showAlert({
         title: "Sem permissão",
         message: "Seu perfil é de Conselheiro Fiscal nesta igreja.",
       });
       return;
     }
-    if (!tipoMovimento) {
+    if (!movementType) {
       showAlert({ title: "Atenção", message: "Selecione Entrada ou Saída." });
       return;
     }
-    if (!tipo || !descricao || !valorTotal) {
+    if (!type || !description || !totalAmount) {
       showAlert({
         title: "Atenção",
         message: "Preencha os campos obrigatórios.",
@@ -465,7 +465,7 @@ export default function Registro() {
       return;
     }
 
-    if (isDataFutura(data)) {
+    if (isFutureDate(date)) {
       showAlert({
         title: "Data inválida",
         message:
@@ -474,120 +474,120 @@ export default function Registro() {
       return;
     }
 
-    const caixinhaSel = caixinhasElegiveis.find((c) => c.id === caixinhaId);
-    const origemEfetiva = caixinhaSel ? "caixinha" : "geral";
-    const caixinhaIdEfetivo = caixinhaSel ? caixinhaSel.id : null;
-    const caixinhaNomeEfetivo = caixinhaSel ? caixinhaSel.nome || null : null;
+    const selectedCashBox = eligibleCashBoxes.find((c) => c.id === cashBoxId);
+    const effectiveOrigin = selectedCashBox ? "caixinha" : "geral";
+    const effectiveCashBoxId = selectedCashBox ? selectedCashBox.id : null;
+    const effectiveCashBoxName = selectedCashBox ? selectedCashBox.nome || null : null;
 
-    const valor = parseNumero(valorTotal);
+    const amount = parseNumber(totalAmount);
 
-    if (!(valor > 0)) {
+    if (!(amount > 0)) {
       showAlert({ title: "Atenção", message: "Informe o valor total." });
       return;
     }
 
-    const parcial = valorPagoNaCriacao(valor);
+    const partial = paidAmountOnCreation(amount);
     // Correção 21: classificação canônica no lugar da cópia local.
     // O estado do picker só assume "consumo" | "duravel" | "fixa",
     // então o resultado é o mesmo de antes.
-    const categoriaFinal =
-      classificarCategoriaDespesa({ tipoMovimento: "saida", categoriaBem }) ??
+    const finalCategory =
+      classifyExpenseCategory({ tipoMovimento: "saida", categoriaBem: expenseNature }) ??
       "consumo";
-    const ehDespesaFixa = categoriaFinal === "fixa";
+    const isFixedExpense = finalCategory === "fixa";
 
-    if (tipo === "Parcelado") {
-      const qtd = parseInt(qtdParcelas, 10) || 1;
-      if (qtd < 1) {
+    if (type === "Parcelado") {
+      const count = parseInt(installmentCount, 10) || 1;
+      if (count < 1) {
         showAlert({
           title: "Atenção",
           message: "Informe a quantidade de parcelas.",
         });
         return;
       }
-      if (!dataPrimeiraParcela) {
+      if (!firstInstallmentDate) {
         showAlert({
           title: "Atenção",
           message: "Informe a data da primeira parcela.",
         });
         return;
       }
-      if (!validarOrigemSaida(parcial)) return;
+      if (!validateExpenseOrigin(partial)) return;
 
-      setLoad(true);
+      setLoading(true);
       try {
-        const montado = montarParcelas({
-          valorTotal: valor,
-          qtd,
-          dataBase: dataPrimeiraParcela,
-          valorPagoAgora: parcial,
-          origemPagamento: origemEfetiva,
-          caixinhaId: caixinhaIdEfetivo,
-          caixinhaNome: caixinhaNomeEfetivo,
+        const built = buildInstallments({
+          totalAmount: amount,
+          quantity: count,
+          baseDate: firstInstallmentDate,
+          paidNowAmount: partial,
+          paymentOrigin: effectiveOrigin,
+          cashBoxId: effectiveCashBoxId,
+          cashBoxName: effectiveCashBoxName,
         });
 
-        const reciboUrlCloud = reciboUri
-          ? await salvarImagemNoStorage(reciboUri, igrejaId)
+        const cloudReceiptUrl = receiptUri
+          ? await saveImageToStorage(receiptUri, churchId)
           : null;
 
-        const saldoApos = calcularSaldoAposRegistro({
-          movimento: "saida",
-          valorEfetivo: montado.valorPagoTotal,
+        const balanceAfter = calculateBalanceAfterRecord({
+          movement: "saida",
+          effectiveAmount: built.valorPagoTotal,
         });
 
-        await salvarRegistroComDebito({
-          igrejaId,
+        await saveRecordWithDebit({
+          igrejaId: churchId,
           idUsuario: uid,
           tipoMovimento: "saida",
           tipo: "Parcelado",
           condicaoPagamento: "Parcelado",
-          categoriaBem: categoriaFinal,
-          despesaFixa: ehDespesaFixa,
-          despesaFixaId: despesaFixaId || null,
-          origemContaId: origemContaId || null,
-          data: inicioDoDia(data),
-          dataPrimeiraParcela: inicioDoDia(dataPrimeiraParcela),
-          descricao: descricao.trim(),
-          valorTotal: valor,
-          observacao: observacao.trim(),
-          quantidadeParcelas: qtd,
-          parcelas: montado.parcelas,
-          valoresPagos: montado.valoresPagos,
-          valorPagoTotal: montado.valorPagoTotal,
-          saldoAposRegistro: saldoApos,
-          status: montado.status,
-          origemPagamento: origemEfetiva,
-          caixinhaId: caixinhaIdEfetivo,
-          caixinhaNome: caixinhaNomeEfetivo,
-          ministerio: ministerio || null,
-          reciboUrl: reciboUrlCloud,
-          veioDaProjecao,
-          projecaoId,
+          categoriaBem: finalCategory,
+          despesaFixa: isFixedExpense,
+          despesaFixaId: fixedExpenseId || null,
+          origemContaId: sourceBillId || null,
+          data: startOfDay(date),
+          dataPrimeiraParcela: startOfDay(firstInstallmentDate),
+          descricao: description.trim(),
+          valorTotal: amount,
+          observacao: notes.trim(),
+          quantidadeParcelas: count,
+          parcelas: built.parcelas,
+          valoresPagos: built.valoresPagos,
+          valorPagoTotal: built.valorPagoTotal,
+          saldoAposRegistro: balanceAfter,
+          status: built.status,
+          origemPagamento: effectiveOrigin,
+          caixinhaId: effectiveCashBoxId,
+          caixinhaNome: effectiveCashBoxName,
+          ministerio: ministry || null,
+          reciboUrl: cloudReceiptUrl,
+          veioDaProjecao: cameFromProjection,
+          projecaoId: projectionId,
           reg: Date.now(),
           createdAt: Date.now(),
-        }, montado.valorPagoTotal, {
-          igrejaId,
-          idUsuario: uid,
-          tipoMovimento,
-          origemPagamento,
-          caixinhaId,
+        }, built.valorPagoTotal, {
+          churchId,
+          userId: uid,
+          movementType,
+          paymentOrigin,
+          cashBoxId,
         });
-        await baixarOrigemVinculada({
-          valorPagoAgora: montado.valorPagoTotal,
-          despesaFixaId,
-          origemContaId,
-          parcelaNumeroOrigem,
-          dataPagTs: inicioDoDia(data),
-          origemEfetiva,
-          caixinhaIdEfetivo,
-          caixinhaNomeEfetivo,
+        await settleLinkedSource({
+          paidNowAmount: built.valorPagoTotal,
+          fixedExpenseId,
+          sourceAccountId: sourceBillId,
+          sourceInstallmentNumber,
+          paymentDateTimestamp: startOfDay(date),
+          effectiveOrigin,
+          effectiveCashBoxId,
+          effectiveCashBoxName,
         });
-        await removerProjecaoVinculada(veioDaProjecao, projecaoId);
+        await removeLinkedProjection(cameFromProjection, projectionId);
 
-        const listaAtualizada = await HistoricoMovimentos();
+        const updatedList = await fetchMovementHistory();
         await Promise.all([
-          ResumoFinanceiro(),
-          CarregarDespesasFixas?.(listaAtualizada),
-          CarregarCaixinhas?.(),
+          fetchFinancialSummary(),
+          loadFixedExpenses?.(updatedList),
+          loadCashBoxes?.(),
         ]);
 
         navigation.goBack();
@@ -597,106 +597,106 @@ export default function Registro() {
           message: e.message || "Não foi possível salvar",
         });
       } finally {
-        setLoad(false);
+        setLoading(false);
       }
       return;
     }
 
-    if (!validarOrigemSaida(parcial)) return;
-    setLoad(true);
+    if (!validateExpenseOrigin(partial)) return;
+    setLoading(true);
     try {
-      const reciboUrlCloud = reciboUri
-        ? await salvarImagemNoStorage(reciboUri, igrejaId)
+      const cloudReceiptUrl = receiptUri
+        ? await saveImageToStorage(receiptUri, churchId)
         : null;
 
-      const saldoApos = calcularSaldoAposRegistro({
-        movimento: tipoMovimento,
-        valorEfetivo: parcial,
+      const balanceAfter = calculateBalanceAfterRecord({
+        movement: movementType,
+        effectiveAmount: partial,
       });
 
       const base = {
-        igrejaId,
+        igrejaId: churchId,
         idUsuario: uid,
-        tipoMovimento,
-        tipo,
-        data: inicioDoDia(data),
-        descricao: descricao.trim(),
-        valorTotal: valor,
-        observacao: observacao.trim(),
-        reciboUrl: reciboUrlCloud,
-        saldoAposRegistro: saldoApos,
-        status: parcial >= valor ? "quitada" : "aberta",
-        veioDaProjecao,
-        projecaoId,
+        tipoMovimento: movementType,
+        tipo: type,
+        data: startOfDay(date),
+        descricao: description.trim(),
+        valorTotal: amount,
+        observacao: notes.trim(),
+        reciboUrl: cloudReceiptUrl,
+        saldoAposRegistro: balanceAfter,
+        status: partial >= amount ? "quitada" : "aberta",
+        veioDaProjecao: cameFromProjection,
+        projecaoId: projectionId,
         reg: Date.now(),
         createdAt: Date.now(),
       };
 
-      if (tipoMovimento === "entrada") {
-        base.formaRecebimento = formaRecebimento || null;
+      if (movementType === "entrada") {
+        base.formaRecebimento = receiptMethod || null;
         base.valoresRecebidos =
-          parcial > 0
+          partial > 0
             ? [
                 {
-                  valor: parcial,
-                  data: inicioDoDia(data),
+                  valor: partial,
+                  data: startOfDay(date),
                   id: Date.now().toString(),
-                  formaRecebimento: formaRecebimento || null,
+                  formaRecebimento: receiptMethod || null,
                 },
               ]
             : [];
-        base.valorRecebidoTotal = parcial;
+        base.valorRecebidoTotal = partial;
       } else {
         base.condicaoPagamento = "À vista";
-        base.categoriaBem = categoriaFinal;
-        base.despesaFixa = ehDespesaFixa;
-        base.despesaFixaId = despesaFixaId || null;
-        base.origemContaId = origemContaId || null;
+        base.categoriaBem = finalCategory;
+        base.despesaFixa = isFixedExpense;
+        base.despesaFixaId = fixedExpenseId || null;
+        base.origemContaId = sourceBillId || null;
         base.valoresPagos =
-          parcial > 0
+          partial > 0
             ? [
                 {
-                  valor: parcial,
-                  data: inicioDoDia(data),
+                  valor: partial,
+                  data: startOfDay(date),
                   id: Date.now().toString(),
-                  origemPagamento: origemEfetiva,
-                  caixinhaId: caixinhaIdEfetivo,
-                  caixinhaNome: caixinhaNomeEfetivo,
+                  origemPagamento: effectiveOrigin,
+                  caixinhaId: effectiveCashBoxId,
+                  caixinhaNome: effectiveCashBoxName,
                 },
               ]
             : [];
-        base.valorPagoTotal = parcial;
+        base.valorPagoTotal = partial;
         base.quantidadeParcelas = 1;
-        base.origemPagamento = origemEfetiva;
-        base.caixinhaId = caixinhaIdEfetivo;
-        base.caixinhaNome = caixinhaNomeEfetivo;
-        base.ministerio = ministerio || null;
+        base.origemPagamento = effectiveOrigin;
+        base.caixinhaId = effectiveCashBoxId;
+        base.caixinhaNome = effectiveCashBoxName;
+        base.ministerio = ministry || null;
       }
 
-      await salvarRegistroComDebito(base, parcial, {
-        igrejaId,
-        idUsuario: uid,
-        tipoMovimento,
-        origemPagamento,
-        caixinhaId,
+      await saveRecordWithDebit(base, partial, {
+        churchId,
+        userId: uid,
+        movementType,
+        paymentOrigin,
+        cashBoxId,
       });
-      await baixarOrigemVinculada({
-        valorPagoAgora: parcial,
-        despesaFixaId,
-        origemContaId,
-        parcelaNumeroOrigem,
-        dataPagTs: inicioDoDia(data),
-        origemEfetiva,
-        caixinhaIdEfetivo,
-        caixinhaNomeEfetivo,
+      await settleLinkedSource({
+        paidNowAmount: partial,
+        fixedExpenseId,
+        sourceAccountId: sourceBillId,
+        sourceInstallmentNumber,
+        paymentDateTimestamp: startOfDay(date),
+        effectiveOrigin,
+        effectiveCashBoxId,
+        effectiveCashBoxName,
       });
-      await removerProjecaoVinculada(veioDaProjecao, projecaoId);
+      await removeLinkedProjection(cameFromProjection, projectionId);
 
-      const listaAtualizada = await HistoricoMovimentos();
+      const updatedList = await fetchMovementHistory();
       await Promise.all([
-        ResumoFinanceiro(),
-        CarregarDespesasFixas?.(listaAtualizada),
-        CarregarCaixinhas?.(),
+        fetchFinancialSummary(),
+        loadFixedExpenses?.(updatedList),
+        loadCashBoxes?.(),
       ]);
 
       navigation.goBack();
@@ -706,11 +706,11 @@ export default function Registro() {
         message: e.message || "Não foi possível salvar",
       });
     } finally {
-      setLoad(false);
+      setLoading(false);
     }
   }
 
-  if (load) return <Load />;
+  if (loading) return <Load />;
 
   return (
     <KeyboardAvoidingView
@@ -727,22 +727,22 @@ export default function Registro() {
       >
         <View style={[styles.segment, { backgroundColor: card }]}>
           {["entrada", "saida"].map((item) => {
-            const ativo = tipoMovimento === item;
-            const desativado = veioDaProjecao;
+            const active = movementType === item;
+            const disabled = cameFromProjection;
 
             return (
               <TouchableOpacity
                 key={item}
                 style={[
                   styles.segmentBtn,
-                  ativo && { backgroundColor: principal },
-                  desativado && { opacity: 0.5 },
+                  active && { backgroundColor: brand },
+                  disabled && { opacity: 0.5 },
                 ]}
-                disabled={desativado}
+                disabled={disabled}
                 onPress={() => {
-                  if (desativado) return;
-                  setTipoMovimento(item);
-                  setTipo(item === "saida" ? "À vista" : null);
+                  if (disabled) return;
+                  setMovementType(item);
+                  setType(item === "saida" ? "À vista" : null);
                 }}
               >
                 <AppText
@@ -750,7 +750,7 @@ export default function Registro() {
                   style={[
                     styles.segmentText,
                     { color: muted },
-                    ativo && { color: "#fff" },
+                    active && { color: "#fff" },
                   ]}
                 >
                   {item === "entrada" ? "Entrada" : "Saída"}
@@ -760,52 +760,52 @@ export default function Registro() {
           })}
         </View>
 
-        {tipoMovimento && (
+        {movementType && (
           <>
             <View style={styles.section}>
               <AppPicker
-                label={isSaida ? "Condição de pagamento" : "Tipo"}
-                value={tipo}
+                label={isExpense ? "Condição de pagamento" : "Tipo"}
+                value={type}
                 placeholder={
-                  isSaida ? "Selecione À vista ou Parcelado" : "Selecione o tipo"
+                  isExpense ? "Selecione À vista ou Parcelado" : "Selecione o tipo"
                 }
-                options={listaTipos.map((item) => ({
+                options={typeOptions.map((item) => ({
                   label: item.id,
                   value: item.id,
                   description: item.exemplo,
                 }))}
-                onChange={(val) => escolherTipo(val)}
+                onChange={(value) => chooseType(value)}
               />
 
-              {tipoMovimento === "entrada" && (
+              {movementType === "entrada" && (
                 <AppPicker
                   label="Forma de recebimento"
-                  value={formaRecebimento}
+                  value={receiptMethod}
                   placeholder="Selecione Pix ou Espécie"
                   clearLabel="Não informada"
-                  options={FORMAS_RECEBIMENTO.map((forma) => ({
-                    label: forma.label,
-                    value: forma.id,
-                    description: forma.descricao,
+                  options={RECEIPT_METHODS.map((method) => ({
+                    label: method.label,
+                    value: method.id,
+                    description: method.descricao,
                   }))}
-                  onChange={(val) => setFormaRecebimento(val)}
+                  onChange={(value) => setReceiptMethod(value)}
                 />
               )}
 
-              {isSaida && (
+              {isExpense && (
                 <AppPicker
                   label="Natureza da despesa"
-                  value={categoriaBem}
-                  options={NATUREZAS_DESPESA.map((cat) => ({
-                    label: cat.label,
-                    value: cat.id,
-                    description: cat.descricao,
+                  value={expenseNature}
+                  options={EXPENSE_NATURES.map((category) => ({
+                    label: category.label,
+                    value: category.id,
+                    description: category.descricao,
                   }))}
-                  onChange={(val) => setCategoriaBem(val)}
+                  onChange={(value) => setExpenseNature(value)}
                 />
               )}
 
-              {tipo !== "Parcelado" && (
+              {type !== "Parcelado" && (
                 <TouchableOpacity
                   style={[styles.field, { backgroundColor: card }]}
                   onPress={() => setShowDatePicker(true)}
@@ -820,21 +820,21 @@ export default function Registro() {
                     variant="medium"
                     style={[styles.fieldValue, { color: text }]}
                   >
-                    {data.toLocaleDateString("pt-BR")}
+                    {date.toLocaleDateString("pt-BR")}
                   </AppText>
                 </TouchableOpacity>
               )}
 
               {showDatePicker && (
                 <DateTimePicker
-                  value={data}
+                  value={date}
                   mode="date"
                   maximumDate={new Date()}
                   display="default"
                   onChange={(e, selected) => {
                     setShowDatePicker(false);
                     if (selected) {
-                      if (isDataFutura(selected)) {
+                      if (isFutureDate(selected)) {
                         showAlert({
                           title: "Data inválida",
                           message:
@@ -842,36 +842,36 @@ export default function Registro() {
                         });
                         return;
                       }
-                      setData(selected);
-                      setDataPrimeiraParcela(maisUmMes(selected));
+                      setDate(selected);
+                      setFirstInstallmentDate(addOneMonth(selected));
                     }
                   }}
                 />
               )}
 
-              {isSaida && (
+              {isExpense && (
                 <AppPicker
                   label="Ministério (opcional)"
-                  value={ministerio || null}
+                  value={ministry || null}
                   placeholder="Selecione o ministério"
                   clearLabel="Nenhum"
-                  options={opcoesMinisterio}
-                  onChange={(val) => setMinisterio(val || "")}
+                  options={ministryOptions}
+                  onChange={(value) => setMinistry(value || "")}
                 />
               )}
 
               <AppTextInput
                 label="Descrição"
-                value={descricao}
-                onChangeText={setDescricao}
+                value={description}
+                onChangeText={setDescription}
                 placeholder="Descreva o registro"
                 placeholderTextColor={placeholder}
               />
 
               <AppTextInput
                 label="Valor total"
-                value={valorTotal}
-                onChangeText={setValorTotal}
+                value={totalAmount}
+                onChangeText={setTotalAmount}
                 keyboardType="decimal-pad"
                 placeholder="0,00"
                 placeholderTextColor={placeholder}
@@ -882,12 +882,12 @@ export default function Registro() {
                 }}
               />
 
-              {tipo === "Parcelado" && (
+              {type === "Parcelado" && (
                 <>
                   <AppTextInput
                     label="Quantidade de parcelas"
-                    value={qtdParcelas}
-                    onChangeText={setQtdParcelas}
+                    value={installmentCount}
+                    onChangeText={setInstallmentCount}
                     keyboardType="number-pad"
                     placeholder="2"
                     placeholderTextColor={placeholder}
@@ -900,7 +900,7 @@ export default function Registro() {
 
                   <TouchableOpacity
                     style={[styles.field, { backgroundColor: card }]}
-                    onPress={() => setShowDatePrimeira(true)}
+                    onPress={() => setShowFirstDatePicker(true)}
                   >
                     <AppText
                       variant="regular"
@@ -912,51 +912,51 @@ export default function Registro() {
                       variant="medium"
                       style={[styles.fieldValue, { color: text }]}
                     >
-                      {dataPrimeiraParcela.toLocaleDateString("pt-BR")}
+                      {firstInstallmentDate.toLocaleDateString("pt-BR")}
                     </AppText>
                   </TouchableOpacity>
 
-                  {showDatePrimeira && (
+                  {showFirstDatePicker && (
                     <DateTimePicker
-                      value={dataPrimeiraParcela}
+                      value={firstInstallmentDate}
                       mode="date"
                       display="default"
                       onChange={(e, selected) => {
-                        setShowDatePrimeira(false);
+                        setShowFirstDatePicker(false);
                         if (selected) {
-                          setDataPrimeiraParcela(selected);
+                          setFirstInstallmentDate(selected);
                         }
                       }}
                     />
                   )}
 
-                  {previewParcela > 0 && (
+                  {installmentPreview > 0 && (
                     <AppText
                       variant="regular"
                       style={[styles.hint, { color: muted }]}
                     >
-                      {qtdNum}x de R$ {formatoMoeda.format(previewParcela)}
+                      {installmentCountNum}x de R$ {currencyFormatter.format(installmentPreview)}
                     </AppText>
                   )}
                 </>
               )}
 
-              {pickerVisivel && (
+              {pickerVisible && (
                 <AppPicker
                   label="Caixinha de origem (opcional)"
-                  value={caixinhaId}
+                  value={cashBoxId}
                   placeholder="Pagar com caixinha (opcional)"
                   clearLabel="Nenhuma (usar caixa livre)"
-                  options={caixinhasElegiveis.map((cx) => ({
-                    label: cx.nome,
-                    value: cx.id,
-                    subtitle: `Saldo disponível: R$ ${formatoMoeda.format(
-                      cx.valor || 0
+                  options={eligibleCashBoxes.map((box) => ({
+                    label: box.nome,
+                    value: box.id,
+                    subtitle: `Saldo disponível: R$ ${currencyFormatter.format(
+                      box.valor || 0
                     )}`,
                   }))}
-                  onChange={(val) => {
-                    setCaixinhaId(val);
-                    setOrigemPagamento(val ? "caixinha" : "geral");
+                  onChange={(value) => {
+                    setCashBoxId(value);
+                    setPaymentOrigin(value ? "caixinha" : "geral");
                   }}
                 />
               )}
@@ -968,29 +968,29 @@ export default function Registro() {
                 >
                   Comprovante / Recibo (opcional)
                 </AppText>
-                <View style={styles.reciboContainer}>
-                  {reciboUri ? (
-                    <View style={styles.reciboPreviewRow}>
+                <View style={styles.receiptContainer}>
+                  {receiptUri ? (
+                    <View style={styles.receiptPreviewRow}>
                       <Image
-                        source={{ uri: reciboUri }}
-                        style={styles.reciboMini}
+                        source={{ uri: receiptUri }}
+                        style={styles.receiptThumbnail}
                       />
                       <View style={{ flex: 1, gap: 4 }}>
-                        <TouchableOpacity onPress={escolherDaGaleria}>
+                        <TouchableOpacity onPress={chooseFromGallery}>
                           <AppText
                             variant="medium"
                             style={[
-                              styles.reciboAcaoText,
-                              { color: principal },
+                              styles.receiptActionText,
+                              { color: brand },
                             ]}
                           >
                             Trocar foto
                           </AppText>
                         </TouchableOpacity>
-                        <TouchableOpacity onPress={() => setReciboUri(null)}>
+                        <TouchableOpacity onPress={() => setReceiptUri(null)}>
                           <AppText
                             variant="medium"
-                            style={[styles.reciboAcaoText, { color: danger }]}
+                            style={[styles.receiptActionText, { color: danger }]}
                           >
                             Remover foto
                           </AppText>
@@ -999,13 +999,13 @@ export default function Registro() {
                     </View>
                   ) : (
                     <TouchableOpacity
-                      style={[styles.uploadBtn, { borderColor: muted }]}
-                      onPress={escolherDaGaleria}
+                      style={[styles.uploadButton, { borderColor: muted }]}
+                      onPress={chooseFromGallery}
                     >
-                      <Ionicons
-                        name="camera-outline"
+                      <Camera
                         size={20}
-                        color={principal}
+                        color={brand}
+                       strokeWidth={1.75}
                       />
                       <AppText
                         variant="medium"
@@ -1020,8 +1020,8 @@ export default function Registro() {
 
               <AppTextInput
                 label="Observação"
-                value={observacao}
-                onChangeText={setObservacao}
+                value={notes}
+                onChangeText={setNotes}
                 multiline
                 placeholder="Opcional"
                 placeholderTextColor={placeholder}
@@ -1036,8 +1036,8 @@ export default function Registro() {
             </View>
 
             <TouchableOpacity
-              style={[styles.saveBtn, { backgroundColor: principal }]}
-              onPress={salvar}
+              style={[styles.saveButton, { backgroundColor: brand }]}
+              onPress={saveRecord}
               activeOpacity={0.85}
             >
               <AppText variant="bold" style={styles.saveText}>
@@ -1080,8 +1080,8 @@ const styles = StyleSheet.create({
   },
   fieldLabel: { fontSize: 11, marginBottom: 4 },
   fieldValue: { fontSize: 15 },
-  reciboContainer: { marginTop: 4 },
-  uploadBtn: {
+  receiptContainer: { marginTop: 4 },
+  uploadButton: {
     height: 48,
     borderRadius: 12,
     borderWidth: 1,
@@ -1092,15 +1092,15 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   uploadText: { fontSize: 14 },
-  reciboPreviewRow: {
+  receiptPreviewRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
     marginTop: 4,
   },
-  reciboMini: { width: 48, height: 60, borderRadius: 8, backgroundColor: "#eee" },
-  reciboAcaoText: { fontSize: 13 },
-  saveBtn: {
+  receiptThumbnail: { width: 48, height: 60, borderRadius: 8, backgroundColor: "#eee" },
+  receiptActionText: { fontSize: 13 },
+  saveButton: {
     height: 52,
     borderRadius: 16,
     alignItems: "center",

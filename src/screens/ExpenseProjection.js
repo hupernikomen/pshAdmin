@@ -23,7 +23,14 @@ import {
 } from "react-native";
 import { useTheme, useNavigation } from "@react-navigation/native";
 import DateTimePicker from "@react-native-community/datetimepicker";
-import Ionicons from "react-native-vector-icons/Ionicons";
+import {
+  Calendar,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Plus,
+  Trash,
+} from "lucide-react-native";
 import {
   collection,
   addDoc,
@@ -39,322 +46,322 @@ import { useAuth } from "../context/AuthContext";
 import { useAppAlert } from "../context/AlertContext";
 import Load from "../componentes/Load";
 import SwipeCard from "../componentes/SwipeCard";
-import SeletorMesAno from "../componentes/SeletorMesAno";
+import MonthYearPicker from "../componentes/MonthYearPicker";
 import AppText from "../componentes/AppText";
-import { MINISTERIOS } from "../constants/ministerios";
-import { arred } from "../utils/financeiro";
+import { MINISTRIES } from "../constants/ministries";
+import { roundCurrency } from "../utils/financial";
 
-import { useFinanceiro } from "../context/FinanceiroContext";
-import { useIgreja } from "../context/IgrejaContext";
+import { useFinancial } from "../context/FinancialContext";
+import { useChurch } from "../context/ChurchContext";
 
 import {
-  parseNumero,
-  maisUmMes,
-  ultimoDiaDoMes,
-  isBemDuravel,
-  filtrarSemBensDuraveis,
-  analisarViabilidadeGasto,
-} from "../services/projecaoService";
+  parseNumber,
+  addOneMonth,
+  lastDayOfMonth,
+  isDurableGood,
+  filterOutDurableGoods,
+  analyzeExpenseFeasibility,
+} from "../services/projectionService";
 // CORREÇÃO 27 — MESES_CURTOS ("jan", ...) vivia copiado aqui e
 // MESES_CURTO ("Jan", ...) em relatorioPdf.js e SeletorMesAno.js; agora há
 // uma única lista em constants/meses.js. Esta tela usava a versão
 // minúscula, por isso aplica `.toLowerCase()` no uso — os rótulos exibidos
 // continuam exatamente "jan/2026" etc.
-import { MESES_CURTO } from "../constants/meses";
+import { SHORT_MONTHS } from "../constants/months";
 
-const TIPOS_SAIDA = [
+const EXPENSE_TYPES = [
   { id: "Fixa", exemplo: "Energia, internet, aluguel, prebenda, etc." },
   { id: "Avulsa", exemplo: "Manutenção, material de limpeza, serviços, etc." },
   { id: "Parcelada", exemplo: "Compras no cartão ou acordadas." },
 ];
 
-function valorGastoNoMes(item, anoAlvo, mesAlvo) {
-  if (!item || isBemDuravel(item)) return 0;
-  const valorTotal = arred(Number(item.valor) || 0);
-  if (!(valorTotal > 0)) return 0;
+function expenseValueInMonth(item, targetYear, targetMonth) {
+  if (!item || isDurableGood(item)) return 0;
+  const totalAmount = roundCurrency(Number(item.valor) || 0);
+  if (!(totalAmount > 0)) return 0;
 
   if (item.tipo === "Parcelada") {
     const n = Math.max(1, parseInt(item.quantidadeParcelas, 10) || 1);
-    const base = arred(valorTotal / n);
-    const inicioTs = Number(item.dataPrimeiraParcela || item.data) || 0;
-    if (!inicioTs) return 0;
-    const dInicio = new Date(inicioTs);
-    const idxInicio = dInicio.getFullYear() * 12 + dInicio.getMonth();
-    const idxAlvo = anoAlvo * 12 + mesAlvo;
-    const diff = idxAlvo - idxInicio;
+    const base = roundCurrency(totalAmount / n);
+    const startTs = Number(item.dataPrimeiraParcela || item.data) || 0;
+    if (!startTs) return 0;
+    const startDate = new Date(startTs);
+    const startIndex = startDate.getFullYear() * 12 + startDate.getMonth();
+    const targetIndex = targetYear * 12 + targetMonth;
+    const diff = targetIndex - startIndex;
 
     if (diff >= 0 && diff < n) {
-      const parcelaNum = diff + 1;
-      return parcelaNum === n ? arred(valorTotal - base * (n - 1)) : base;
+      const installmentNumber = diff + 1;
+      return installmentNumber === n ? roundCurrency(totalAmount - base * (n - 1)) : base;
     }
     return 0;
   }
 
-  const ts = Number(item.data) || 0;
-  if (!ts) return 0;
-  const d = new Date(ts);
-  if (d.getFullYear() === anoAlvo && d.getMonth() === mesAlvo) {
-    return valorTotal;
+  const timestamp = Number(item.data) || 0;
+  if (!timestamp) return 0;
+  const d = new Date(timestamp);
+  if (d.getFullYear() === targetYear && d.getMonth() === targetMonth) {
+    return totalAmount;
   }
   return 0;
 }
 
-export default function ProjecaoGastos() {
+export default function ExpenseProjection() {
   const { colors, dark } = useTheme();
   const navigation = useNavigation();
   const { uid } = useAuth();
   const { showAlert } = useAppAlert();
 
   const {
-    dadosFinancas,
-    despesasFixas,
-    caixaGeral,
-    saldoDisponivel,
-    saldo,
-    emCaixinhas,
-    totalReservado,
-    load,
-    HistoricoMovimentos,
-    CarregarDespesasFixas,
-    formatoMoeda,
-    CarregarCaixinhas,
-  } = useFinanceiro();
+    financeData,
+    fixedExpenses,
+    freeCash,
+    availableBalance,
+    balance,
+    inCashBoxes,
+    totalReserved,
+    loading,
+    fetchMovementHistory,
+    loadFixedExpenses,
+    currencyFormatter,
+    loadCashBoxes,
+  } = useFinancial();
 
-  const { igrejaAtiva, getIgrejaId, podeEditarFinanceiro } = useIgreja();
+  const { activeChurch, getChurchId, canEditFinances } = useChurch();
 
-  const principal = colors.principal || colors.primary;
+  const brand = colors.brand || colors.primary;
   const text = colors.text;
   const muted = colors.muted || (dark ? "#9aa0a6" : "#888");
   const card = colors.card;
   const bg = colors.background;
-  const surface = dark ? "#2a2a2a" : colors.neutro || "#f4f5f7";
+  const surface = dark ? "#2a2a2a" : colors.neutral || "#f4f5f7";
   const separator = colors.border || (dark ? "#333" : "#ececec");
-  const danger = colors.negativo || "#C62828";
-  const podeEditar = !!podeEditarFinanceiro?.();
+  const danger = colors.negative || "#C62828";
+  const canEdit = !!canEditFinances?.();
 
-  const hoje = useMemo(() => new Date(), []);
-  const [mesSelecionado, setMesSelecionado] = useState(() => hoje.getMonth());
-  const [anoSelecionado, setAnoSelecionado] = useState(() => hoje.getFullYear());
-  const [seletorAberto, setSeletorAberto] = useState(false);
-  const [resumoAberto, setResumoAberto] = useState(false);
+  const today = useMemo(() => new Date(), []);
+  const [selectedMonth, setSelectedMonth] = useState(() => today.getMonth());
+  const [selectedYear, setSelectedYear] = useState(() => today.getFullYear());
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [summaryOpen, setSummaryOpen] = useState(false);
 
-  const caixaLivreDisponivel = useMemo(() => {
-    if (typeof caixaGeral === "number") return arred(caixaGeral);
-    if (typeof saldoDisponivel === "number") return arred(saldoDisponivel);
-    const reservado =
-      typeof emCaixinhas === "number"
-        ? emCaixinhas
-        : Number(totalReservado) || 0;
-    return arred((Number(saldo) || 0) - reservado);
-  }, [caixaGeral, saldoDisponivel, saldo, emCaixinhas, totalReservado]);
+  const availableFreeCash = useMemo(() => {
+    if (typeof freeCash === "number") return roundCurrency(freeCash);
+    if (typeof availableBalance === "number") return roundCurrency(availableBalance);
+    const reserved =
+      typeof inCashBoxes === "number"
+        ? inCashBoxes
+        : Number(totalReserved) || 0;
+    return roundCurrency((Number(balance) || 0) - reserved);
+  }, [freeCash, availableBalance, balance, inCashBoxes, totalReserved]);
 
   const [refreshing, setRefreshing] = useState(false);
-  const [lista, setLista] = useState([]);
+  const [list, setList] = useState([]);
   const [openId, setOpenId] = useState(null);
 
-  const [modal, setModal] = useState(false);
-  const [descricao, setDescricao] = useState("");
-  const [valorTxt, setValorTxt] = useState("");
-  const [dataPag, setDataPag] = useState(() => new Date());
-  const [dataPrimeira, setDataPrimeira] = useState(() => maisUmMes(new Date()));
-  const [showDate, setShowDate] = useState(false);
-  const [showDatePrimeira, setShowDatePrimeira] = useState(false);
-  const [tipo, setTipo] = useState(null);
-  const [ministerio, setMinisterio] = useState("");
-  const [observacao, setObservacao] = useState("");
-  const [qtdParcelas, setQtdParcelas] = useState("2");
-  const [salvando, setSalvando] = useState(false);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [description, setDescription] = useState("");
+  const [amountText, setAmountText] = useState("");
+  const [paymentDate, setPaymentDate] = useState(() => new Date());
+  const [firstDate, setFirstDate] = useState(() => addOneMonth(new Date()));
+  const [showDatePicker, setShowDatePicker] = useState(false);
+  const [showFirstDatePicker, setShowFirstDatePicker] = useState(false);
+  const [type, setType] = useState(null);
+  const [ministry, setMinistry] = useState("");
+  const [notes, setNotes] = useState("");
+  const [installmentCount, setInstallmentCount] = useState("2");
+  const [saving, setSaving] = useState(false);
 
-  const [modalTipo, setModalTipo] = useState(false);
-  const [modalMinisterio, setModalMinisterio] = useState(false);
+  const [typeModalOpen, setTypeModalOpen] = useState(false);
+  const [ministryModalOpen, setMinistryModalOpen] = useState(false);
 
-  const dadosFinancasSemDuraveis = useMemo(
-    () => filtrarSemBensDuraveis(dadosFinancas),
-    [dadosFinancas]
+  const financeDataWithoutDurables = useMemo(
+    () => filterOutDurableGoods(financeData),
+    [financeData]
   );
 
-  const despesasFixasSemDuraveis = useMemo(
-    () => (Array.isArray(despesasFixas) ? despesasFixas : []).filter((fx) => !isBemDuravel(fx)),
-    [despesasFixas]
+  const fixedExpensesWithoutDurables = useMemo(
+    () => (Array.isArray(fixedExpenses) ? fixedExpenses : []).filter((fx) => !isDurableGood(fx)),
+    [fixedExpenses]
   );
 
-  const dataReferenciaPeriodo = useMemo(() => {
-    const agora = new Date();
-    const isMesAtual =
-      anoSelecionado === agora.getFullYear() &&
-      mesSelecionado === agora.getMonth();
-    const dia = isMesAtual
-      ? agora.getDate()
+  const periodReferenceDate = useMemo(() => {
+    const now = new Date();
+    const isCurrentMonth =
+      selectedYear === now.getFullYear() &&
+      selectedMonth === now.getMonth();
+    const day = isCurrentMonth
+      ? now.getDate()
       : Math.min(
-          agora.getDate(),
-          ultimoDiaDoMes(anoSelecionado, mesSelecionado)
+          now.getDate(),
+          lastDayOfMonth(selectedYear, selectedMonth)
         );
-    return new Date(anoSelecionado, mesSelecionado, dia);
-  }, [anoSelecionado, mesSelecionado]);
+    return new Date(selectedYear, selectedMonth, day);
+  }, [selectedYear, selectedMonth]);
 
-  const itensDoMes = useMemo(
+  const monthItems = useMemo(
     () =>
-      (lista || []).filter(
-        (item) => valorGastoNoMes(item, anoSelecionado, mesSelecionado) > 0
+      (list || []).filter(
+        (item) => expenseValueInMonth(item, selectedYear, selectedMonth) > 0
       ),
-    [lista, anoSelecionado, mesSelecionado]
+    [list, selectedYear, selectedMonth]
   );
 
-  const totalPrevistoNoMes = useMemo(
+  const monthProjectedTotal = useMemo(
     () =>
-      arred(
-        itensDoMes.reduce(
+      roundCurrency(
+        monthItems.reduce(
           (acc, item) =>
-            acc + valorGastoNoMes(item, anoSelecionado, mesSelecionado),
+            acc + expenseValueInMonth(item, selectedYear, selectedMonth),
           0
         )
       ),
-    [itensDoMes, anoSelecionado, mesSelecionado]
+    [monthItems, selectedYear, selectedMonth]
   );
 
-  const dataReferenciaSimulacao = useMemo(() => {
-    if (!modal) return dataReferenciaPeriodo;
-    return tipo === "Parcelada" ? dataPrimeira : dataPag;
-  }, [modal, tipo, dataPrimeira, dataPag, dataReferenciaPeriodo]);
+  const simulationReferenceDate = useMemo(() => {
+    if (!modalOpen) return periodReferenceDate;
+    return type === "Parcelada" ? firstDate : paymentDate;
+  }, [modalOpen, type, firstDate, paymentDate, periodReferenceDate]);
 
-  const valorSimuladoNoModal = useMemo(() => {
-    const v = parseNumero(valorTxt);
+  const modalSimulatedAmount = useMemo(() => {
+    const v = parseNumber(amountText);
     if (!(v > 0)) return 0;
-    const parcelaOuValor =
-      tipo === "Parcelada"
-        ? arred(v / Math.max(1, parseInt(qtdParcelas, 10) || 1))
-        : arred(v);
+    const installmentOrAmount =
+      type === "Parcelada"
+        ? roundCurrency(v / Math.max(1, parseInt(installmentCount, 10) || 1))
+        : roundCurrency(v);
 
-    const ref = dataReferenciaSimulacao;
-    const entraNoMesSelecionado =
+    const ref = simulationReferenceDate;
+    const fallsInSelectedMonth =
       ref instanceof Date &&
-      ref.getFullYear() === anoSelecionado &&
-      ref.getMonth() === mesSelecionado;
+      ref.getFullYear() === selectedYear &&
+      ref.getMonth() === selectedMonth;
 
-    return entraNoMesSelecionado
-      ? arred(totalPrevistoNoMes + parcelaOuValor)
-      : parcelaOuValor;
+    return fallsInSelectedMonth
+      ? roundCurrency(monthProjectedTotal + installmentOrAmount)
+      : installmentOrAmount;
   }, [
-    valorTxt,
-    tipo,
-    qtdParcelas,
-    dataReferenciaSimulacao,
-    anoSelecionado,
-    mesSelecionado,
-    totalPrevistoNoMes,
+    amountText,
+    type,
+    installmentCount,
+    simulationReferenceDate,
+    selectedYear,
+    selectedMonth,
+    monthProjectedTotal,
   ]);
 
-  const analiseModal = useMemo(
+  const modalAnalysis = useMemo(
     () =>
-      analisarViabilidadeGasto({
-        dadosFinancas: dadosFinancasSemDuraveis,
-        despesasFixas: despesasFixasSemDuraveis,
-        caixaLivre: caixaLivreDisponivel,
-        igrejaAtiva,
-        dataAlvo: dataReferenciaSimulacao,
-        valorGastoPlanejado: valorSimuladoNoModal,
+      analyzeExpenseFeasibility({
+        financeData: financeDataWithoutDurables,
+        fixedExpenses: fixedExpensesWithoutDurables,
+        freeCash: availableFreeCash,
+        activeChurch: activeChurch,
+        targetDate: simulationReferenceDate,
+        plannedExpenseAmount: modalSimulatedAmount,
       }),
     [
-      dadosFinancasSemDuraveis,
-      despesasFixasSemDuraveis,
-      caixaLivreDisponivel,
-      igrejaAtiva,
-      dataReferenciaSimulacao,
-      valorSimuladoNoModal,
+      financeDataWithoutDurables,
+      fixedExpensesWithoutDurables,
+      availableFreeCash,
+      activeChurch,
+      simulationReferenceDate,
+      modalSimulatedAmount,
     ]
   );
 
-  const analisePeriodo = useMemo(
+  const periodAnalysis = useMemo(
     () =>
-      analisarViabilidadeGasto({
-        dadosFinancas: dadosFinancasSemDuraveis,
-        despesasFixas: despesasFixasSemDuraveis,
-        caixaLivre: caixaLivreDisponivel,
-        igrejaAtiva,
-        dataAlvo: dataReferenciaPeriodo,
-        valorGastoPlanejado: totalPrevistoNoMes,
+      analyzeExpenseFeasibility({
+        financeData: financeDataWithoutDurables,
+        fixedExpenses: fixedExpensesWithoutDurables,
+        freeCash: availableFreeCash,
+        activeChurch: activeChurch,
+        targetDate: periodReferenceDate,
+        plannedExpenseAmount: monthProjectedTotal,
       }),
     [
-      dadosFinancasSemDuraveis,
-      despesasFixasSemDuraveis,
-      caixaLivreDisponivel,
-      igrejaAtiva,
-      dataReferenciaPeriodo,
-      totalPrevistoNoMes,
+      financeDataWithoutDurables,
+      fixedExpensesWithoutDurables,
+      availableFreeCash,
+      activeChurch,
+      periodReferenceDate,
+      monthProjectedTotal,
     ]
   );
 
-  const fmtMoeda = useCallback(
-    (v) => `R$ ${formatoMoeda.format(arred(Number(v) || 0))}`,
-    [formatoMoeda]
+  const formatCurrency = useCallback(
+    (v) => `R$ ${currencyFormatter.format(roundCurrency(Number(v) || 0))}`,
+    [currencyFormatter]
   );
 
-  const carregar = useCallback(async () => {
-    const igrejaId = getIgrejaId?.();
-    if (!igrejaId) {
-      setLista([]);
+  const loadData = useCallback(async () => {
+    const churchId = getChurchId?.();
+    if (!churchId) {
+      setList([]);
       return;
     }
     try {
       const q = query(
         collection(db, "gastosProjetados"),
-        where("igrejaId", "==", igrejaId),
+        where("igrejaId", "==", churchId),
         orderBy("data", "asc")
       );
       const snap = await getDocs(q);
-      setLista(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setList(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     } catch (e) {
       try {
         const q2 = query(
           collection(db, "gastosProjetados"),
-          where("igrejaId", "==", igrejaId)
+          where("igrejaId", "==", churchId)
         );
         const snap2 = await getDocs(q2);
         const arr = snap2.docs.map((d) => ({ id: d.id, ...d.data() }));
         arr.sort((a, b) => (Number(a.data) || 0) - (Number(b.data) || 0));
-        setLista(arr);
+        setList(arr);
       } catch (e2) {
-        setLista([]);
+        setList([]);
       }
     }
-  }, [getIgrejaId, igrejaAtiva?.id]);
+  }, [getChurchId, activeChurch?.id]);
 
   useEffect(() => {
-    carregar();
-  }, [carregar]);
+    loadData();
+  }, [loadData]);
 
   useEffect(() => {
     const unsubscribe = navigation.addListener("focus", () => {
-      carregar().catch(() => {});
+      loadData().catch(() => {});
     });
     return unsubscribe;
-  }, [navigation, carregar]);
+  }, [navigation, loadData]);
 
   const onRefresh = async () => {
     setRefreshing(true);
-    const listaAtual = await HistoricoMovimentos?.();
+    const currentList = await fetchMovementHistory?.();
     await Promise.all([
-      CarregarCaixinhas?.(),
-      CarregarDespesasFixas?.(listaAtual),
-      carregar(),
+      loadCashBoxes?.(),
+      loadFixedExpenses?.(currentList),
+      loadData(),
     ]);
     setRefreshing(false);
   };
 
   function resetForm() {
-    const dataInicial = dataReferenciaPeriodo;
-    setDescricao("");
-    setValorTxt("");
-    setDataPag(dataInicial);
-    setDataPrimeira(maisUmMes(dataInicial));
-    setTipo(null);
-    setMinisterio("");
-    setObservacao("");
-    setQtdParcelas("2");
+    const initialDate = periodReferenceDate;
+    setDescription("");
+    setAmountText("");
+    setPaymentDate(initialDate);
+    setFirstDate(addOneMonth(initialDate));
+    setType(null);
+    setMinistry("");
+    setNotes("");
+    setInstallmentCount("2");
   }
 
-  function abrirModal() {
-    if (!podeEditar) {
+  function openModal() {
+    if (!canEdit) {
       showAlert({
         title: "Sem permissão",
         message: "Seu perfil não pode adicionar gastos previstos.",
@@ -362,40 +369,40 @@ export default function ProjecaoGastos() {
       return;
     }
     resetForm();
-    setModal(true);
+    setModalOpen(true);
   }
 
-  function escolherTipo(id) {
-    setTipo(id);
-    setModalTipo(false);
+  function chooseType(id) {
+    setType(id);
+    setTypeModalOpen(false);
     if (id === "Parcelada") {
-      setDataPrimeira(maisUmMes(dataPag));
+      setFirstDate(addOneMonth(paymentDate));
     }
   }
 
-  async function salvar() {
-    if (!podeEditar) return;
-    const igrejaId = getIgrejaId?.();
-    if (!igrejaId) {
+  async function saveExpense() {
+    if (!canEdit) return;
+    const churchId = getChurchId?.();
+    if (!churchId) {
       showAlert({ title: "Erro", message: "Igreja não identificada." });
       return;
     }
-    if (!tipo) {
+    if (!type) {
       showAlert({ title: "Atenção", message: "Selecione o tipo." });
       return;
     }
-    if (!descricao.trim()) {
+    if (!description.trim()) {
       showAlert({ title: "Atenção", message: "Informe a descrição." });
       return;
     }
-    const valor = parseNumero(valorTxt);
-    if (!(valor > 0)) {
+    const amount = parseNumber(amountText);
+    if (!(amount > 0)) {
       showAlert({ title: "Atenção", message: "Informe um valor válido." });
       return;
     }
-    if (tipo === "Parcelada") {
-      const qtd = parseInt(qtdParcelas, 10) || 0;
-      if (qtd < 2) {
+    if (type === "Parcelada") {
+      const count = parseInt(installmentCount, 10) || 0;
+      if (count < 2) {
         showAlert({
           title: "Atenção",
           message: "Informe ao menos 2 parcelas.",
@@ -404,50 +411,50 @@ export default function ProjecaoGastos() {
       }
     }
 
-    if (analiseModal.status === "inviavel") {
+    if (modalAnalysis.status === "inviavel") {
       showAlert({
         title: "Gasto fora da folga projetada",
-        message: `${analiseModal.resumoStatus}\n\nSaldo estimado no fim de ${
-          MESES_CURTO[analiseModal.mesAlvo].toLowerCase()
-        }/${analiseModal.anoAlvo}: ${fmtMoeda(analiseModal.saldoEstimadoFimMes)}.`,
+        message: `${modalAnalysis.statusSummary}\n\nSaldo estimado no fim de ${
+          SHORT_MONTHS[modalAnalysis.targetMonth].toLowerCase()
+        }/${modalAnalysis.targetYear}: ${formatCurrency(modalAnalysis.estimatedEndOfMonthBalance)}.`,
         buttons: [
           { text: "Cancelar", style: "cancel" },
           {
             text: "Salvar mesmo assim",
-            onPress: () => persistirGasto(valor),
+            onPress: () => persistExpense(amount),
           },
         ],
       });
       return;
     }
 
-    await persistirGasto(valor);
+    await persistExpense(amount);
   }
 
-  async function persistirGasto(valor) {
-    const igrejaId = getIgrejaId?.();
-    if (!igrejaId) return;
+  async function persistExpense(amount) {
+    const churchId = getChurchId?.();
+    if (!churchId) return;
     try {
-      setSalvando(true);
-      const categoriaItem = tipo === "Fixa" ? "fixa" : "consumo";
+      setSaving(true);
+      const categoryItem = type === "Fixa" ? "fixa" : "consumo";
       const payload = {
-        igrejaId,
+        igrejaId: churchId,
         idUsuario: uid || null,
-        descricao: descricao.trim(),
-        valor: arred(valor),
-        tipo,
-        categoriaBem: categoriaItem,
-        despesaFixa: tipo === "Fixa",
+        descricao: description.trim(),
+        valor: roundCurrency(amount),
+        tipo: type,
+        categoriaBem: categoryItem,
+        despesaFixa: type === "Fixa",
         data:
-          tipo === "Parcelada" ? dataPrimeira.getTime() : dataPag.getTime(),
+          type === "Parcelada" ? firstDate.getTime() : paymentDate.getTime(),
         dataPrimeiraParcela:
-          tipo === "Parcelada" ? dataPrimeira.getTime() : null,
+          type === "Parcelada" ? firstDate.getTime() : null,
         quantidadeParcelas:
-          tipo === "Parcelada"
-            ? Math.max(2, parseInt(qtdParcelas, 10) || 2)
+          type === "Parcelada"
+            ? Math.max(2, parseInt(installmentCount, 10) || 2)
             : null,
-        ministerio: ministerio || null,
-        observacao: observacao.trim() || null,
+        ministerio: ministry || null,
+        observacao: notes.trim() || null,
         origemPagamento: "geral",
         caixinhaId: null,
         caixinhaNome: null,
@@ -455,21 +462,21 @@ export default function ProjecaoGastos() {
         reg: Date.now(),
       };
       await addDoc(collection(db, "gastosProjetados"), payload);
-      setModal(false);
+      setModalOpen(false);
       resetForm();
-      await carregar();
+      await loadData();
     } catch (e) {
       showAlert({
         title: "Erro",
         message: e?.message || "Não foi possível salvar.",
       });
     } finally {
-      setSalvando(false);
+      setSaving(false);
     }
   }
 
-  function pedirRegistrar(item) {
-    if (!podeEditar) {
+  function requestRegister(item) {
+    if (!canEdit) {
       showAlert({
         title: "Sem permissão",
         message: "Seu perfil não pode registrar despesas.",
@@ -477,7 +484,7 @@ export default function ProjecaoGastos() {
       return;
     }
     setOpenId(null);
-    const categoriaItem =
+    const categoryItem =
       item.categoriaBem === "duravel"
         ? "duravel"
         : item.categoriaBem === "fixa" || item.tipo === "Fixa" || item.despesaFixa
@@ -488,8 +495,8 @@ export default function ProjecaoGastos() {
       preencherGasto: {
         tipoMovimento: "saida",
         tipo: item.tipo || "Avulsa",
-        categoriaBem: categoriaItem,
-        despesaFixa: categoriaItem === "fixa",
+        categoriaBem: categoryItem,
+        despesaFixa: categoryItem === "fixa",
         descricao: item.descricao || "",
         ministerio: item.ministerio || "",
         observacao: item.observacao || "",
@@ -503,8 +510,8 @@ export default function ProjecaoGastos() {
     });
   }
 
-  function excluir(item) {
-    if (!podeEditar) return;
+  function deleteExpense(item) {
+    if (!canEdit) return;
     showAlert({
       title: "Excluir gasto previsto",
       message: `Remover "${item.descricao || "este gasto"}" da lista?`,
@@ -517,7 +524,7 @@ export default function ProjecaoGastos() {
             try {
               await deleteDoc(doc(db, "gastosProjetados", item.id));
               setOpenId(null);
-              await carregar();
+              await loadData();
             } catch (e) {
               showAlert({
                 title: "Erro",
@@ -530,63 +537,63 @@ export default function ProjecaoGastos() {
     });
   }
 
-  function renderResumoDecisao(analise) {
-    const mesLabel = `${MESES_CURTO[analise.mesAlvo].toLowerCase()}/${analise.anoAlvo}`;
-    const janelaLabel = `dia ${analise.diaInicioJanelaRestante} ao ${analise.diaFimJanelaRestante}`;
+  function renderDecisionSummary(analysis) {
+    const monthLabel = `${SHORT_MONTHS[analysis.targetMonth].toLowerCase()}/${analysis.targetYear}`;
+    const windowLabel = `dia ${analysis.remainingWindowStartDay} ao ${analysis.remainingWindowEndDay}`;
 
-    const corBadge =
-      analise.status === "saudavel"
+    const badgeColor =
+      analysis.status === "saudavel"
         ? dark
           ? "#81C784"
           : "#2E7D32"
-        : analise.status === "apertado"
+        : analysis.status === "apertado"
         ? dark
           ? "#FFB74D"
           : "#EF6C00"
         : danger;
 
-    const corSaldo =
-      analise.saldoEstimadoFimMes < 0
+    const balanceColor =
+      analysis.estimatedEndOfMonthBalance < 0
         ? danger
         : dark
         ? "#81C784"
         : "#2E7D32";
 
     return (
-      <View style={[styles.decisaoBox, { backgroundColor: card }]}>
+      <View style={[styles.decisionBox, { backgroundColor: card }]}>
         <TouchableOpacity
-          style={styles.decisaoHeader}
-          onPress={() => setResumoAberto((v) => !v)}
+          style={styles.decisionHeader}
+          onPress={() => setSummaryOpen((v) => !v)}
           activeOpacity={0.75}
         >
           <View style={[styles.badge]}>
             <AppText
               variant="medium"
-              style={[styles.badgeText, { color: corBadge }]}
+              style={[styles.badgeText, { color: badgeColor }]}
             >
-              {analise.tituloStatus}
+              {analysis.statusTitle}
             </AppText>
           </View>
 
-          <View style={styles.decisaoHeaderRight}>
-            <Ionicons
-              name={resumoAberto ? "chevron-up" : "chevron-down"}
-              size={18}
-              color={muted}
-            />
+          <View style={styles.decisionHeaderRight}>
+            {summaryOpen ? (
+              <ChevronUp size={18} color={muted} strokeWidth={1.75} />
+            ) : (
+              <ChevronDown size={18} color={muted} strokeWidth={1.75} />
+            )}
           </View>
         </TouchableOpacity>
 
-        {resumoAberto && (
-          <View style={styles.decisaoCorpoAberto}>
+        {summaryOpen && (
+          <View style={styles.decisionBodyOpen}>
             <View style={styles.statusMetaRow}>
               <AppText
                 variant="regular"
-                style={[styles.baseMesesTxt, { color: muted }]}
+                style={[styles.baseMonthsText, { color: muted }]}
               >
-                {analise.qtdMesesBase > 0
-                  ? `Contas (exceto bens duráveis) · ${analise.qtdMesesBase} ${
-                      analise.qtdMesesBase === 1 ? "mês" : "meses"
+                {analysis.baseMonthCount > 0
+                  ? `Contas (exceto bens duráveis) · ${analysis.baseMonthCount} ${
+                      analysis.baseMonthCount === 1 ? "mês" : "meses"
                     }`
                   : "Sem histórico"}
               </AppText>
@@ -594,102 +601,102 @@ export default function ProjecaoGastos() {
 
             <AppText
               variant="regular"
-              style={[styles.statusResumo, { color: text }]}
+              style={[styles.statusSummary, { color: text }]}
             >
-              {analise.resumoStatus}
+              {analysis.statusSummary}
             </AppText>
 
             <View style={[styles.divider, { backgroundColor: separator }]} />
 
-            <View style={styles.linhaDetalhe}>
+            <View style={styles.detailRow}>
               <AppText
                 variant="regular"
-                style={[styles.detalheLabel, { color: muted }]}
+                style={[styles.detailLabel, { color: muted }]}
               >
-                Entradas médias ({janelaLabel})
+                Entradas médias ({windowLabel})
               </AppText>
               <AppText
                 variant="medium"
                 style={[
-                  styles.detalheValor,
+                  styles.detailValue,
                   { color: dark ? "#81C784" : "#2E7D32" },
                 ]}
               >
-                + {fmtMoeda(analise.mediaEntradasRestantes)}
+                + {formatCurrency(analysis.remainingAverageIncome)}
               </AppText>
             </View>
 
-            <View style={styles.linhaDetalhe}>
+            <View style={styles.detailRow}>
               <AppText
                 variant="regular"
-                style={[styles.detalheLabel, { color: muted }]}
+                style={[styles.detailLabel, { color: muted }]}
               >
-                Saídas esperadas ({janelaLabel})
+                Saídas esperadas ({windowLabel})
               </AppText>
               <AppText
                 variant="medium"
-                style={[styles.detalheValor, { color: danger }]}
+                style={[styles.detailValue, { color: danger }]}
               >
-                - {fmtMoeda(analise.mediaSaidasRestantes)}
+                - {formatCurrency(analysis.remainingAverageExpenses)}
               </AppText>
             </View>
 
-            {analise.despesasFixasPendentesRestantes > 0 && (
-              <View style={styles.linhaDetalhe}>
+            {analysis.pendingFixedExpensesRemaining > 0 && (
+              <View style={styles.detailRow}>
                 <AppText
                   variant="regular"
-                  style={[styles.detalheLabel, { color: muted }]}
+                  style={[styles.detailLabel, { color: muted }]}
                 >
                   Despesas fixas no período
                 </AppText>
                 <AppText
                   variant="medium"
-                  style={[styles.detalheValor, { color: danger }]}
+                  style={[styles.detailValue, { color: danger }]}
                 >
-                  - {fmtMoeda(analise.despesasFixasPendentesRestantes)}
+                  - {formatCurrency(analysis.pendingFixedExpensesRemaining)}
                 </AppText>
               </View>
             )}
 
-            {analise.gastoPlanejado > 0 && (
-              <View style={styles.linhaDetalhe}>
+            {analysis.plannedExpense > 0 && (
+              <View style={styles.detailRow}>
                 <AppText
                   variant="regular"
-                  style={[styles.detalheLabel, { color: muted }]}
+                  style={[styles.detailLabel, { color: muted }]}
                 >
                   Gastos previstos no mês
                 </AppText>
                 <AppText
                   variant="medium"
-                  style={[styles.detalheValor, { color: danger }]}
+                  style={[styles.detailValue, { color: danger }]}
                 >
-                  - {fmtMoeda(analise.gastoPlanejado)}
+                  - {formatCurrency(analysis.plannedExpense)}
                 </AppText>
               </View>
             )}
 
             <View style={[styles.divider, { backgroundColor: separator }]} />
 
-            <View style={styles.linhaDetalhe}>
+            <View style={styles.detailRow}>
               <View style={{ flex: 1 }}>
                 <AppText
                   variant="medium"
                   style={[styles.totalLabel, { color: text }]}
                 >
-                  Saldo estimado ({mesLabel})
+                  Saldo estimado ({monthLabel})
                 </AppText>
                 <AppText
                   variant="regular"
-                  style={[styles.subNota, { color: muted }]}
+                  style={[styles.subNote, { color: muted }]}
                 >
                   Considera demais contas e fixas; exclui apenas bens duráveis
                 </AppText>
               </View>
               <AppText
                 variant="medium"
-                style={[styles.totalValor, { color: corSaldo }]}
+                style={[styles.totalAmount, { color: balanceColor }]}
               >
-                {fmtMoeda(analise.saldoEstimadoFimMes)}
+                {formatCurrency(analysis.estimatedEndOfMonthBalance)}
               </AppText>
             </View>
           </View>
@@ -698,16 +705,16 @@ export default function ProjecaoGastos() {
     );
   }
 
-  if (load && !refreshing && !lista.length) {
+  if (loading && !refreshing && !list.length) {
     return <Load />;
   }
 
-  const labelPeriodoAtual = `${MESES_CURTO[mesSelecionado].toLowerCase()}/${anoSelecionado}`;
+  const currentPeriodLabel = `${SHORT_MONTHS[selectedMonth].toLowerCase()}/${selectedYear}`;
 
   return (
     <View style={[styles.container, { backgroundColor: bg }]}>
       <FlatList
-        data={itensDoMes}
+        data={monthItems}
         keyExtractor={(item) => item.id}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.listContent}
@@ -715,14 +722,14 @@ export default function ProjecaoGastos() {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            colors={[principal]}
-            tintColor={principal}
+            colors={[brand]}
+            tintColor={brand}
           />
         }
         ListHeaderComponent={
           <View style={styles.headerBlock}>
             <View style={[styles.kpiCard, { backgroundColor: card }]}>
-              <View style={styles.kpiInfoCol}>
+              <View style={styles.kpiInfoColumn}>
                 <AppText
                   variant="light"
                   style={[styles.kpiLabel, { color: muted }]}
@@ -733,74 +740,74 @@ export default function ProjecaoGastos() {
                   variant="bold"
                   style={[styles.kpiValue, { color: text }]}
                 >
-                  {fmtMoeda(caixaLivreDisponivel)}
+                  {formatCurrency(availableFreeCash)}
                 </AppText>
               </View>
 
-              {podeEditar && (
+              {canEdit && (
                 <TouchableOpacity
-                  style={[styles.plusBtnRight, { backgroundColor: principal }]}
-                  onPress={abrirModal}
+                  style={[styles.addButtonRight, { backgroundColor: brand }]}
+                  onPress={openModal}
                   activeOpacity={0.85}
                 >
-                  <Ionicons name="add" size={22} color="#fff" />
+                  <Plus size={22} color="#fff" strokeWidth={1.75} />
                 </TouchableOpacity>
               )}
             </View>
 
-            <View style={[styles.periodoCard, { backgroundColor: card }]}>
+            <View style={[styles.periodCard, { backgroundColor: card }]}>
               <TouchableOpacity
-                style={styles.periodoHeader}
-                onPress={() => setSeletorAberto((v) => !v)}
+                style={styles.periodHeader}
+                onPress={() => setPickerOpen((v) => !v)}
                 activeOpacity={0.75}
               >
-                <View style={styles.periodoTitleRow}>
+                <View style={styles.periodTitleRow}>
                   <AppText
                     variant="medium"
-                    style={[styles.periodoLabel, { color: text }]}
+                    style={[styles.periodLabel, { color: text }]}
                   >
-                    Período: {labelPeriodoAtual.toUpperCase()}
+                    Período: {currentPeriodLabel.toUpperCase()}
                   </AppText>
                 </View>
-                <Ionicons
-                  name={seletorAberto ? "chevron-up" : "chevron-down"}
-                  size={18}
-                  color={muted}
-                />
+                {pickerOpen ? (
+                  <ChevronUp size={18} color={muted} strokeWidth={1.75} />
+                ) : (
+                  <ChevronDown size={18} color={muted} strokeWidth={1.75} />
+                )}
               </TouchableOpacity>
 
-              {seletorAberto && (
-                <SeletorMesAno
-                  mes={mesSelecionado}
-                  ano={anoSelecionado}
-                  onChangeMes={setMesSelecionado}
-                  onChangeAno={setAnoSelecionado}
+              {pickerOpen && (
+                <MonthYearPicker
+                  month={selectedMonth}
+                  year={selectedYear}
+                  onChangeMonth={setSelectedMonth}
+                  onChangeYear={setSelectedYear}
                   style={{ marginTop: 6 }}
                 />
               )}
             </View>
 
-            {renderResumoDecisao(analisePeriodo)}
+            {renderDecisionSummary(periodAnalysis)}
 
-            <View style={styles.secaoListaHeader}>
+            <View style={styles.listSectionHeader}>
               <AppText
                 variant="regular"
-                style={[styles.secaoListaSub, { color: muted }]}
+                style={[styles.listSectionSubtitle, { color: muted }]}
               >
-                {itensDoMes.length}{" "}
-                {itensDoMes.length === 1 ? "item" : "itens"}
+                {monthItems.length}{" "}
+                {monthItems.length === 1 ? "item" : "itens"}
               </AppText>
             </View>
           </View>
         }
         ListEmptyComponent={
           <View style={styles.empty}>
-            <Ionicons name="calendar-outline" size={28} color={muted} />
+            <Calendar size={28} color={muted} strokeWidth={1.75} />
             <AppText
               variant="medium"
               style={[styles.emptyTitle, { color: text }]}
             >
-              Nenhum gasto previsto em {labelPeriodoAtual}
+              Nenhum gasto previsto em {currentPeriodLabel}
             </AppText>
             <AppText
               variant="regular"
@@ -811,45 +818,45 @@ export default function ProjecaoGastos() {
           </View>
         }
         renderItem={({ item }) => {
-          const dataLabel = item.data
+          const dateLabel = item.data
             ? new Date(item.data).toLocaleDateString("pt-BR")
             : "—";
-          const valorNoMes = valorGastoNoMes(
+          const monthAmount = expenseValueInMonth(
             item,
-            anoSelecionado,
-            mesSelecionado
+            selectedYear,
+            selectedMonth
           );
-          const sub =
+          const subtitle =
             item.tipo === "Parcelada"
-              ? `${item.tipo} · ${item.quantidadeParcelas || "?"}x · ${dataLabel}`
-              : `${item.tipo || "Gasto"} · ${dataLabel}`;
+              ? `${item.tipo} · ${item.quantidadeParcelas || "?"}x · ${dateLabel}`
+              : `${item.tipo || "Gasto"} · ${dateLabel}`;
 
           return (
             <SwipeCard
-              icon="calendar-outline"
+              icon={Calendar}
               iconColor={dark ? "#FFB74D" : "#EF6C00"}
               tint={dark ? "#3D2E1A" : "#FFF3E0"}
               title={item.descricao || "Gasto previsto"}
-              subtitle={sub}
-              value={fmtMoeda(valorNoMes || Number(item.valor) || 0)}
+              subtitle={subtitle}
+              value={formatCurrency(monthAmount || Number(item.valor) || 0)}
               open={openId === item.id}
               onOpenChange={(v) => setOpenId(v ? item.id : null)}
               actions={
-                podeEditar
+                canEdit
                   ? [
                       {
                         key: "go",
-                        icon: "checkmark-outline",
+                        icon: Check,
                         label: "Registrar",
-                        backgroundColor: principal,
-                        onPress: () => pedirRegistrar(item),
+                        backgroundColor: brand,
+                        onPress: () => requestRegister(item),
                       },
                       {
                         key: "del",
-                        icon: "trash-outline",
+                        icon: Trash,
                         label: "Excluir",
                         backgroundColor: danger,
-                        onPress: () => excluir(item),
+                        onPress: () => deleteExpense(item),
                       },
                     ]
                   : []
@@ -860,10 +867,10 @@ export default function ProjecaoGastos() {
       />
 
       <Modal
-        visible={modal}
+        visible={modalOpen}
         transparent
         animationType="fade"
-        onRequestClose={() => setModal(false)}
+        onRequestClose={() => setModalOpen(false)}
       >
         <KeyboardAvoidingView
           style={styles.modalOverlay}
@@ -872,7 +879,7 @@ export default function ProjecaoGastos() {
         >
           <Pressable
             style={StyleSheet.absoluteFill}
-            onPress={() => setModal(false)}
+            onPress={() => setModalOpen(false)}
           />
           <View style={[styles.modalCard, { backgroundColor: card }]}>
             <ScrollView
@@ -889,7 +896,7 @@ export default function ProjecaoGastos() {
 
               <TouchableOpacity
                 style={[styles.field, { backgroundColor: surface }]}
-                onPress={() => setModalTipo(true)}
+                onPress={() => setTypeModalOpen(true)}
               >
                 <AppText
                   variant="regular"
@@ -902,19 +909,19 @@ export default function ProjecaoGastos() {
                     variant="medium"
                     style={[
                       styles.fieldValue,
-                      { color: tipo ? text : muted },
+                      { color: type ? text : muted },
                     ]}
                   >
-                    {tipo || "Selecione o tipo"}
+                    {type || "Selecione o tipo"}
                   </AppText>
-                  <Ionicons name="chevron-down" size={18} color={muted} />
+                  <ChevronDown size={18} color={muted} strokeWidth={1.75} />
                 </View>
               </TouchableOpacity>
 
-              {!!tipo && tipo !== "Parcelada" && (
+              {!!type && type !== "Parcelada" && (
                 <TouchableOpacity
                   style={[styles.field, { backgroundColor: surface }]}
-                  onPress={() => setShowDate(true)}
+                  onPress={() => setShowDatePicker(true)}
                 >
                   <AppText
                     variant="regular"
@@ -926,20 +933,20 @@ export default function ProjecaoGastos() {
                     variant="medium"
                     style={[styles.fieldValue, { color: text }]}
                   >
-                    {dataPag.toLocaleDateString("pt-BR")}
+                    {paymentDate.toLocaleDateString("pt-BR")}
                   </AppText>
                 </TouchableOpacity>
               )}
-              {showDate && (
+              {showDatePicker && (
                 <DateTimePicker
-                  value={dataPag}
+                  value={paymentDate}
                   mode="date"
                   display="default"
                   onChange={(_, d) => {
-                    setShowDate(false);
+                    setShowDatePicker(false);
                     if (d) {
-                      setDataPag(d);
-                      setDataPrimeira(maisUmMes(d));
+                      setPaymentDate(d);
+                      setFirstDate(addOneMonth(d));
                     }
                   }}
                 />
@@ -954,8 +961,8 @@ export default function ProjecaoGastos() {
                 </AppText>
                 <TextInput
                   style={[styles.fieldInput, { color: text }]}
-                  value={descricao}
-                  onChangeText={setDescricao}
+                  value={description}
+                  onChangeText={setDescription}
                   placeholder="Ex.: Manutenção do som"
                   placeholderTextColor={muted}
                 />
@@ -970,15 +977,15 @@ export default function ProjecaoGastos() {
                 </AppText>
                 <TextInput
                   style={[styles.fieldInput, { color: text }]}
-                  value={valorTxt}
-                  onChangeText={setValorTxt}
+                  value={amountText}
+                  onChangeText={setAmountText}
                   keyboardType="decimal-pad"
                   placeholder="0,00"
                   placeholderTextColor={muted}
                 />
               </View>
 
-              {tipo === "Parcelada" && (
+              {type === "Parcelada" && (
                 <>
                   <View style={[styles.field, { backgroundColor: surface }]}>
                     <AppText
@@ -989,8 +996,8 @@ export default function ProjecaoGastos() {
                     </AppText>
                     <TextInput
                       style={[styles.fieldInput, { color: text }]}
-                      value={qtdParcelas}
-                      onChangeText={setQtdParcelas}
+                      value={installmentCount}
+                      onChangeText={setInstallmentCount}
                       keyboardType="number-pad"
                       placeholder="2"
                       placeholderTextColor={muted}
@@ -998,7 +1005,7 @@ export default function ProjecaoGastos() {
                   </View>
                   <TouchableOpacity
                     style={[styles.field, { backgroundColor: surface }]}
-                    onPress={() => setShowDatePrimeira(true)}
+                    onPress={() => setShowFirstDatePicker(true)}
                   >
                     <AppText
                       variant="regular"
@@ -1010,17 +1017,17 @@ export default function ProjecaoGastos() {
                       variant="medium"
                       style={[styles.fieldValue, { color: text }]}
                     >
-                      {dataPrimeira.toLocaleDateString("pt-BR")}
+                      {firstDate.toLocaleDateString("pt-BR")}
                     </AppText>
                   </TouchableOpacity>
-                  {showDatePrimeira && (
+                  {showFirstDatePicker && (
                     <DateTimePicker
-                      value={dataPrimeira}
+                      value={firstDate}
                       mode="date"
                       display="default"
                       onChange={(_, d) => {
-                        setShowDatePrimeira(false);
-                        if (d) setDataPrimeira(d);
+                        setShowFirstDatePicker(false);
+                        if (d) setFirstDate(d);
                       }}
                     />
                   )}
@@ -1029,7 +1036,7 @@ export default function ProjecaoGastos() {
 
               <TouchableOpacity
                 style={[styles.field, { backgroundColor: surface }]}
-                onPress={() => setModalMinisterio(true)}
+                onPress={() => setMinistryModalOpen(true)}
               >
                 <AppText
                   variant="regular"
@@ -1042,12 +1049,12 @@ export default function ProjecaoGastos() {
                     variant="medium"
                     style={[
                       styles.fieldValue,
-                      { color: ministerio ? text : muted },
+                      { color: ministry ? text : muted },
                     ]}
                   >
-                    {ministerio || "Selecione o ministério"}
+                    {ministry || "Selecione o ministério"}
                   </AppText>
-                  <Ionicons name="chevron-down" size={18} color={muted} />
+                  <ChevronDown size={18} color={muted} strokeWidth={1.75} />
                 </View>
               </TouchableOpacity>
 
@@ -1065,8 +1072,8 @@ export default function ProjecaoGastos() {
                 </AppText>
                 <TextInput
                   style={[styles.fieldInput, { color: text, minHeight: 36 }]}
-                  value={observacao}
-                  onChangeText={setObservacao}
+                  value={notes}
+                  onChangeText={setNotes}
                   multiline
                   placeholder="Opcional"
                   placeholderTextColor={muted}
@@ -1075,27 +1082,27 @@ export default function ProjecaoGastos() {
 
               <View style={styles.modalActions}>
                 <TouchableOpacity
-                  style={[styles.btnCancel, { backgroundColor: surface }]}
-                  onPress={() => setModal(false)}
+                  style={[styles.cancelButton, { backgroundColor: surface }]}
+                  onPress={() => setModalOpen(false)}
                 >
                   <AppText
                     variant="medium"
-                    style={[styles.btnCancelText, { color: muted }]}
+                    style={[styles.cancelButtonText, { color: muted }]}
                   >
                     Cancelar
                   </AppText>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={[
-                    styles.btnOk,
-                    { backgroundColor: principal },
-                    salvando && { opacity: 0.7 },
+                    styles.confirmButton,
+                    { backgroundColor: brand },
+                    saving && { opacity: 0.7 },
                   ]}
-                  onPress={salvar}
-                  disabled={salvando}
+                  onPress={saveExpense}
+                  disabled={saving}
                 >
-                  <AppText variant="bold" style={styles.btnOkText}>
-                    {salvando ? "Salvando..." : "Salvar"}
+                  <AppText variant="bold" style={styles.confirmButtonText}>
+                    {saving ? "Salvando..." : "Salvar"}
                   </AppText>
                 </TouchableOpacity>
               </View>
@@ -1105,14 +1112,14 @@ export default function ProjecaoGastos() {
       </Modal>
 
       <Modal
-        visible={modalTipo}
+        visible={typeModalOpen}
         transparent
         animationType="fade"
-        onRequestClose={() => setModalTipo(false)}
+        onRequestClose={() => setTypeModalOpen(false)}
       >
         <Pressable
           style={styles.modalOverlay}
-          onPress={() => setModalTipo(false)}
+          onPress={() => setTypeModalOpen(false)}
         >
           <Pressable
             style={[styles.pickerCard, { backgroundColor: card }]}
@@ -1124,20 +1131,20 @@ export default function ProjecaoGastos() {
             >
               Tipo
             </AppText>
-            {TIPOS_SAIDA.map((item, index) => {
-              const ativo = tipo === item.id;
-              const ultimo = index === TIPOS_SAIDA.length - 1;
+            {EXPENSE_TYPES.map((item, index) => {
+              const active = type === item.id;
+              const last = index === EXPENSE_TYPES.length - 1;
               return (
                 <TouchableOpacity
                   key={item.id}
                   style={[
                     styles.pickerItem,
-                    !ultimo && {
+                    !last && {
                       borderBottomWidth: StyleSheet.hairlineWidth,
                       borderBottomColor: separator,
                     },
                   ]}
-                  onPress={() => escolherTipo(item.id)}
+                  onPress={() => chooseType(item.id)}
                 >
                   <View style={{ flex: 1, paddingRight: 8 }}>
                     <AppText
@@ -1148,13 +1155,13 @@ export default function ProjecaoGastos() {
                     </AppText>
                     <AppText
                       variant="regular"
-                      style={[styles.pickerEx, { color: muted }]}
+                      style={[styles.pickerExample, { color: muted }]}
                     >
                       {item.exemplo}
                     </AppText>
                   </View>
-                  {ativo && (
-                    <Ionicons name="checkmark" size={18} color={principal} />
+                  {active && (
+                    <Check size={18} color={brand} strokeWidth={1.75} />
                   )}
                 </TouchableOpacity>
               );
@@ -1164,14 +1171,14 @@ export default function ProjecaoGastos() {
       </Modal>
 
       <Modal
-        visible={modalMinisterio}
+        visible={ministryModalOpen}
         transparent
         animationType="fade"
-        onRequestClose={() => setModalMinisterio(false)}
+        onRequestClose={() => setMinistryModalOpen(false)}
       >
         <Pressable
           style={styles.modalOverlay}
-          onPress={() => setModalMinisterio(false)}
+          onPress={() => setMinistryModalOpen(false)}
         >
           <Pressable
             style={[styles.pickerCard, { backgroundColor: card }]}
@@ -1193,8 +1200,8 @@ export default function ProjecaoGastos() {
                   },
                 ]}
                 onPress={() => {
-                  setMinisterio("");
-                  setModalMinisterio(false);
+                  setMinistry("");
+                  setMinistryModalOpen(false);
                 }}
               >
                 <AppText
@@ -1203,26 +1210,26 @@ export default function ProjecaoGastos() {
                 >
                   Nenhum
                 </AppText>
-                {!ministerio && (
-                  <Ionicons name="checkmark" size={18} color={principal} />
+                {!ministry && (
+                  <Check size={18} color={brand} strokeWidth={1.75} />
                 )}
               </TouchableOpacity>
-              {(MINISTERIOS || []).map((m, index) => {
-                const ativo = ministerio === m;
-                const ultimo = index === (MINISTERIOS || []).length - 1;
+              {(MINISTRIES || []).map((m, index) => {
+                const active = ministry === m;
+                const last = index === (MINISTRIES || []).length - 1;
                 return (
                   <TouchableOpacity
                     key={m}
                     style={[
                       styles.pickerItem,
-                      !ultimo && {
+                      !last && {
                         borderBottomWidth: StyleSheet.hairlineWidth,
                         borderBottomColor: separator,
                       },
                     ]}
                     onPress={() => {
-                      setMinisterio(m);
-                      setModalMinisterio(false);
+                      setMinistry(m);
+                      setMinistryModalOpen(false);
                     }}
                   >
                     <AppText
@@ -1231,8 +1238,8 @@ export default function ProjecaoGastos() {
                     >
                       {m}
                     </AppText>
-                    {ativo && (
-                      <Ionicons name="checkmark" size={18} color={principal} />
+                    {active && (
+                      <Check size={18} color={brand} strokeWidth={1.75} />
                     )}
                   </TouchableOpacity>
                 );
@@ -1254,22 +1261,22 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   headerBlock: { marginBottom: 4 },
-  periodoCard: {
+  periodCard: {
     borderRadius: 16,
     padding: 14,
     marginBottom: 10,
   },
-  periodoHeader: {
+  periodHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
   },
-  periodoTitleRow: {
+  periodTitleRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
   },
-  periodoLabel: {
+  periodLabel: {
     fontSize: 13,
   },
   kpiCard: {
@@ -1281,51 +1288,51 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: 12,
   },
-  plusBtnRight: {
+  addButtonRight: {
     width: 36,
     height: 36,
     borderRadius: 18,
     alignItems: "center",
     justifyContent: "center",
   },
-  kpiInfoCol: {
+  kpiInfoColumn: {
     flex: 1,
   },
   kpiLabel: { fontSize: 12, marginBottom: 2 },
   kpiValue: { fontSize: 22 },
-  decisaoBox: {
+  decisionBox: {
     borderRadius: 16,
     padding: 14,
     marginBottom: 12,
   },
-  decisaoHeader: {
+  decisionHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 8,
   },
-  decisaoHeaderRight: {
+  decisionHeaderRight: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
   },
-  decisaoCorpoAberto: {
+  decisionBodyOpen: {
     marginTop: 10,
   },
   statusMetaRow: {
     marginBottom: 6,
   },
-  secaoListaHeader: {
+  listSectionHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "flex-end",
     paddingHorizontal: 4,
     marginBottom: 2,
   },
-  secaoListaSub: {
+  listSectionSubtitle: {
     fontSize: 12,
   },
-  subNota: {
+  subNote: {
     fontSize: 11,
     lineHeight: 15,
   },
@@ -1335,10 +1342,10 @@ const styles = StyleSheet.create({
   badgeText: {
     fontSize: 13,
   },
-  baseMesesTxt: {
+  baseMonthsText: {
     fontSize: 11,
   },
-  statusResumo: {
+  statusSummary: {
     fontSize: 13,
     lineHeight: 18,
   },
@@ -1346,24 +1353,24 @@ const styles = StyleSheet.create({
     height: StyleSheet.hairlineWidth,
     marginVertical: 10,
   },
-  linhaDetalhe: {
+  detailRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 8,
     paddingVertical: 3,
   },
-  detalheLabel: {
+  detailLabel: {
     fontSize: 12,
     flex: 1,
   },
-  detalheValor: {
+  detailValue: {
     fontSize: 12,
   },
   totalLabel: {
     fontSize: 13,
   },
-  totalValor: {
+  totalAmount: {
     fontSize: 14,
   },
   empty: {
@@ -1411,20 +1418,20 @@ const styles = StyleSheet.create({
     marginTop: 12,
     marginBottom: 8,
   },
-  btnCancel: {
+  cancelButton: {
     flex: 1,
     paddingVertical: 12,
     borderRadius: 12,
     alignItems: "center",
   },
-  btnCancelText: { fontSize: 14 },
-  btnOk: {
+  cancelButtonText: { fontSize: 14 },
+  confirmButton: {
     flex: 1,
     paddingVertical: 12,
     borderRadius: 12,
     alignItems: "center",
   },
-  btnOkText: { fontSize: 14, color: "#fff" },
+  confirmButtonText: { fontSize: 14, color: "#fff" },
   pickerItem: {
     flexDirection: "row",
     alignItems: "center",
@@ -1433,7 +1440,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   pickerTitle: { fontSize: 15 },
-  pickerEx: {
+  pickerExample: {
     marginTop: 3,
     fontSize: 12,
     lineHeight: 16,
