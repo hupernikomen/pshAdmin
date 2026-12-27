@@ -13,61 +13,61 @@ import {
   RefreshControl,
 } from "react-native";
 import { useTheme } from "@react-navigation/native";
-import Ionicons from "react-native-vector-icons/Ionicons";
+import { Hand } from "lucide-react-native";
 import Load from "../componentes/Load";
 import SwipeCard from "../componentes/SwipeCard";
-import SeletorMesAno from "../componentes/SeletorMesAno";
-import ValorOculto from "../componentes/ValorOculto";
+import MonthYearPicker from "../componentes/MonthYearPicker";
+import HiddenValue from "../componentes/HiddenValue";
 import AppText from "../componentes/AppText";
-import { arred } from "../utils/financeiro";
+import { roundCurrency } from "../utils/financial";
 
 // 👈 Importando os hooks especializados
-import { useFinanceiro } from "../context/FinanceiroContext";
-import { useIgreja } from "../context/IgrejaContext";
-import { usePreferencias } from "../context/PreferenciasContext";
+import { useFinancial } from "../context/FinancialContext";
+import { useChurch } from "../context/ChurchContext";
+import { usePreferences } from "../context/PreferencesContext";
 
 // 👈 Importando o serviço isolado de dízimos
-import { montarDizimosDoMes } from "../services/dizimosService";
+import { buildMonthTithes } from "../services/tithesService";
 // CORREÇÃO 27 — MESES vivia copiado aqui, em Reports.js e no
 // FinanceiroContext.js; agora vem de constants/meses.js.
-import { MESES } from "../constants/meses";
+import { MONTHS } from "../constants/months";
 
-export default function Dizimos() {
+export default function Tithes() {
   // 👈 Consumindo do FinanceiroContext
   const {
-    dadosFinancas,
-    load,
-    setLoad,
-    HistoricoMovimentos,
-    formatoMoeda,
-  } = useFinanceiro();
+    financeData,
+    loading,
+    setLoading,
+    fetchMovementHistory,
+    currencyFormatter,
+  } = useFinancial();
 
   // 👈 Consumindo do IgrejaContext
-  const { igrejaAtiva } = useIgreja();
+  const { activeChurch } = useChurch();
 
   // 👈 Fallback de PreferenciasContext caso igrejaAtiva.privacidade ainda não tenha o campo
   const {
-    ocultarNomesApp: prefOcultarNomesApp,
-    ocultarNomesLeitores: prefOcultarNomesLeitores,
-  } = usePreferencias();
+    hideNamesInApp: prefHideNamesInApp,
+    hideNamesFromFiscal: prefHideNamesFromFiscal,
+  } = usePreferences();
 
-  const privacidadeIgreja = igrejaAtiva?.privacidade;
-  const ocultarNomesApp =
-    typeof privacidadeIgreja?.ocultarNomesApp === "boolean"
-      ? privacidadeIgreja.ocultarNomesApp
-      : !!prefOcultarNomesApp;
-  const ocultarNomesLeitores =
-    typeof privacidadeIgreja?.ocultarNomesLeitores === "boolean"
-      ? privacidadeIgreja.ocultarNomesLeitores
-      : !!prefOcultarNomesLeitores;
+  const churchPrivacy = activeChurch?.privacidade;
+  const hideNamesInApp =
+    typeof churchPrivacy?.ocultarNomesApp === "boolean"
+      ? churchPrivacy.ocultarNomesApp
+      : !!prefHideNamesInApp;
+  const hideNamesFromFiscal =
+    typeof churchPrivacy?.ocultarNomesLeitores === "boolean"
+      ? churchPrivacy.ocultarNomesLeitores
+      : !!prefHideNamesFromFiscal;
 
   const { colors, dark } = useTheme();
-  const agora = new Date();
-  const [mes, setMes] = useState(agora.getMonth());
-  const [ano, setAno] = useState(agora.getFullYear());
+  const now = new Date();
+  const [month, setMonth] = useState(now.getMonth());
+  const [year, setYear] = useState(now.getFullYear());
   const [refreshing, setRefreshing] = useState(false);
 
-  const principal = colors.principal || colors.primary;
+  const principal = colors.brand || colors.primary;
   const text = colors.text;
   const muted = colors.muted || (dark ? "#9aa0a6" : "#888");
   const card = colors.card;
@@ -75,45 +75,45 @@ export default function Dizimos() {
   const tint = dark ? "#1A2A3D" : "#E3F2FD";
   const iconColor = dark ? "#64B5F6" : "#1565C0";
 
-  const isLeitor = igrejaAtiva?.papel === "fiscal";
+  const isFiscal = activeChurch?.papel === "fiscal";
 
   useEffect(() => {
-    carregar();
+    loadData();
   }, []);
 
-  async function carregar() {
-    setLoad(true);
-    await HistoricoMovimentos();
-    setLoad(false);
+  async function loadData() {
+    setLoading(true);
+    await fetchMovementHistory();
+    setLoading(false);
   }
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await HistoricoMovimentos();
+    await fetchMovementHistory();
     setRefreshing(false);
   };
 
-  const linhas = useMemo(
+  const rows = useMemo(
     () =>
-      montarDizimosDoMes(
-        dadosFinancas,
-        mes,
-        ano,
-        ocultarNomesApp,
-        ocultarNomesLeitores,
-        isLeitor
+      buildMonthTithes(
+        financeData,
+        month,
+        year,
+        hideNamesInApp,
+        hideNamesFromFiscal,
+        isFiscal
       ),
-    [dadosFinancas, mes, ano, ocultarNomesApp, ocultarNomesLeitores, isLeitor]
+    [financeData, month, year, hideNamesInApp, hideNamesFromFiscal, isFiscal]
   );
 
-  const totalMes = arred(linhas.reduce((acc, i) => acc + (i.valor || 0), 0));
+  const monthTotal = roundCurrency(rows.reduce((acc, i) => acc + (i.valor || 0), 0));
 
-  if (load && !refreshing) return <Load />;
+  if (loading && !refreshing) return <Load />;
 
   return (
     <View style={[styles.container, { backgroundColor: bg }]}>
       <FlatList
-        data={linhas}
+        data={rows}
         keyExtractor={(item) => item.rowId}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.listContent}
@@ -127,11 +127,11 @@ export default function Dizimos() {
         }
         ListHeaderComponent={
           <View style={[styles.block, { backgroundColor: card }]}>
-            <SeletorMesAno
-              mes={mes}
-              ano={ano}
-              onChangeMes={setMes}
-              onChangeAno={setAno}
+            <MonthYearPicker
+              month={month}
+              year={year}
+              onChangeMonth={setMonth}
+              onChangeYear={setYear}
             />
 
             <View
@@ -147,20 +147,20 @@ export default function Dizimos() {
                 variant="regular"
                 style={[styles.totalLabel, { color: muted }]}
               >
-                {MESES[mes]} {ano}
+                {MONTHS[month]} {year}
               </AppText>
               <AppText
                 variant="bold"
                 style={[styles.totalValue, { color: text }]}
               >
-                R$ {formatoMoeda.format(totalMes)}
+                R$ {currencyFormatter.format(monthTotal)}
               </AppText>
             </View>
           </View>
         }
         renderItem={({ item }) => {
-          const TituloItem = item.ocultarDizimista ? (
-            <ValorOculto
+          const ItemTitle = item.ocultarDizimista ? (
+            <HiddenValue
               size="small"
               style={{ alignSelf: "flex-start", marginVertical: 4 }}
             />
@@ -170,12 +170,12 @@ export default function Dizimos() {
 
           return (
             <SwipeCard
-              icon="hand-left-outline"
+              icon={Hand}
               iconColor={iconColor}
               tint={tint}
-              title={TituloItem}
+              title={ItemTitle}
               subtitle={new Date(item.data).toLocaleDateString("pt-BR")}
-              value={`R$ ${formatoMoeda.format(item.valor)}`}
+              value={`R$ ${currencyFormatter.format(item.valor)}`}
               actions={[]}
             />
           );
@@ -183,7 +183,7 @@ export default function Dizimos() {
         ListEmptyComponent={
           <View style={styles.emptyContainer}>
             <View style={[styles.emptyIcon, { backgroundColor: card }]}>
-              <Ionicons name="hand-left-outline" size={28} color={muted} />
+              <Hand size={28} color={muted} strokeWidth={1.75} />
             </View>
             <AppText
               variant="medium"
@@ -195,7 +195,7 @@ export default function Dizimos() {
               variant="regular"
               style={[styles.emptyText, { color: muted }]}
             >
-              Não há dízimos registrados em {MESES[mes]} de {ano}.
+              Não há dízimos registrados em {MONTHS[month]} de {year}.
             </AppText>
           </View>
         }

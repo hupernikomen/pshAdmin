@@ -20,70 +20,78 @@ import {
   Platform,
 } from "react-native";
 import { useNavigation, useTheme } from "@react-navigation/native";
-import Ionicons from "react-native-vector-icons/Ionicons";
+import {
+  ArrowDown,
+  ArrowUp,
+  Calendar,
+  Diamond,
+  Plus,
+  Trash,
+  Wallet,
+} from "lucide-react-native";
 import { useAppAlert } from "../context/AlertContext";
 import Load from "../componentes/Load";
 import SwipeCard from "../componentes/SwipeCard";
 import AppText from "../componentes/AppText";
 
 import { PLAN_CONFIG } from "../constants/appConfig";
-import { verificarStatusAssinatura } from "../utils/assinatura";
-import { parseNumero } from "../utils/financeiro";
+import { checkSubscriptionStatus } from "../utils/subscription";
+import { parseNumber } from "../utils/financial";
 
 import {
-  useFinanceiro,
-  NOME_RESERVA_EMERGENCIA,
-} from "../context/FinanceiroContext";
-import { useIgreja } from "../context/IgrejaContext";
+  useFinancial,
+  EMERGENCY_RESERVE_NAME,
+} from "../context/FinancialContext";
+import { useChurch } from "../context/ChurchContext";
 
 // CORREÇÃO 24 — parser único de valor monetário: delega a `parseNumero`
 // (`src/utils/financeiro.js`). A cópia local anterior era idêntica a ele
 // em todos os casos testados (milhar com ponto, decimal com vírgula,
 // vazio/inválido → 0, negativo, número já numérico); manter o nome local
 // evita tocar nos call sites (`salvarConfigEmergencia`, `confirmarModal`).
-function parseValor(txt) {
-  return parseNumero(txt);
+function parseValue(txt) {
+  return parseNumber(txt);
 }
 
-export default function Caixinhas() {
+export default function CashBoxes() {
   const {
-    caixinhas,
-    saldoDisponivel,
-    load,
-    setLoad,
-    CarregarCaixinhas,
-    CriarCaixinha,
-    DepositarNaCaixinha,
-    RetirarDaCaixinha,
-    ExcluirCaixinha,
-    ConfigurarReservaEmergencia,
-    formatoMoeda,
-  } = useFinanceiro();
+    cashBoxes,
+    availableBalance,
+    loading,
+    setLoading,
+    loadCashBoxes,
+    createCashBox,
+    depositToCashBox,
+    withdrawFromCashBox,
+    deleteCashBox,
+    configureEmergencyReserve,
+    currencyFormatter,
+  } = useFinancial();
 
-  const { igrejaAtiva, podeEditarFinanceiro } = useIgreja();
+  const { activeChurch, canEditFinances } = useChurch();
 
   const { showAlert } = useAppAlert();
   const { colors, dark } = useTheme();
   const navigation = useNavigation();
   const [refreshing, setRefreshing] = useState(false);
-  const [abertoId, setAbertoId] = useState(null);
+  const [openId, setOpenId] = useState(null);
 
   const [modalVisible, setModalVisible] = useState(false);
-  const [modoModal, setModoModal] = useState("criar"); // criar | depositar | retirar
-  const [cxSel, setCxSel] = useState(null);
-  const [nome, setNome] = useState("");
-  const [valor, setValor] = useState("");
-  const [salvando, setSalvando] = useState(false);
+  const [modalMode, setModalMode] = useState("criar"); // criar | depositar | retirar
+  const [selectedBox, setSelectedBox] = useState(null);
+  const [name, setName] = useState("");
+  const [amount, setAmount] = useState("");
+  const [saving, setSaving] = useState(false);
 
   const [configModalVisible, setConfigModalVisible] = useState(false);
-  const [cxConfigSel, setCxConfigSel] = useState(null);
-  const [diaConfig, setDiaConfig] = useState("");
-  const [valorMensalConfig, setValorMensalConfig] = useState("");
-  const [salvandoConfig, setSalvandoConfig] = useState(false);
+  const [configSelectedBox, setConfigSelectedBox] = useState(null);
+  const [configDay, setConfigDay] = useState("");
+  const [configMonthlyAmount, setConfigMonthlyAmount] = useState("");
+  const [savingConfig, setSavingConfig] = useState(false);
 
-  const podeEditar = podeEditarFinanceiro?.() !== false;
+  const canEdit = canEditFinances?.() !== false;
 
-  const principal = colors.principal || colors.primary;
+  const principal = colors.brand || colors.primary;
   const text = colors.text;
   const muted = colors.muted || (dark ? "#9aa0a6" : "#888");
   const card = colors.card;
@@ -98,13 +106,13 @@ export default function Caixinhas() {
   const iconMuted = dark ? "#9aa0a6" : "#555";
   const tintCard = dark ? "#2c2c2c" : "#f0f0f0";
 
-  const { FREE_LIMITES } = PLAN_CONFIG;
-  const statusAssinatura = verificarStatusAssinatura(igrejaAtiva);
-  const isCaixinhasBloqueado =
-    !FREE_LIMITES?.PERMITE_CAIXINHAS && !statusAssinatura.isPremium;
+  const { FREE_LIMITS } = PLAN_CONFIG;
+  const subscriptionStatus = checkSubscriptionStatus(activeChurch);
+  const isCashBoxesBlocked =
+    !FREE_LIMITS?.ALLOWS_CASH_BOXES && !subscriptionStatus.isPremium;
 
   const lockConfig = PLAN_CONFIG.PREMIUM_LOCK || {};
-  const lockColor = "#fff";
+  const lockIconColor = "#fff";
 
   useEffect(() => {
     navigation.setOptions({
@@ -113,23 +121,23 @@ export default function Caixinhas() {
   }, [navigation]);
 
   useEffect(() => {
-    carregar();
-  }, [igrejaAtiva?.id]);
+    loadData();
+  }, [activeChurch?.id]);
 
-  async function carregar() {
-    setLoad(true);
-    await CarregarCaixinhas?.();
-    setLoad(false);
+  async function loadData() {
+    setLoading(true);
+    await loadCashBoxes?.();
+    setLoading(false);
   }
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await CarregarCaixinhas?.();
+    await loadCashBoxes?.();
     setRefreshing(false);
   };
 
-  function abrirCriar() {
-    if (!podeEditar) {
+  function openCreate() {
+    if (!canEdit) {
       showAlert({
         title: "Conselheiro Fiscal",
         message: "Seu perfil não permite alterar caixinhas.",
@@ -137,50 +145,50 @@ export default function Caixinhas() {
       return;
     }
 
-    if (isCaixinhasBloqueado) {
+    if (isCashBoxesBlocked) {
       navigation.navigate("Paywall");
       return;
     }
 
-    setModoModal("criar");
-    setCxSel(null);
-    setNome("");
-    setValor("");
+    setModalMode("criar");
+    setSelectedBox(null);
+    setName("");
+    setAmount("");
     setModalVisible(true);
   }
 
-  function abrirDepositar(cx) {
-    if (!podeEditar) {
+  function openDeposit(cx) {
+    if (!canEdit) {
       showAlert({
         title: "Conselheiro Fiscal",
         message: "Seu perfil não permite depositar.",
       });
       return;
     }
-    setModoModal("depositar");
-    setCxSel(cx);
-    setNome(cx.nome);
-    setValor("");
+    setModalMode("depositar");
+    setSelectedBox(cx);
+    setName(cx.nome);
+    setAmount("");
     setModalVisible(true);
   }
 
-  function abrirRetirar(cx) {
-    if (!podeEditar) {
+  function openWithdraw(cx) {
+    if (!canEdit) {
       showAlert({
         title: "Conselheiro Fiscal",
         message: "Seu perfil não permite retirar.",
       });
       return;
     }
-    setModoModal("retirar");
-    setCxSel(cx);
-    setNome(cx.nome);
-    setValor("");
+    setModalMode("retirar");
+    setSelectedBox(cx);
+    setName(cx.nome);
+    setAmount("");
     setModalVisible(true);
   }
 
-  function abrirConfigEmergencia(cx) {
-    if (!podeEditar) {
+  function openEmergencyConfig(cx) {
+    if (!canEdit) {
       showAlert({
         title: "Conselheiro Fiscal",
         message: "Seu perfil não permite alterar configurações.",
@@ -188,22 +196,22 @@ export default function Caixinhas() {
       return;
     }
 
-    setAbertoId(null);
-    setCxConfigSel(cx);
-    setDiaConfig(cx?.diaReservaEmergencia ? String(cx.diaReservaEmergencia) : "");
-    setValorMensalConfig(
+    setOpenId(null);
+    setConfigSelectedBox(cx);
+    setConfigDay(cx?.diaReservaEmergencia ? String(cx.diaReservaEmergencia) : "");
+    setConfigMonthlyAmount(
       Number(cx?.valorMensalEmergencia) > 0
-        ? formatoMoeda.format(Number(cx.valorMensalEmergencia))
+        ? currencyFormatter.format(Number(cx.valorMensalEmergencia))
         : ""
     );
     setConfigModalVisible(true);
   }
 
-  async function salvarConfigEmergencia() {
-    const diaNum = parseInt(String(diaConfig || "").replace(/\D/g, ""), 10);
-    const valorNum = parseValor(valorMensalConfig);
+  async function saveEmergencyConfig() {
+    const dayNum = parseInt(String(configDay || "").replace(/\D/g, ""), 10);
+    const amountNum = parseValue(configMonthlyAmount);
 
-    if (valorNum > 0 && (!diaNum || diaNum < 1 || diaNum > 31)) {
+    if (amountNum > 0 && (!dayNum || dayNum < 1 || dayNum > 31)) {
       showAlert({
         title: "Dia inválido",
         message: "Informe um dia do mês entre 1 e 31.",
@@ -211,7 +219,7 @@ export default function Caixinhas() {
       return;
     }
 
-    if (diaNum && (diaNum < 1 || diaNum > 31)) {
+    if (dayNum && (dayNum < 1 || dayNum > 31)) {
       showAlert({
         title: "Dia inválido",
         message: "Informe um dia do mês entre 1 e 31.",
@@ -220,18 +228,18 @@ export default function Caixinhas() {
     }
 
     try {
-      setSalvandoConfig(true);
-      await ConfigurarReservaEmergencia(
-        valorNum > 0 ? diaNum : diaNum || null,
-        valorNum
+      setSavingConfig(true);
+      await configureEmergencyReserve(
+        amountNum > 0 ? dayNum : dayNum || null,
+        amountNum
       );
       setConfigModalVisible(false);
       showAlert({
         title: "Agendamento salvo",
         message:
-          valorNum > 0 && diaNum
-            ? `Todo dia ${diaNum} o app exibirá o lembrete para reservar R$ ${formatoMoeda.format(
-              valorNum
+          amountNum > 0 && dayNum
+            ? `Todo dia ${dayNum} o app exibirá o lembrete para reservar R$ ${currencyFormatter.format(
+              amountNum
             )}.`
             : "Configuração mensal atualizada.",
       });
@@ -241,12 +249,12 @@ export default function Caixinhas() {
         message: e?.message || "Não foi possível salvar a configuração.",
       });
     } finally {
-      setSalvandoConfig(false);
+      setSavingConfig(false);
     }
   }
 
-  function confirmarExcluir(cx) {
-    if (!podeEditar) {
+  function confirmDelete(cx) {
+    if (!canEdit) {
       showAlert({
         title: "Conselheiro Fiscal",
         message: "Seu perfil não permite excluir.",
@@ -254,7 +262,7 @@ export default function Caixinhas() {
       return;
     }
 
-    if (cx.naoExcluir || cx.nome === NOME_RESERVA_EMERGENCIA) {
+    if (cx.naoExcluir || cx.nome === EMERGENCY_RESERVE_NAME) {
       showAlert({
         title: "Caixinha Protegida",
         message:
@@ -273,7 +281,7 @@ export default function Caixinhas() {
           style: "destructive",
           onPress: async () => {
             try {
-              await ExcluirCaixinha(cx.id);
+              await deleteCashBox(cx.id);
             } catch (e) {
               showAlert({
                 title: "Erro",
@@ -286,69 +294,69 @@ export default function Caixinhas() {
     });
   }
 
-  async function confirmarModal() {
-    const v = parseValor(valor);
+  async function confirmModal() {
+    const amountValue = parseValue(amount);
 
     try {
-      setSalvando(true);
+      setSaving(true);
 
-      if (modoModal === "criar") {
-        const n = String(nome || "").trim();
-        if (!n) {
+      if (modalMode === "criar") {
+        const cleanName = String(name || "").trim();
+        if (!cleanName) {
           showAlert({
             title: "Atenção",
             message: "Informe o nome da caixinha.",
           });
           return;
         }
-        if (v < 0) {
+        if (amountValue < 0) {
           showAlert({ title: "Atenção", message: "Valor inválido." });
           return;
         }
-        if (v > (Number(saldoDisponivel) || 0) + 0.001) {
+        if (amountValue > (Number(availableBalance) || 0) + 0.001) {
           showAlert({
             title: "Saldo insuficiente",
-            message: `Caixa livre disponível: R$ ${formatoMoeda.format(
-              saldoDisponivel || 0
+            message: `Caixa livre disponível: R$ ${currencyFormatter.format(
+              availableBalance || 0
             )}`,
           });
           return;
         }
-        await CriarCaixinha(n, v);
-      } else if (modoModal === "depositar") {
-        if (v <= 0) {
+        await createCashBox(cleanName, amountValue);
+      } else if (modalMode === "depositar") {
+        if (amountValue <= 0) {
           showAlert({
             title: "Atenção",
             message: "Informe um valor válido.",
           });
           return;
         }
-        if (v > (Number(saldoDisponivel) || 0) + 0.001) {
+        if (amountValue > (Number(availableBalance) || 0) + 0.001) {
           showAlert({
             title: "Saldo insuficiente",
-            message: `Caixa livre disponível: R$ ${formatoMoeda.format(
-              saldoDisponivel || 0
+            message: `Caixa livre disponível: R$ ${currencyFormatter.format(
+              availableBalance || 0
             )}`,
           });
           return;
         }
-        await DepositarNaCaixinha(cxSel.id, v);
-      } else if (modoModal === "retirar") {
-        if (v <= 0) {
+        await depositToCashBox(selectedBox.id, amountValue);
+      } else if (modalMode === "retirar") {
+        if (amountValue <= 0) {
           showAlert({
             title: "Atenção",
             message: "Informe um valor válido.",
           });
           return;
         }
-        if (v > (Number(cxSel?.valor) || 0) + 0.001) {
+        if (amountValue > (Number(selectedBox?.valor) || 0) + 0.001) {
           showAlert({
             title: "Saldo insuficiente",
-            message: `Na caixinha: R$ ${formatoMoeda.format(cxSel?.valor || 0)}`,
+            message: `Na caixinha: R$ ${currencyFormatter.format(selectedBox?.valor || 0)}`,
           });
           return;
         }
-        await RetirarDaCaixinha(cxSel.id, v);
+        await withdrawFromCashBox(selectedBox.id, amountValue);
       }
 
       setModalVisible(false);
@@ -358,23 +366,23 @@ export default function Caixinhas() {
         message: e?.message || "Não foi possível salvar.",
       });
     } finally {
-      setSalvando(false);
+      setSaving(false);
     }
   }
 
-  const tituloModal =
-    modoModal === "criar"
+  const modalTitleText =
+    modalMode === "criar"
       ? "Nova caixinha"
-      : modoModal === "depositar"
+      : modalMode === "depositar"
         ? "Reservar na caixinha"
         : "Retirar da caixinha";
 
-  if (load && !refreshing) return <Load />;
+  if (loading && !refreshing) return <Load />;
 
   return (
     <View style={[styles.container, { backgroundColor: bg }]}>
       <FlatList
-        data={caixinhas || []}
+        data={cashBoxes || []}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.list}
         refreshControl={
@@ -386,9 +394,9 @@ export default function Caixinhas() {
           />
         }
         ListEmptyComponent={
-          <View style={styles.emptyBox}>
+          <View style={styles.emptyState}>
             <View style={[styles.emptyIcon, { backgroundColor: card }]}>
-              <Ionicons name="wallet-outline" size={26} color={muted} />
+              <Wallet size={26} color={muted} strokeWidth={1.75} />
             </View>
             <AppText
               variant="medium"
@@ -402,26 +410,26 @@ export default function Caixinhas() {
             >
               Reserve valores do caixa livre para ministérios ou projetos.
             </AppText>
-            {podeEditar && (
+            {canEdit && (
               <TouchableOpacity
                 style={[
-                  styles.emptyBtn,
+                  styles.emptyButton,
                   {
-                    backgroundColor: isCaixinhasBloqueado
+                    backgroundColor: isCashBoxesBlocked
                       ? dark
                         ? lockConfig.colorDark
                         : lockConfig.colorLight
                       : principal,
                   },
                 ]}
-                onPress={abrirCriar}
+                onPress={openCreate}
               >
-                {isCaixinhasBloqueado && (
-                  <Ionicons
-                    name={lockConfig.icon || "star"}
+                {isCashBoxesBlocked && (
+                  <Diamond
                     size={lockConfig.size || 14}
-                    color={lockColor}
+                    color={lockIconColor}
                     style={{ marginRight: 6 }}
+                    strokeWidth={1.75}
                   />
                 )}
                 <AppText variant="bold" style={styles.emptyBtnText}>
@@ -432,55 +440,55 @@ export default function Caixinhas() {
           </View>
         }
         renderItem={({ item }) => {
-          const ehReservaEmergencia =
-            item.naoExcluir || item.nome === NOME_RESERVA_EMERGENCIA;
+          const isEmergencyReserve =
+            item.naoExcluir || item.nome === EMERGENCY_RESERVE_NAME;
 
-          const diaAgendado = Number(item.diaReservaEmergencia) || 0;
-          const valorAgendado = Number(item.valorMensalEmergencia) || 0;
-          const temAgendamento =
-            ehReservaEmergencia && diaAgendado >= 1 && valorAgendado > 0;
+          const scheduledDay = Number(item.diaReservaEmergencia) || 0;
+          const scheduledAmount = Number(item.valorMensalEmergencia) || 0;
+          const hasSchedule =
+            isEmergencyReserve && scheduledDay >= 1 && scheduledAmount > 0;
 
-          const subtituloItem = ehReservaEmergencia
-            ? temAgendamento
-              ? `Todo dia ${diaAgendado} · R$ ${formatoMoeda.format(valorAgendado)}/mês`
+          const itemSubtitle = isEmergencyReserve
+            ? hasSchedule
+              ? `Todo dia ${scheduledDay} · R$ ${currencyFormatter.format(scheduledAmount)}/mês`
               : "Caixinha protegida"
             : "Reservado";
 
           const actions = [];
 
-          if (podeEditar) {
+          if (canEdit) {
             actions.push(
               {
                 key: "reservar",
-                icon: "arrow-down-outline",
+                icon: ArrowDown,
                 label: "Reservar",
                 backgroundColor: okGreen,
-                onPress: () => abrirDepositar(item),
+                onPress: () => openDeposit(item),
               },
               {
                 key: "retirar",
-                icon: "arrow-up-outline",
+                icon: ArrowUp,
                 label: "Retirar",
                 backgroundColor: warnOrange,
-                onPress: () => abrirRetirar(item),
+                onPress: () => openWithdraw(item),
               }
             );
 
-            if (ehReservaEmergencia) {
+            if (isEmergencyReserve) {
               actions.push({
                 key: "configurar",
-                icon: "calendar-outline",
+                icon: Calendar,
                 label: "Agendar",
                 backgroundColor: infoBlue,
-                onPress: () => abrirConfigEmergencia(item),
+                onPress: () => openEmergencyConfig(item),
               });
             } else {
               actions.push({
                 key: "excluir",
-                icon: "trash-outline",
+                icon: Trash,
                 label: "Excluir",
                 backgroundColor: danger,
-                onPress: () => confirmarExcluir(item),
+                onPress: () => confirmDelete(item),
               });
             }
           }
@@ -488,15 +496,15 @@ export default function Caixinhas() {
           return (
             <View style={styles.itemWrapper}>
               <SwipeCard
-                icon="wallet-outline"
+                icon={Wallet}
                 iconColor={iconMuted}
                 tint={tintCard}
                 title={item.nome}
-                subtitle={subtituloItem}
-                value={`R$ ${formatoMoeda.format(item.valor || 0)}`}
+                subtitle={itemSubtitle}
+                value={`R$ ${currencyFormatter.format(item.valor || 0)}`}
                 actions={actions}
-                open={abertoId === item.id}
-                onOpenChange={(isOpen) => setAbertoId(isOpen ? item.id : null)}
+                open={openId === item.id}
+                onOpenChange={(isOpen) => setOpenId(isOpen ? item.id : null)}
               />
 
 
@@ -507,29 +515,29 @@ export default function Caixinhas() {
         ListFooterComponent={<View style={{ height: 100 }} />}
       />
 
-      {podeEditar && (caixinhas || []).length > 0 && (
+      {canEdit && (cashBoxes || []).length > 0 && (
         <TouchableOpacity
           style={[
             styles.fab,
             {
-              backgroundColor: isCaixinhasBloqueado
+              backgroundColor: isCashBoxesBlocked
                 ? dark
                   ? lockConfig.colorDark
                   : lockConfig.colorLight
                 : principal,
             },
           ]}
-          onPress={abrirCriar}
+          onPress={openCreate}
           activeOpacity={0.85}
         >
-          {isCaixinhasBloqueado ? (
-            <Ionicons
-              name={lockConfig.icon || "star"}
+          {isCashBoxesBlocked ? (
+            <Diamond
               size={lockConfig.size || 14}
-              color={lockColor}
+              color={lockIconColor}
+              strokeWidth={1.75}
             />
           ) : (
-            <Ionicons name="add" size={22} color="#fff" />
+            <Plus size={22} color="#fff" strokeWidth={1.75} />
           )}
           <AppText variant="bold" style={styles.fabText}>
             Nova caixinha
@@ -556,10 +564,10 @@ export default function Caixinhas() {
               onPress={() => { }}
             >
               <AppText variant="bold" style={[styles.modalTitle, { color: text }]}>
-                {tituloModal}
+                {modalTitleText}
               </AppText>
 
-              {modoModal === "criar" && (
+              {modalMode === "criar" && (
                 <>
                   <AppText variant="regular" style={[styles.label, { color: muted }]}>
                     Nome
@@ -573,22 +581,22 @@ export default function Caixinhas() {
                         borderColor: border,
                       },
                     ]}
-                    value={nome}
-                    onChangeText={setNome}
+                    value={name}
+                    onChangeText={setName}
                     placeholder="Ex: Missões, Jovens..."
                     placeholderTextColor={muted}
                   />
                 </>
               )}
 
-              {modoModal !== "criar" && (
+              {modalMode !== "criar" && (
                 <AppText variant="regular" style={[styles.modalSub, { color: muted }]}>
-                  {cxSel?.nome}
+                  {selectedBox?.nome}
                 </AppText>
               )}
 
               <AppText variant="regular" style={[styles.label, { color: muted }]}>
-                {modoModal === "retirar" ? "Valor a retirar" : "Valor"}
+                {modalMode === "retirar" ? "Valor a retirar" : "Valor"}
               </AppText>
               <TextInput
                 style={[
@@ -599,22 +607,22 @@ export default function Caixinhas() {
                     borderColor: border,
                   },
                 ]}
-                value={valor}
-                onChangeText={setValor}
+                value={amount}
+                onChangeText={setAmount}
                 keyboardType="decimal-pad"
                 placeholder="0,00"
                 placeholderTextColor={muted}
               />
 
-              {modoModal !== "retirar" && (
+              {modalMode !== "retirar" && (
                 <AppText variant="regular" style={[styles.hint, { color: muted }]}>
                   Disponível no caixa livre: R${" "}
-                  {formatoMoeda.format(saldoDisponivel || 0)}
+                  {currencyFormatter.format(availableBalance || 0)}
                 </AppText>
               )}
-              {modoModal === "retirar" && (
+              {modalMode === "retirar" && (
                 <AppText variant="regular" style={[styles.hint, { color: muted }]}>
-                  Na caixinha: R$ {formatoMoeda.format(cxSel?.valor || 0)}
+                  Na caixinha: R$ {currencyFormatter.format(selectedBox?.valor || 0)}
                 </AppText>
               )}
 
@@ -634,13 +642,13 @@ export default function Caixinhas() {
                   style={[
                     styles.btnOk,
                     { backgroundColor: principal },
-                    salvando && { opacity: 0.7 },
+                    saving && { opacity: 0.7 },
                   ]}
-                  onPress={confirmarModal}
-                  disabled={salvando}
+                  onPress={confirmModal}
+                  disabled={saving}
                 >
                   <AppText variant="bold" style={styles.btnOkText}>
-                    {salvando ? "Salvando..." : "Confirmar"}
+                    {saving ? "Salvando..." : "Confirmar"}
                   </AppText>
                 </TouchableOpacity>
               </View>
@@ -672,7 +680,7 @@ export default function Caixinhas() {
               </AppText>
 
               <AppText variant="regular" style={[styles.modalSub, { color: muted }]}>
-                {cxConfigSel?.nome || NOME_RESERVA_EMERGENCIA}
+                {configSelectedBox?.nome || EMERGENCY_RESERVE_NAME}
               </AppText>
 
               <AppText variant="regular" style={[styles.label, { color: muted }]}>
@@ -687,9 +695,9 @@ export default function Caixinhas() {
                     borderColor: border,
                   },
                 ]}
-                value={diaConfig}
+                value={configDay}
                 onChangeText={(txt) =>
-                  setDiaConfig(txt.replace(/\D/g, "").slice(0, 2))
+                  setConfigDay(txt.replace(/\D/g, "").slice(0, 2))
                 }
                 keyboardType="number-pad"
                 placeholder="Ex: 10"
@@ -709,8 +717,8 @@ export default function Caixinhas() {
                     borderColor: border,
                   },
                 ]}
-                value={valorMensalConfig}
-                onChangeText={setValorMensalConfig}
+                value={configMonthlyAmount}
+                onChangeText={setConfigMonthlyAmount}
                 keyboardType="decimal-pad"
                 placeholder="0,00"
                 placeholderTextColor={muted}
@@ -736,13 +744,13 @@ export default function Caixinhas() {
                   style={[
                     styles.btnOk,
                     { backgroundColor: principal },
-                    salvandoConfig && { opacity: 0.7 },
+                    savingConfig && { opacity: 0.7 },
                   ]}
-                  onPress={salvarConfigEmergencia}
-                  disabled={salvandoConfig}
+                  onPress={saveEmergencyConfig}
+                  disabled={savingConfig}
                 >
                   <AppText variant="bold" style={styles.btnOkText}>
-                    {salvandoConfig ? "Salvando..." : "Salvar"}
+                    {savingConfig ? "Salvando..." : "Salvar"}
                   </AppText>
                 </TouchableOpacity>
               </View>
@@ -760,7 +768,7 @@ const styles = StyleSheet.create({
   itemWrapper: {
     marginBottom: 4,
   },
-  emptyBox: {
+  emptyState: {
     marginTop: 48,
     alignItems: "center",
     paddingHorizontal: 24,
@@ -781,7 +789,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     textAlign: "center",
   },
-  emptyBtn: {
+  emptyButton: {
     marginTop: 16,
     flexDirection: "row",
     paddingHorizontal: 20,

@@ -20,7 +20,14 @@ import {
 } from "react-native";
 import { useTheme } from "@react-navigation/native";
 import DateTimePicker from "@react-native-community/datetimepicker";
-import Ionicons from "react-native-vector-icons/Ionicons";
+import {
+  ArrowDown,
+  Calendar,
+  CircleCheck,
+  Clock,
+  Download,
+  Trash,
+} from "lucide-react-native";
 import { db } from "../firebaseConnection";
 import {
   doc,
@@ -34,53 +41,53 @@ import SwipeCard from "../componentes/SwipeCard";
 import AppText from "../componentes/AppText";
 import { useAuth } from "../context/AuthContext";
 import { useAppAlert } from "../context/AlertContext";
-import { fimDoDiaTs, parseNumero, tsDoDia } from "../utils/financeiro";
-import { arred } from "../domain/saldoRegras";
+import { endOfDayTs, parseNumber, dayTs } from "../utils/financial";
+import { roundCurrency } from "../domain/balanceRules";
 
 // 👈 Importando os novos hooks especializados
-import { useFinanceiro } from "../context/FinanceiroContext";
-import { useIgreja } from "../context/IgrejaContext";
+import { useFinancial } from "../context/FinancialContext";
+import { useChurch } from "../context/ChurchContext";
 
 // 👈 Importando regras puras de domínio de A Receber
-import { montarItensAReceber } from "../domain/contasRegras";
+import { buildReceivablesItems } from "../domain/accountsRules";
 
 // CORREÇÃO 24 — parser único de valor monetário: a cópia local de
 // `parseNumero` foi removida; a tela agora usa o `parseNumero` de
 // `src/utils/financeiro.js` (import acima). A cópia anterior era idêntica
 // a ele em todos os casos testados; os call sites não mudam.
-export default function AReceber() {
+export default function Receivables() {
   // 👈 Consumindo do FinanceiroContext
   const {
-    dadosFinancas,
-    load,
-    setLoad,
-    financasProntas,
-    HistoricoMovimentos,
-    formatoMoeda,
-    ResumoFinanceiro,
-  } = useFinanceiro();
+    financeData,
+    loading,
+    setLoading,
+    financesReady,
+    fetchMovementHistory,
+    currencyFormatter,
+    fetchFinancialSummary,
+  } = useFinancial();
 
   // 👈 Consumindo do IgrejaContext
-  const { igrejaAtiva, getIgrejaId, podeEditarFinanceiro } = useIgreja();
+  const { activeChurch, getChurchId, canEditFinances } = useChurch();
 
   const { showAlert } = useAppAlert();
   const { colors, dark } = useTheme();
-  const { uid, authPronto } = useAuth();
+  const { uid, authReady } = useAuth();
   const [refreshing, setRefreshing] = useState(false);
-  const [abertoId, setAbertoId] = useState(null);
+  const [openId, setOpenId] = useState(null);
 
   const [modalVisible, setModalVisible] = useState(false);
-  const [itemSel, setItemSel] = useState(null);
-  const [valorRecebido, setValorRecebido] = useState("");
-  const [dataRecebimento, setDataRecebimento] = useState(new Date());
+  const [selectedItem, setSelectedItem] = useState(null);
+  const [receivedAmount, setReceivedAmount] = useState("");
+  const [receiptDate, setReceiptDate] = useState(new Date());
   const [showDatePicker, setShowDatePicker] = useState(false);
-  const [salvando, setSalvando] = useState(false);
+  const [saving, setSaving] = useState(false);
 
-  const podeEditar = podeEditarFinanceiro?.() !== false;
-  const limiteHoje = fimDoDiaTs();
-  const igrejaId = getIgrejaId?.() || igrejaAtiva?.id || null;
+  const canEdit = canEditFinances?.() !== false;
+  const todayLimit = endOfDayTs();
+  const churchId = getChurchId?.() || activeChurch?.id || null;
 
-  const principal = colors.principal || colors.primary;
+  const principal = colors.brand || colors.primary;
   const text = colors.text;
   const muted = colors.muted || (dark ? "#9aa0a6" : "#888");
   const card = colors.card;
@@ -96,46 +103,46 @@ export default function AReceber() {
   const onRefresh = async () => {
     if (!uid) return;
     setRefreshing(true);
-    await HistoricoMovimentos();
+    await fetchMovementHistory();
     setRefreshing(false);
   };
 
   const pendentes = useMemo(
-    () => montarItensAReceber(dadosFinancas, limiteHoje),
-    [dadosFinancas, limiteHoje]
+    () => buildReceivablesItems(financeData, todayLimit),
+    [financeData, todayLimit]
   );
 
-  function abrirReceber(item) {
-    if (!podeEditar) {
+  function openReceive(item) {
+    if (!canEdit) {
       showAlert({
         title: "Conselheiro Fiscal",
         message: "Seu perfil não permite registrar recebimentos.",
       });
       return;
     }
-    setItemSel(item);
-    setValorRecebido(String(item.falta).replace(".", ","));
-    setDataRecebimento(new Date());
+    setSelectedItem(item);
+    setReceivedAmount(String(item.falta).replace(".", ","));
+    setReceiptDate(new Date());
     setShowDatePicker(false);
     setModalVisible(true);
-    setAbertoId(null);
+    setOpenId(null);
   }
 
-  function fecharModal() {
+  function closeModal() {
     setModalVisible(false);
-    setItemSel(null);
-    setValorRecebido("");
+    setSelectedItem(null);
+    setReceivedAmount("");
     setShowDatePicker(false);
   }
 
-  function onChangeData(event, selected) {
+  function onChangeDate(event, selected) {
     if (Platform.OS === "android") setShowDatePicker(false);
     if (event?.type === "dismissed") return;
-    if (selected) setDataRecebimento(selected);
+    if (selected) setReceiptDate(selected);
   }
 
-  function pedirExcluir(item) {
-    if (!podeEditar) {
+  function requestDelete(item) {
+    if (!canEdit) {
       showAlert({
         title: "Conselheiro Fiscal",
         message: "Seu perfil não permite excluir.",
@@ -143,11 +150,11 @@ export default function AReceber() {
       return;
     }
 
-    const recebido = Number(item.valorRecebidoTotal) || 0;
+    const alreadyReceived = Number(item.valorRecebidoTotal) || 0;
     const extra =
-      recebido > 0
-        ? `\n\nJá existem R$ ${formatoMoeda.format(
-            recebido
+      alreadyReceived > 0
+        ? `\n\nJá existem R$ ${currencyFormatter.format(
+            alreadyReceived
           )} recebidos. Todo o lançamento será removido.`
         : "";
 
@@ -159,24 +166,24 @@ export default function AReceber() {
         {
           text: "Excluir",
           style: "destructive",
-          onPress: () => excluirRegistro(item),
+          onPress: () => deleteRecord(item),
         },
       ],
     });
-    setAbertoId(null);
+    setOpenId(null);
   }
 
-  async function excluirRegistro(item) {
+  async function deleteRecord(item) {
     if (!item?.id) return;
     try {
-      setLoad(true);
+      setLoading(true);
       try {
-        const { id: _id, rowId, falta, isFuturo, ...resto } = item;
+        const { id: _id, rowId, falta, isFuturo, ...rest } = item;
         await addDoc(collection(db, "lixeira"), {
-          ...resto,
+          ...rest,
           registroIdOriginal: item.id,
           dataexclusao: Date.now(),
-          igrejaId: item.igrejaId || igrejaId || null,
+          igrejaId: item.igrejaId || churchId || null,
           idUsuario: item.idUsuario || uid || null,
         });
       } catch (e) {
@@ -184,7 +191,7 @@ export default function AReceber() {
       }
 
       await deleteDoc(doc(db, "registros", item.id));
-      await Promise.all([HistoricoMovimentos(), ResumoFinanceiro?.()]);
+      await Promise.all([fetchMovementHistory(), fetchFinancialSummary?.()]);
       showAlert({ title: "Excluído", message: "Registro removido." });
     } catch (e) {
       showAlert({
@@ -192,71 +199,71 @@ export default function AReceber() {
         message: e?.message || "Não foi possível excluir.",
       });
     } finally {
-      setLoad(false);
+      setLoading(false);
     }
   }
 
-  async function confirmarRecebimento() {
+  async function confirmReceipt() {
     if (!uid) {
       showAlert({ title: "Atenção", message: "Faça login novamente." });
       return;
     }
-    if (!podeEditar) {
+    if (!canEdit) {
       showAlert({ title: "Conselheiro Fiscal", message: "Sem permissão." });
       return;
     }
-    if (!itemSel) return;
+    if (!selectedItem) return;
 
-    const valor = parseNumero(valorRecebido);
-    if (valor <= 0) {
+    const amount = parseNumber(receivedAmount);
+    if (amount <= 0) {
       showAlert({ title: "Atenção", message: "Informe um valor válido." });
       return;
     }
-    if (valor > itemSel.falta + 0.001) {
+    if (amount > selectedItem.falta + 0.001) {
       showAlert({
         title: "Atenção",
-        message: `Máximo: R$ ${formatoMoeda.format(itemSel.falta)}`,
+        message: `Máximo: R$ ${currencyFormatter.format(selectedItem.falta)}`,
       });
       return;
     }
 
-    const listaAtual = itemSel.valoresRecebidos || [];
-    const dataRecTs = tsDoDia(dataRecebimento);
-    const idRec = `${dataRecTs}_${Date.now()}`;
-    const novoTotal = arred(
-      (Number(itemSel.valorRecebidoTotal) || 0) + valor
+    const currentList = selectedItem.valoresRecebidos || [];
+    const receiptDateTs = dayTs(receiptDate);
+    const receiptId = `${receiptDateTs}_${Date.now()}`;
+    const newTotal = roundCurrency(
+      (Number(selectedItem.valorRecebidoTotal) || 0) + amount
     );
-    const totalDoc = Number(itemSel.valorTotal) || 0;
+    const docTotal = Number(selectedItem.valorTotal) || 0;
     const status =
-      totalDoc > 0 && novoTotal >= totalDoc - 0.001 ? "quitada" : "aberta";
+      docTotal > 0 && newTotal >= docTotal - 0.001 ? "quitada" : "aberta";
 
-    setSalvando(true);
+    setSaving(true);
     try {
       const payload = {
         valoresRecebidos: [
-          ...listaAtual,
+          ...currentList,
           {
-            valor,
-            data: dataRecTs,
-            id: idRec,
+            valor: amount,
+            data: receiptDateTs,
+            id: receiptId,
           },
         ],
-        valorRecebidoTotal: novoTotal,
+        valorRecebidoTotal: newTotal,
         status,
         updatedAt: Date.now(),
       };
 
-      if (itemSel.isFuturo) {
-        payload.data = dataRecTs;
-        if (!(totalDoc > 0)) {
-          payload.valorTotal = novoTotal;
+      if (selectedItem.isFuturo) {
+        payload.data = receiptDateTs;
+        if (!(docTotal > 0)) {
+          payload.valorTotal = newTotal;
         }
       }
 
-      await updateDoc(doc(db, "registros", itemSel.id), payload);
+      await updateDoc(doc(db, "registros", selectedItem.id), payload);
 
-      await Promise.all([HistoricoMovimentos(), ResumoFinanceiro?.()]);
-      fecharModal();
+      await Promise.all([fetchMovementHistory(), fetchFinancialSummary?.()]);
+      closeModal();
       showAlert({ title: "Sucesso", message: "Recebimento registrado." });
     } catch (e) {
       showAlert({
@@ -264,13 +271,13 @@ export default function AReceber() {
         message: e?.message || "Não foi possível registrar.",
       });
     } finally {
-      setSalvando(false);
+      setSaving(false);
     }
   }
 
-  if (!authPronto) return <Load />;
-  if (!financasProntas && !refreshing) return <Load />;
-  if (load && !refreshing) return <Load />;
+  if (!authReady) return <Load />;
+  if (!financesReady && !refreshing) return <Load />;
+  if (loading && !refreshing) return <Load />;
 
   return (
     <View style={[styles.container, { backgroundColor: bg }]}>
@@ -288,12 +295,12 @@ export default function AReceber() {
           />
         }
         ListEmptyComponent={
-          <View style={styles.emptyBox}>
+          <View style={styles.emptyState}>
             <View style={[styles.emptyIcon, { backgroundColor: card }]}>
-              <Ionicons
-                name="checkmark-circle-outline"
+              <CircleCheck
                 size={28}
                 color={muted}
+               strokeWidth={1.75}
               />
             </View>
             <AppText
@@ -313,7 +320,7 @@ export default function AReceber() {
           </View>
         }
         renderItem={({ item }) => {
-          const dataStr = item.data
+          const dateStr = item.data
             ? new Date(item.data).toLocaleDateString("pt-BR", {
                 day: "2-digit",
                 month: "2-digit",
@@ -322,40 +329,40 @@ export default function AReceber() {
             : "--/--/--";
 
           const meta = item.isFuturo
-            ? `${item.tipo || "Entrada"} · ${dataStr} · Data futura`
-            : `${item.tipo || "Entrada"} · ${dataStr}`;
+            ? `${item.tipo || "Entrada"} · ${dateStr} · Data futura`
+            : `${item.tipo || "Entrada"} · ${dateStr}`;
 
-          const actions = podeEditar
+          const actions = canEdit
             ? [
                 {
                   key: "receber",
-                  icon: item.isFuturo ? "calendar-outline" : "download-outline",
+                  icon: item.isFuturo ? Calendar : Download,
                   label: item.isFuturo ? "Baixar" : "Receber",
                   backgroundColor: principal,
-                  onPress: () => abrirReceber(item),
+                  onPress: () => openReceive(item),
                 },
                 {
                   key: "excluir",
-                  icon: "trash-outline",
+                  icon: Trash,
                   label: "Excluir",
                   backgroundColor: danger,
-                  onPress: () => pedirExcluir(item),
+                  onPress: () => requestDelete(item),
                 },
               ]
             : [];
 
           return (
             <SwipeCard
-              icon={item.isFuturo ? "time-outline" : "arrow-down-outline"}
+              icon={item.isFuturo ? Clock : ArrowDown}
               iconColor={item.isFuturo ? warnOrange : okGreen}
               tint={item.isFuturo ? tintWarn : tintOk}
               title={item.descricao || "Sem descrição"}
               subtitle={meta}
-              value={`R$ ${formatoMoeda.format(item.falta)}`}
+              value={`R$ ${currencyFormatter.format(item.falta)}`}
               actions={actions}
-              open={abertoId === item.rowId}
+              open={openId === item.rowId}
               onOpenChange={(isOpen) =>
-                setAbertoId(isOpen ? item.rowId : null)
+                setOpenId(isOpen ? item.rowId : null)
               }
             />
           );
@@ -368,9 +375,9 @@ export default function AReceber() {
         visible={modalVisible}
         transparent
         animationType="fade"
-        onRequestClose={fecharModal}
+        onRequestClose={closeModal}
       >
-        <Pressable style={styles.modalOverlay} onPress={fecharModal}>
+        <Pressable style={styles.modalOverlay} onPress={closeModal}>
           <KeyboardAvoidingView
             behavior={Platform.OS === "ios" ? "padding" : undefined}
             style={{ width: "100%", alignItems: "center" }}
@@ -383,7 +390,7 @@ export default function AReceber() {
                 variant="bold"
                 style={[styles.modalTitle, { color: text }]}
               >
-                {itemSel?.isFuturo
+                {selectedItem?.isFuturo
                   ? "Baixar entrada futura"
                   : "Registrar recebimento"}
               </AppText>
@@ -391,14 +398,14 @@ export default function AReceber() {
                 variant="regular"
                 style={[styles.modalSub, { color: muted }]}
               >
-                {itemSel?.descricao || ""} · R${" "}
-                {formatoMoeda.format(itemSel?.falta || 0)}
+                {selectedItem?.descricao || ""} · R${" "}
+                {currencyFormatter.format(selectedItem?.falta || 0)}
               </AppText>
 
-              {!!itemSel?.isFuturo && (
+              {!!selectedItem?.isFuturo && (
                 <AppText
                   variant="regular"
-                  style={[styles.hintFuturo, { color: warnOrange }]}
+                  style={[styles.futureHint, { color: warnOrange }]}
                 >
                   Esta entrada tem data futura. Ao confirmar, a data do registro
                   passa a ser a data do recebimento e o valor entra no caixa
@@ -417,22 +424,22 @@ export default function AReceber() {
                 onPress={() => setShowDatePicker(true)}
                 activeOpacity={0.8}
               >
-                <Ionicons name="calendar-outline" size={18} color={muted} />
+                <Calendar size={18} color={muted} strokeWidth={1.75} />
                 <AppText
                   variant="medium"
                   style={[styles.dateText, { color: text }]}
                 >
-                  {dataRecebimento.toLocaleDateString("pt-BR")}
+                  {receiptDate.toLocaleDateString("pt-BR")}
                 </AppText>
               </TouchableOpacity>
 
               {showDatePicker && (
                 <DateTimePicker
-                  value={dataRecebimento}
+                  value={receiptDate}
                   mode="date"
                   display={Platform.OS === "ios" ? "spinner" : "default"}
                   maximumDate={new Date()}
-                  onChange={onChangeData}
+                  onChange={onChangeDate}
                 />
               )}
 
@@ -465,8 +472,8 @@ export default function AReceber() {
                     borderColor: border,
                   },
                 ]}
-                value={valorRecebido}
-                onChangeText={setValorRecebido}
+                value={receivedAmount}
+                onChangeText={setReceivedAmount}
                 keyboardType="decimal-pad"
                 placeholder="0,00"
                 placeholderTextColor={muted}
@@ -475,7 +482,7 @@ export default function AReceber() {
               <View style={styles.modalActions}>
                 <TouchableOpacity
                   style={[styles.btnCancel, { backgroundColor: surface }]}
-                  onPress={fecharModal}
+                  onPress={closeModal}
                 >
                   <AppText
                     variant="medium"
@@ -488,13 +495,13 @@ export default function AReceber() {
                   style={[
                     styles.btnOk,
                     { backgroundColor: principal },
-                    salvando && { opacity: 0.7 },
+                    saving && { opacity: 0.7 },
                   ]}
-                  onPress={confirmarRecebimento}
-                  disabled={salvando}
+                  onPress={confirmReceipt}
+                  disabled={saving}
                 >
                   <AppText variant="bold" style={styles.btnOkText}>
-                    {salvando ? "Salvando..." : "Confirmar"}
+                    {saving ? "Salvando..." : "Confirmar"}
                   </AppText>
                 </TouchableOpacity>
               </View>
@@ -509,7 +516,7 @@ export default function AReceber() {
 const styles = StyleSheet.create({
   container: { flex: 1, paddingHorizontal: 14 },
   content: { paddingTop: 12, paddingBottom: 20 },
-  emptyBox: {
+  emptyState: {
     marginTop: 40,
     alignItems: "center",
     paddingHorizontal: 24,
@@ -551,7 +558,7 @@ const styles = StyleSheet.create({
     marginBottom: 10,
     fontSize: 13,
   },
-  hintFuturo: {
+  futureHint: {
     fontSize: 12,
     marginBottom: 12,
     lineHeight: 18,

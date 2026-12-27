@@ -23,19 +23,19 @@ import {
 } from "react-native";
 import { useTheme, useNavigation } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Ionicons from "react-native-vector-icons/Ionicons";
+import { ChevronRight, User, X } from "lucide-react-native";
 import { useAuth } from "../context/AuthContext";
 import { useAppAlert } from "../context/AlertContext";
 import { PLAN_CONFIG } from "../constants/appConfig";
 import AppText from "../componentes/AppText";
 import AppTextInput from "../componentes/AppTextInput";
-import { useIgreja } from "../context/IgrejaContext";
+import { useChurch } from "../context/ChurchContext";
 import {
-  agendarExclusaoIgreja,
-  cancelarExclusaoIgreja,
-} from "../services/configuracoesService";
+  scheduleChurchDeletion,
+  cancelChurchDeletion,
+} from "../services/settingsService";
 
-const LABELS_PAPEL = {
+const ROLE_LABELS = {
   admin: "Administrador",
   tesoureiro: "Tesoureiro",
   fiscal: "Conselheiro Fiscal",
@@ -44,8 +44,8 @@ const LABELS_PAPEL = {
 // Correção 11: o prazo de exclusão tem UMA fonte, `PLAN_CONFIG.DIAS_EXCLUSAO_IGREJA`
 // (7 dias). Não há fallback local: se o appConfig não definir, o erro aparece
 // em vez de um segundo valor silencioso.
-const DIAS_EXCLUSAO = PLAN_CONFIG.DIAS_EXCLUSAO_IGREJA;
-const MS_DIAS_EXCLUSAO = DIAS_EXCLUSAO * 24 * 60 * 60 * 1000;
+const DELETION_DAYS = PLAN_CONFIG.CHURCH_DELETION_DAYS;
+const DELETION_MS = DELETION_DAYS * 24 * 60 * 60 * 1000;
 
 // ATENÇÃO (exclusão por inatividade, correção 9): o "30 dias" dos
 // avisos abaixo está em TEXTO DIRETO, sem ler nenhuma constante do
@@ -55,7 +55,7 @@ const MS_DIAS_EXCLUSAO = DIAS_EXCLUSAO * 24 * 60 * 60 * 1000;
 // servidor, onde a exclusão é executada). Se o prazo no servidor
 // mudar um dia, o texto dos avisos precisa ser atualizado junto.
 
-function formatarData(ts) {
+function formatDate(ts) {
   if (!ts) return "—";
   return new Date(ts).toLocaleDateString("pt-BR");
 }
@@ -68,35 +68,35 @@ export default function MenuScreen() {
   const { showAlert } = useAppAlert();
 
   const {
-    igrejaAtiva,
-    igrejasDoUsuario,
-    podeEditarFinanceiro,
-    getIgrejaId,
-    criarIgreja,
-    carregarIgrejasDoUsuario,
-  } = useIgreja();
+    activeChurch,
+    userChurches,
+    canEditFinances,
+    getChurchId,
+    createChurch,
+    loadUserChurches,
+  } = useChurch();
 
-  const [processandoExclusao, setProcessandoExclusao] = useState(false);
-  const [modalNovaIgreja, setModalNovaIgreja] = useState(false);
-  const [nomeNovaIgreja, setNomeNovaIgreja] = useState("");
-  const [criandoNovaIgreja, setCriandoNovaIgreja] = useState(false);
+  const [processingDeletion, setProcessingDeletion] = useState(false);
+  const [newChurchModalOpen, setNewChurchModalOpen] = useState(false);
+  const [newChurchName, setNewChurchName] = useState("");
+  const [creatingNewChurch, setCreatingNewChurch] = useState(false);
 
-  const foto = user?.photoURL || null;
-  const nome = user?.displayName || "Conta";
-  const isAdmin = igrejaAtiva?.papel === "admin";
-  const podeEditar = podeEditarFinanceiro
-    ? podeEditarFinanceiro()
-    : isAdmin || igrejaAtiva?.papel === "tesoureiro";
-  const variasIgrejas = (igrejasDoUsuario || []).length > 1;
-  const papelFormatado = igrejaAtiva?.papel
-    ? LABELS_PAPEL[igrejaAtiva.papel] || igrejaAtiva.papel
+  const photo = user?.photoURL || null;
+  const name = user?.displayName || "Conta";
+  const isAdmin = activeChurch?.papel === "admin";
+  const canEdit = canEditFinances
+    ? canEditFinances()
+    : isAdmin || activeChurch?.papel === "tesoureiro";
+  const multipleChurches = (userChurches || []).length > 1;
+  const formattedRole = activeChurch?.papel
+    ? ROLE_LABELS[activeChurch.papel] || activeChurch.papel
     : "";
 
-  const igrejaId = getIgrejaId?.() || igrejaAtiva?.id || null;
-  const exclusaoPrevistaEm = Number(igrejaAtiva?.exclusaoPrevistaEm) || 0;
-  const exclusaoAgendada = exclusaoPrevistaEm > 0;
+  const churchId = getChurchId?.() || activeChurch?.id || null;
+  const deletionScheduledAt = Number(activeChurch?.exclusaoPrevistaEm) || 0;
+  const deletionScheduled = deletionScheduledAt > 0;
 
-  const principal = colors.principal || colors.primary || "#65C556";
+  const principal = colors.brand || colors.primary || "#65C556";
   const text = colors.text;
   const muted = colors.muted || (dark ? "#9aa0a6" : "#888");
   const placeholder = colors.muted || (dark ? "#666" : "#bbb");
@@ -109,7 +109,7 @@ export default function MenuScreen() {
     });
   }, [navigation]);
 
-  function navegarSaindoDoMenu(rota, params) {
+  function navigateFromMenu(rota, params) {
     if (typeof navigation.replace === "function") {
       navigation.replace(rota, params);
       return;
@@ -128,50 +128,50 @@ export default function MenuScreen() {
     }
   }
 
-  function abrirCaixa() {
-    const igrejaIdAtual = getIgrejaId?.() || igrejaAtiva?.id || "";
-    const igrejaNomeAtual = igrejaAtiva?.nome || "Igreja";
-    navegarSaindoDoMenu("Caixa", {
-      igrejaId: igrejaIdAtual,
-      igrejaNome: igrejaNomeAtual,
+  function openCashRegister() {
+    const currentChurchId = getChurchId?.() || activeChurch?.id || "";
+    const currentChurchName = activeChurch?.nome || "Igreja";
+    navigateFromMenu("Caixa", {
+      igrejaId: currentChurchId,
+      igrejaNome: currentChurchName,
     });
   }
 
-  function pedirAgendarExclusao() {
-    if (!isAdmin || !igrejaId || processandoExclusao) return;
+  function requestScheduleDeletion() {
+    if (!isAdmin || !churchId || processingDeletion) return;
 
-    const nomeIg = igrejaAtiva?.nome || "esta igreja";
-    const prevista = formatarData(Date.now() + MS_DIAS_EXCLUSAO);
+    const churchName = activeChurch?.nome || "esta igreja";
+    const scheduledDate = formatDate(Date.now() + DELETION_MS);
 
     showAlert({
       title: "Agendar exclusão",
-      message: `A igreja "${nomeIg}" será excluída permanentemente em ${DIAS_EXCLUSAO} dias (${prevista}).\n\nAté lá você pode cancelar a exclusão. Depois dessa data, todos os dados da igreja serão apagados do servidor (registros, caixinhas, membros, despesas fixas, vendas e QR, projeções e lixeira) e você poderá criar uma nova Igreja.`,
+      message: `A igreja "${churchName}" será excluída permanentemente em ${DELETION_DAYS} dias (${scheduledDate}).\n\nAté lá você pode cancelar a exclusão. Depois dessa data, todos os dados da igreja serão apagados do servidor (registros, caixinhas, membros, despesas fixas, vendas e QR, projeções e lixeira) e você poderá criar uma nova Igreja.`,
       buttons: [
         { text: "Cancelar", style: "cancel" },
         {
           text: "Agendar exclusão",
           style: "destructive",
-          onPress: agendarExclusao,
+          onPress: scheduleDeletion,
         },
       ],
     });
   }
 
-  async function agendarExclusao() {
-    if (!igrejaId) return;
+  async function scheduleDeletion() {
+    if (!churchId) return;
 
     try {
-      setProcessandoExclusao(true);
-      await agendarExclusaoIgreja(igrejaId, uid);
+      setProcessingDeletion(true);
+      await scheduleChurchDeletion(churchId, uid);
 
-      if (typeof carregarIgrejasDoUsuario === "function") {
-        await carregarIgrejasDoUsuario();
+      if (typeof loadUserChurches === "function") {
+        await loadUserChurches();
       }
 
       showAlert({
         title: "Exclusão agendada",
-        message: `A igreja será excluída em ${formatarData(
-          Date.now() + MS_DIAS_EXCLUSAO
+        message: `A igreja será excluída em ${formatDate(
+          Date.now() + DELETION_MS
         )}. Você pode cancelar antes disso ou criar uma nova igreja aqui nesta tela.`,
       });
     } catch (e) {
@@ -181,12 +181,12 @@ export default function MenuScreen() {
         message: e?.message || "Não foi possível agendar a exclusão.",
       });
     } finally {
-      setProcessandoExclusao(false);
+      setProcessingDeletion(false);
     }
   }
 
-  function pedirCancelarExclusao() {
-    if (!isAdmin || !igrejaId || processandoExclusao) return;
+  function requestCancelDeletion() {
+    if (!isAdmin || !churchId || processingDeletion) return;
 
     showAlert({
       title: "Cancelar exclusão",
@@ -196,21 +196,21 @@ export default function MenuScreen() {
         { text: "Voltar", style: "cancel" },
         {
           text: "Manter igreja",
-          onPress: cancelarExclusao,
+          onPress: cancelDeletion,
         },
       ],
     });
   }
 
-  async function cancelarExclusao() {
-    if (!igrejaId) return;
+  async function cancelDeletion() {
+    if (!churchId) return;
 
     try {
-      setProcessandoExclusao(true);
-      await cancelarExclusaoIgreja(igrejaId);
+      setProcessingDeletion(true);
+      await cancelChurchDeletion(churchId);
 
-      if (typeof carregarIgrejasDoUsuario === "function") {
-        await carregarIgrejasDoUsuario();
+      if (typeof loadUserChurches === "function") {
+        await loadUserChurches();
       }
 
       showAlert({
@@ -224,49 +224,49 @@ export default function MenuScreen() {
         message: e?.message || "Não foi possível cancelar a exclusão.",
       });
     } finally {
-      setProcessandoExclusao(false);
+      setProcessingDeletion(false);
     }
   }
 
-  function abrirModalNovaIgreja() {
-    if (!criarIgreja) {
+  function openNewChurchModal() {
+    if (!createChurch) {
       showAlert({
         title: "Erro",
         message: "Função de criar igreja indisponível.",
       });
       return;
     }
-    setNomeNovaIgreja("");
-    setModalNovaIgreja(true);
+    setNewChurchName("");
+    setNewChurchModalOpen(true);
   }
 
-  async function handleConfirmarNovaIgreja() {
-    const limpo = String(nomeNovaIgreja || "").trim();
-    if (!limpo) {
+  async function handleConfirmNewChurch() {
+    const cleanName = String(newChurchName || "").trim();
+    if (!cleanName) {
       showAlert({ title: "Atenção", message: "Informe o nome da nova igreja." });
       return;
     }
-    if (!criarIgreja) {
+    if (!createChurch) {
       showAlert({
         title: "Erro",
         message: "Função de criar igreja indisponível.",
       });
       return;
     }
-    if (criandoNovaIgreja) return;
+    if (creatingNewChurch) return;
 
     try {
-      setCriandoNovaIgreja(true);
-      await criarIgreja(limpo);
-      setModalNovaIgreja(false);
-      setNomeNovaIgreja("");
+      setCreatingNewChurch(true);
+      await createChurch(cleanName);
+      setNewChurchModalOpen(false);
+      setNewChurchName("");
     } catch (e) {
       showAlert({
         title: "Erro",
         message: e?.message || "Não foi possível criar a nova igreja.",
       });
     } finally {
-      setCriandoNovaIgreja(false);
+      setCreatingNewChurch(false);
     }
   }
 
@@ -280,12 +280,12 @@ export default function MenuScreen() {
             { paddingBottom: Math.max(insets.bottom, 20) + 20 },
           ]}
         >
-          <View style={[styles.headerUsuario, { borderBottomColor: border }]}>
+          <View style={[styles.userHeader, { borderBottomColor: border }]}>
             <View style={styles.headerTopRow}>
               <View style={styles.profileRow}>
                 <View style={[styles.avatarRing, { borderColor: border }]}>
-                  {foto ? (
-                    <Image source={{ uri: foto }} style={styles.avatarInner} />
+                  {photo ? (
+                    <Image source={{ uri: photo }} style={styles.avatarInner} />
                   ) : (
                     <View
                       style={[
@@ -294,7 +294,7 @@ export default function MenuScreen() {
                         { backgroundColor: principal },
                       ]}
                     >
-                      <Ionicons name="person-outline" size={22} color="#fff" />
+                      <User size={22} color="#fff" strokeWidth={1.75} />
                     </View>
                   )}
                 </View>
@@ -304,15 +304,15 @@ export default function MenuScreen() {
                     style={[styles.profileName, { color: text }]}
                     numberOfLines={1}
                   >
-                    {nome}
+                    {name}
                   </AppText>
-                  {!!papelFormatado && (
+                  {!!formattedRole && (
                     <AppText
                       variant="regular"
                       style={[styles.profileRole, { color: muted }]}
                       numberOfLines={1}
                     >
-                      {papelFormatado}
+                      {formattedRole}
                     </AppText>
                   )}
                 </View>
@@ -320,20 +320,20 @@ export default function MenuScreen() {
 
               <TouchableOpacity
                 onPress={() => navigation.goBack()}
-                style={[styles.closeBtn, { borderColor: border }]}
+                style={[styles.closeButton, { borderColor: border }]}
                 activeOpacity={0.7}
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               >
-                <Ionicons name="close-outline" size={20} color={muted} />
+                <X size={20} color={muted} strokeWidth={1.75} />
               </TouchableOpacity>
             </View>
           </View>
 
-          <View style={styles.listaContainer}>
-            <View style={[styles.card, { backgroundColor: colors.suave }]}>
+          <View style={styles.listContainer}>
+            <View style={[styles.card, { backgroundColor: colors.soft }]}>
               <TouchableOpacity
                 style={styles.row}
-                onPress={() => navegarSaindoDoMenu("Projecao")}
+                onPress={() => navigateFromMenu("Projecao")}
                 activeOpacity={0.6}
               >
                 <AppText
@@ -342,17 +342,17 @@ export default function MenuScreen() {
                 >
                   Projeção de Gastos
                 </AppText>
-                <Ionicons name="chevron-forward" size={18} color={muted} />
+                <ChevronRight size={18} color={muted} strokeWidth={1.75} />
               </TouchableOpacity>
 
-              {podeEditar && (
+              {canEdit && (
                 <>
                   <View
                     style={[styles.separator, { backgroundColor: border }]}
                   />
                   <TouchableOpacity
                     style={styles.row}
-                    onPress={abrirCaixa}
+                    onPress={openCashRegister}
                     activeOpacity={0.6}
                   >
                     <AppText
@@ -361,17 +361,17 @@ export default function MenuScreen() {
                     >
                       Caixa Vendas
                     </AppText>
-                    <Ionicons name="chevron-forward" size={18} color={muted} />
+                    <ChevronRight size={18} color={muted} strokeWidth={1.75} />
                   </TouchableOpacity>
                 </>
               )}
             </View>
 
-            <View style={[styles.card, { backgroundColor: colors.suave }]}>
-              {variasIgrejas && (
+            <View style={[styles.card, { backgroundColor: colors.soft }]}>
+              {multipleChurches && (
                 <TouchableOpacity
                   style={styles.row}
-                  onPress={() => navegarSaindoDoMenu("TrocarIgreja")}
+                  onPress={() => navigateFromMenu("TrocarIgreja")}
                   activeOpacity={0.6}
                 >
                   <AppText
@@ -380,11 +380,11 @@ export default function MenuScreen() {
                   >
                     Trocar de Igreja
                   </AppText>
-                  <Ionicons name="chevron-forward" size={18} color={muted} />
+                  <ChevronRight size={18} color={muted} strokeWidth={1.75} />
                 </TouchableOpacity>
               )}
 
-              {variasIgrejas && isAdmin && (
+              {multipleChurches && isAdmin && (
                 <View
                   style={[styles.separator, { backgroundColor: border }]}
                 />
@@ -393,7 +393,7 @@ export default function MenuScreen() {
               {isAdmin && (
                 <TouchableOpacity
                   style={styles.row}
-                  onPress={() => navegarSaindoDoMenu("Membros")}
+                  onPress={() => navigateFromMenu("Membros")}
                   activeOpacity={0.6}
                 >
                   <AppText
@@ -402,11 +402,11 @@ export default function MenuScreen() {
                   >
                     Acessos
                   </AppText>
-                  <Ionicons name="chevron-forward" size={18} color={muted} />
+                  <ChevronRight size={18} color={muted} strokeWidth={1.75} />
                 </TouchableOpacity>
               )}
 
-              {(variasIgrejas || isAdmin) && (
+              {(multipleChurches || isAdmin) && (
                 <View
                   style={[styles.separator, { backgroundColor: border }]}
                 />
@@ -414,7 +414,7 @@ export default function MenuScreen() {
 
               <TouchableOpacity
                 style={styles.row}
-                onPress={() => navegarSaindoDoMenu("Configuracoes")}
+                onPress={() => navigateFromMenu("Configuracoes")}
                 activeOpacity={0.6}
               >
                 <AppText
@@ -423,11 +423,11 @@ export default function MenuScreen() {
                 >
                   Configurações
                 </AppText>
-                <Ionicons name="chevron-forward" size={18} color={muted} />
+                <ChevronRight size={18} color={muted} strokeWidth={1.75} />
               </TouchableOpacity>
             </View>
 
-            <View style={[styles.card, { backgroundColor: colors.suave }]}>
+            <View style={[styles.card, { backgroundColor: colors.soft }]}>
               <TouchableOpacity
                 style={styles.row}
                 onPress={handleLogout}
@@ -444,18 +444,18 @@ export default function MenuScreen() {
 
             {isAdmin && (
               <>
-                <View style={[styles.card, { backgroundColor: colors.suave }]}>
-                  {exclusaoAgendada ? (
+                <View style={[styles.card, { backgroundColor: colors.soft }]}>
+                  {deletionScheduled ? (
                     <TouchableOpacity
                       style={[
                         styles.row,
-                        processandoExclusao && { opacity: 0.6 },
+                        processingDeletion && { opacity: 0.6 },
                       ]}
-                      onPress={pedirCancelarExclusao}
-                      disabled={processandoExclusao}
+                      onPress={requestCancelDeletion}
+                      disabled={processingDeletion}
                       activeOpacity={0.7}
                     >
-                      {processandoExclusao ? (
+                      {processingDeletion ? (
                         <ActivityIndicator color={principal} />
                       ) : (
                         <AppText
@@ -470,22 +470,22 @@ export default function MenuScreen() {
                     <TouchableOpacity
                       style={[
                         styles.row,
-                        processandoExclusao && { opacity: 0.6 },
+                        processingDeletion && { opacity: 0.6 },
                       ]}
-                      onPress={pedirAgendarExclusao}
-                      disabled={processandoExclusao}
+                      onPress={requestScheduleDeletion}
+                      disabled={processingDeletion}
                       activeOpacity={0.7}
                     >
-                      {processandoExclusao ? (
+                      {processingDeletion ? (
                         <ActivityIndicator
-                          color={colors.negativo || "#C62828"}
+                          color={colors.negative || "#C62828"}
                         />
                       ) : (
                         <AppText
                           variant="medium"
                           style={[
                             styles.rowTitle,
-                            { color: colors.negativo || "#C62828" },
+                            { color: colors.negative || "#C62828" },
                           ]}
                         >
                           Excluir igreja
@@ -495,42 +495,33 @@ export default function MenuScreen() {
                   )}
                 </View>
 
-                {exclusaoAgendada ? (
+                {deletionScheduled && (
                   <>
                     <AppText
                       variant="regular"
-                      style={[styles.desc, { color: muted }]}
+                      style={[styles.description, { color: muted }]}
                     >
                       A exclusão definitiva está marcada para{" "}
-                      {formatarData(exclusaoPrevistaEm)}.
+                      {formatDate(deletionScheduledAt)}.
                     </AppText>
 
                     <TouchableOpacity
                       style={[
-                        styles.newChurchBtn,
+                        styles.newChurchButton,
                         { backgroundColor: principal },
-                        (processandoExclusao || criandoNovaIgreja) && {
+                        (processingDeletion || creatingNewChurch) && {
                           opacity: 0.7,
                         },
                       ]}
-                      onPress={abrirModalNovaIgreja}
-                      disabled={processandoExclusao || criandoNovaIgreja}
+                      onPress={openNewChurchModal}
+                      disabled={processingDeletion || creatingNewChurch}
                       activeOpacity={0.85}
                     >
-                      <AppText variant="bold" style={styles.newChurchBtnText}>
+                      <AppText variant="bold" style={styles.newChurchButtonText}>
                         Criar nova igreja
                       </AppText>
                     </TouchableOpacity>
                   </>
-                ) : (
-                  <AppText
-                    variant="regular"
-                    style={[styles.desc, { color: muted }]}
-                  >
-                    A igreja será excluída em 7 dias. Até lá você pode
-                    cancelar a exclusão. Depois dessa data, todos os dados da
-                    igreja serão apagados do servidor.
-                  </AppText>
                 )}
               </>
             )}
@@ -539,17 +530,17 @@ export default function MenuScreen() {
       </View>
 
       <Modal
-        visible={modalNovaIgreja}
+        visible={newChurchModalOpen}
         transparent
         animationType="fade"
         onRequestClose={() => {
-          if (!criandoNovaIgreja) setModalNovaIgreja(false);
+          if (!creatingNewChurch) setNewChurchModalOpen(false);
         }}
       >
         <Pressable
           style={styles.modalOverlay}
           onPress={() => {
-            if (!criandoNovaIgreja) setModalNovaIgreja(false);
+            if (!creatingNewChurch) setNewChurchModalOpen(false);
           }}
         >
           <KeyboardAvoidingView
@@ -585,18 +576,18 @@ export default function MenuScreen() {
 
               <AppTextInput
                 label="Nome da igreja"
-                value={nomeNovaIgreja}
+                value={newChurchName}
                 maxLength={25}
-                onChangeText={setNomeNovaIgreja}
+                onChangeText={setNewChurchName}
                 placeholder="Ex.: Igreja Central"
                 placeholderTextColor={placeholder}
                 autoCapitalize="words"
-                editable={!criandoNovaIgreja}
+                editable={!creatingNewChurch}
                 returnKeyType="done"
-                onSubmitEditing={handleConfirmarNovaIgreja}
+                onSubmitEditing={handleConfirmNewChurch}
                 containerStyle={[
                   styles.modalAppInput,
-                  { backgroundColor: colors.suave },
+                  { backgroundColor: colors.soft },
                 ]}
               />
 
@@ -604,10 +595,10 @@ export default function MenuScreen() {
                 <TouchableOpacity
                   style={[
                     styles.modalBtnCancel,
-                    { backgroundColor: colors.suave },
+                    { backgroundColor: colors.soft },
                   ]}
-                  onPress={() => setModalNovaIgreja(false)}
-                  disabled={criandoNovaIgreja}
+                  onPress={() => setNewChurchModalOpen(false)}
+                  disabled={creatingNewChurch}
                 >
                   <AppText
                     variant="medium"
@@ -621,12 +612,12 @@ export default function MenuScreen() {
                   style={[
                     styles.modalBtnOk,
                     { backgroundColor: principal },
-                    criandoNovaIgreja && { opacity: 0.7 },
+                    creatingNewChurch && { opacity: 0.7 },
                   ]}
-                  onPress={handleConfirmarNovaIgreja}
-                  disabled={criandoNovaIgreja}
+                  onPress={handleConfirmNewChurch}
+                  disabled={creatingNewChurch}
                 >
-                  {criandoNovaIgreja ? (
+                  {creatingNewChurch ? (
                     <ActivityIndicator color="#fff" />
                   ) : (
                     <AppText variant="bold" style={styles.modalBtnOkText}>
@@ -646,7 +637,7 @@ export default function MenuScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   scrollContent: { paddingBottom: 30 },
-  headerUsuario: {
+  userHeader: {
     paddingHorizontal: 16,
     paddingVertical: 16,
     borderBottomWidth: StyleSheet.hairlineWidth,
@@ -692,7 +683,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     marginTop: 2,
   },
-  closeBtn: {
+  closeButton: {
     width: 36,
     height: 36,
     borderRadius: 18,
@@ -700,7 +691,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  listaContainer: {
+  listContainer: {
     paddingHorizontal: 16,
   },
   card: {
@@ -722,20 +713,20 @@ const styles = StyleSheet.create({
   separator: {
     height: StyleSheet.hairlineWidth,
   },
-  desc: {
+  description: {
     fontSize: 13,
     lineHeight: 19,
     marginHorizontal: 4,
     marginBottom: 16,
   },
-  newChurchBtn: {
+  newChurchButton: {
     marginTop: 12,
     height: 50,
     borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
   },
-  newChurchBtnText: {
+  newChurchButtonText: {
     color: "#fff",
     fontSize: 15,
   },

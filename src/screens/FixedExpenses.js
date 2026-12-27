@@ -10,7 +10,14 @@ import {
   RefreshControl,
 } from "react-native";
 import { useNavigation, useTheme } from "@react-navigation/native";
-import Ionicons from "react-native-vector-icons/Ionicons";
+import {
+  Calendar,
+  CircleCheck,
+  Pencil,
+  Plus,
+  Trash,
+  X,
+} from "lucide-react-native";
 
 import AppText from "../componentes/AppText";
 import AppTextInput from "../componentes/AppTextInput";
@@ -20,169 +27,169 @@ import Load from "../componentes/Load";
 
 import { useAuth } from "../context/AuthContext";
 import { useAppAlert } from "../context/AlertContext";
-import { useIgreja } from "../context/IgrejaContext";
-import { useFinanceiro } from "../context/FinanceiroContext";
-import { MINISTERIOS } from "../constants/ministerios";
+import { useChurch } from "../context/ChurchContext";
+import { useFinancial } from "../context/FinancialContext";
+import { MINISTRIES } from "../constants/ministries";
 
 import {
-  criarDespesaFixa,
-  atualizarDespesaFixa,
-  excluirDespesaFixa,
-  enriquecerDespesaFixa,
-  parseValorFixo,
-  normalizarDiaVencimento,
-} from "../services/despesasFixasService";
+  createFixedExpense,
+  updateFixedExpense,
+  deleteFixedExpense,
+  enrichFixedExpense,
+  parseFixedAmount,
+  normalizeDueDay,
+} from "../services/fixedExpensesService";
 
-const OPCOES_TIPO_VALOR = [
+const VALUE_TYPE_OPTIONS = [
   { label: "Valor fixo", value: "fixo" },
   { label: "Valor variável", value: "variavel" },
 ];
 
-const OPCOES_MINISTERIO = (MINISTERIOS || []).map((m) => ({
+const MINISTRY_OPTIONS = (MINISTRIES || []).map((m) => ({
   label: m,
   value: m,
 }));
 
-function formatarDiasTexto(dias) {
+function formatDaysText(dias) {
   if (dias === 0) return "Vence hoje";
   if (dias === 1) return "Vence amanhã";
   return `Vence em ${dias} dias`;
 }
 
-export default function DespesasFixas() {
+export default function FixedExpenses() {
   const { colors, dark } = useTheme();
   const navigation = useNavigation();
 
   const { uid } = useAuth();
   const { showAlert } = useAppAlert();
-  const { getIgrejaId, podeEditarFinanceiro, igrejaAtiva } = useIgreja();
+  const { getChurchId, canEditFinances, activeChurch } = useChurch();
   const {
-    despesasFixas: itens,
-    dadosFinancas,
-    CarregarDespesasFixas,
-    financasProntas,
-  } = useFinanceiro();
+    fixedExpenses: items,
+    financeData,
+    loadFixedExpenses,
+    financesReady,
+  } = useFinancial();
 
-  const principal = colors.principal || colors.primary || "#65C556";
+  const principal = colors.brand || colors.primary || "#65C556";
   const text = colors.text;
   const muted = colors.muted || (dark ? "#9aa0a6" : "#888");
   const card = colors.card || (dark ? "#1e1e1e" : "#ffffff");
   const bg = colors.background;
   const placeholder = dark ? "#656565ff" : "#b7babcff";
-  const danger = colors.negativo || colors.saida || "#DC2626";
-  const iconFixa = "#F59E0B";
-  const tintFixa = dark ? "#281D10" : "#FFFBEB";
+  const danger = colors.negative || colors.expense || "#DC2626";
+  const fixedIcon = "#F59E0B";
+  const fixedTint = dark ? "#281D10" : "#FFFBEB";
 
-  const igrejaId = getIgrejaId?.() || igrejaAtiva?.id || null;
-  const podeEditar = podeEditarFinanceiro?.() !== false;
+  const churchId = getChurchId?.() || activeChurch?.id || null;
+  const canEdit = canEditFinances?.() !== false;
 
   const [refreshing, setRefreshing] = useState(false);
-  const [salvando, setSalvando] = useState(false);
-  const [abertoId, setAbertoId] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [openId, setOpenId] = useState(null);
 
-  const [modalAberto, setModalAberto] = useState(false);
-  const [editandoId, setEditandoId] = useState(null);
-  const [nome, setNome] = useState("");
-  const [tipoValor, setTipoValor] = useState("fixo");
-  const [valorFixo, setValorFixo] = useState("");
-  const [diaVencimento, setDiaVencimento] = useState("10");
-  const [ministerio, setMinisterio] = useState("");
-  const [observacao, setObservacao] = useState("");
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [name, setName] = useState("");
+  const [valueType, setValueType] = useState("fixo");
+  const [fixedAmount, setFixedAmount] = useState("");
+  const [dueDay, setDueDay] = useState("10");
+  const [ministry, setMinistry] = useState("");
+  const [notes, setNotes] = useState("");
 
-  const ehVariavel = tipoValor === "variavel";
+  const isVariable = valueType === "variavel";
 
-  const recarregarContexto = useCallback(async () => {
-    if (!igrejaId) return;
+  const reloadContext = useCallback(async () => {
+    if (!churchId) return;
     try {
-      await CarregarDespesasFixas?.(dadosFinancas);
+      await loadFixedExpenses?.(financeData);
     } catch (e) {
       showAlert({
         title: "Erro",
         message: e?.message || "Não foi possível carregar as despesas fixas.",
       });
     }
-  }, [igrejaId, CarregarDespesasFixas, dadosFinancas, showAlert]);
+  }, [churchId, loadFixedExpenses, financeData, showAlert]);
 
   useEffect(() => {
     const unsubscribe = navigation.addListener("focus", () => {
-      recarregarContexto().catch(() => {});
+      reloadContext().catch(() => {});
     });
     return unsubscribe;
-  }, [navigation, recarregarContexto]);
+  }, [navigation, reloadContext]);
 
   async function onRefresh() {
     setRefreshing(true);
-    await recarregarContexto();
+    await reloadContext();
     setRefreshing(false);
   }
 
-  function abrirNovoModal() {
-    if (!podeEditar) {
+  function openNewModal() {
+    if (!canEdit) {
       showAlert({
         title: "Sem permissão",
         message: "Seu perfil é de Conselheiro Fiscal nesta igreja.",
       });
       return;
     }
-    setEditandoId(null);
-    setNome("");
-    setTipoValor("fixo");
-    setValorFixo("");
-    setDiaVencimento("10");
-    setMinisterio("");
-    setObservacao("");
-    setModalAberto(true);
+    setEditingId(null);
+    setName("");
+    setValueType("fixo");
+    setFixedAmount("");
+    setDueDay("10");
+    setMinistry("");
+    setNotes("");
+    setModalOpen(true);
   }
 
-  function abrirEditarModal(item) {
-    if (!podeEditar) {
+  function openEditModal(item) {
+    if (!canEdit) {
       showAlert({
         title: "Sem permissão",
         message: "Seu perfil é de Conselheiro Fiscal nesta igreja.",
       });
       return;
     }
-    const isVariavel = Boolean(item.valorVariavel);
+    const isVariable = Boolean(item.valorVariavel);
 
-    setEditandoId(item.id);
-    setNome(item.nome || "");
-    setTipoValor(isVariavel ? "variavel" : "fixo");
-    setValorFixo(
-      !isVariavel && item.valorFixo != null
+    setEditingId(item.id);
+    setName(item.nome || "");
+    setValueType(isVariable ? "variavel" : "fixo");
+    setFixedAmount(
+      !isVariable && item.valorFixo != null
         ? String(item.valorFixo).replace(".", ",")
         : ""
     );
-    setDiaVencimento(String(item.diaVencimento || 10));
-    setMinisterio(item.ministerio || "");
-    setObservacao(item.observacao || "");
-    setModalAberto(true);
+    setDueDay(String(item.diaVencimento || 10));
+    setMinistry(item.ministerio || "");
+    setNotes(item.observacao || "");
+    setModalOpen(true);
   }
 
-  function handleSelecionarTipoValor(novoTipo) {
+  function handleSelectValueType(novoTipo) {
     if (!novoTipo) return;
-    setTipoValor(novoTipo);
+    setValueType(novoTipo);
     if (novoTipo === "variavel") {
-      setValorFixo("");
+      setFixedAmount("");
     }
   }
 
-  async function handleSalvar() {
-    if (!igrejaId) {
+  async function handleSave() {
+    if (!churchId) {
       showAlert({ title: "Atenção", message: "Nenhuma igreja selecionada." });
       return;
     }
-    const nomeLimpo = nome.trim();
-    const valorNum = ehVariavel ? 0 : parseValorFixo(valorFixo);
-    const diaNum = parseInt(diaVencimento, 10);
+    const cleanName = name.trim();
+    const amountNum = isVariable ? 0 : parseFixedAmount(fixedAmount);
+    const dayNum = parseInt(dueDay, 10);
 
-    if (!nomeLimpo) {
+    if (!cleanName) {
       showAlert({
         title: "Atenção",
         message: "Informe o nome padrão da despesa.",
       });
       return;
     }
-    if (!ehVariavel && !(valorNum > 0)) {
+    if (!isVariable && !(amountNum > 0)) {
       showAlert({
         title: "Atenção",
         message:
@@ -190,7 +197,7 @@ export default function DespesasFixas() {
       });
       return;
     }
-    if (!Number.isFinite(diaNum) || diaNum < 1 || diaNum > 31) {
+    if (!Number.isFinite(dayNum) || dayNum < 1 || dayNum > 31) {
       showAlert({
         title: "Atenção",
         message: "Informe um dia de vencimento entre 1 e 31.",
@@ -198,41 +205,41 @@ export default function DespesasFixas() {
       return;
     }
 
-    setSalvando(true);
+    setSaving(true);
     try {
       const payload = {
-        igrejaId,
+        igrejaId: churchId,
         idUsuario: uid,
-        nome: nomeLimpo,
-        valorVariavel: ehVariavel,
-        valorFixo: valorNum,
-        diaVencimento: normalizarDiaVencimento(diaNum),
+        nome: cleanName,
+        valorVariavel: isVariable,
+        valorFixo: amountNum,
+        diaVencimento: normalizeDueDay(dayNum),
         categoriaBem: "fixa",
         despesaFixa: true,
-        ministerio,
-        observacao,
+        ministerio: ministry,
+        observacao: notes,
       };
 
-      if (editandoId) {
-        await atualizarDespesaFixa(editandoId, payload);
+      if (editingId) {
+        await updateFixedExpense(editingId, payload);
       } else {
-        await criarDespesaFixa(payload);
+        await createFixedExpense(payload);
       }
 
-      setModalAberto(false);
-      await recarregarContexto();
+      setModalOpen(false);
+      await reloadContext();
     } catch (e) {
       showAlert({
         title: "Erro",
         message: e?.message || "Não foi possível salvar a despesa fixa.",
       });
     } finally {
-      setSalvando(false);
+      setSaving(false);
     }
   }
 
-  function confirmarExcluir(item) {
-    if (!podeEditar) return;
+  function confirmDelete(item) {
+    if (!canEdit) return;
     showAlert({
       title: "Excluir despesa fixa",
       message: `Deseja remover "${item.nome}"?`,
@@ -243,8 +250,8 @@ export default function DespesasFixas() {
           style: "destructive",
           onPress: async () => {
             try {
-              await excluirDespesaFixa(item.id);
-              await recarregarContexto();
+              await deleteFixedExpense(item.id);
+              await reloadContext();
             } catch (e) {
               showAlert({
                 title: "Erro",
@@ -257,39 +264,39 @@ export default function DespesasFixas() {
     });
   }
 
-  function handleRegistrarPagamento(item) {
-    const isVariavel = Boolean(item?.valorVariavel);
-    const valorNum = isVariavel
+  function handleRegisterPayment(item) {
+    const isVariable = Boolean(item?.valorVariavel);
+    const amountNum = isVariable
       ? 0
-      : parseValorFixo(item?.valorFixo ?? item?.valor ?? 0);
+      : parseFixedAmount(item?.valorFixo ?? item?.valor ?? 0);
 
-    setAbertoId(null);
+    setOpenId(null);
 
     navigation.navigate("Registro", {
       preencherGasto: {
         tipoMovimento: "saida",
         tipo: "À vista",
         condicaoPagamento: "À vista",
-        valorVariavel: isVariavel,
+        valorVariavel: isVariable,
         categoriaBem: "fixa",
         despesaFixa: true,
         despesaFixaId: item?.id || null,
         descricao: item?.nome || "Despesa fixa",
         ministerio: item?.ministerio || "",
-        valor: valorNum,
-        valorPrevisto: valorNum,
+        valor: amountNum,
+        valorPrevisto: amountNum,
         observacao: item?.observacao || "",
         data: new Date().getTime(),
       },
     });
   }
 
-  if (!financasProntas && !refreshing) return <Load />;
+  if (!financesReady && !refreshing) return <Load />;
 
   const bottomPadding = 12;
-  const agora = new Date();
-  const listaItens = (itens || []).map((item) =>
-    enriquecerDespesaFixa(item, agora, dadosFinancas || [])
+  const now = new Date();
+  const itemList = (items || []).map((item) =>
+    enrichFixedExpense(item, now, financeData || [])
   );
 
   return (
@@ -298,7 +305,7 @@ export default function DespesasFixas() {
         contentContainerStyle={[
           styles.content,
           {
-            paddingBottom: podeEditar ? bottomPadding + 68 : bottomPadding + 24,
+            paddingBottom: canEdit ? bottomPadding + 68 : bottomPadding + 24,
           },
         ]}
         showsVerticalScrollIndicator={false}
@@ -311,67 +318,67 @@ export default function DespesasFixas() {
           />
         }
       >
-        {listaItens.length === 0 ? (
-          <View style={styles.emptyBox}>
+        {itemList.length === 0 ? (
+          <View style={styles.emptyState}>
             <View style={[styles.emptyIcon, { backgroundColor: card }]}>
-              <Ionicons name="calendar-outline" size={28} color={muted} />
+              <Calendar size={28} color={muted} strokeWidth={1.75} />
             </View>
             <AppText
               variant="medium"
-              style={[styles.emptyTitulo, { color: text }]}
+              style={[styles.emptyTitle, { color: text }]}
             >
               Nenhuma despesa fixa cadastrada
             </AppText>
             <AppText
               variant="regular"
-              style={[styles.emptySub, { color: muted }]}
+              style={[styles.emptySubtitle, { color: muted }]}
             >
               Cadastre despesas recorrentes com valor fixo ou variável e dia de
               vencimento.
             </AppText>
           </View>
         ) : (
-          listaItens.map((item) => {
-            const isVariavel = Boolean(item.valorVariavel);
+          itemList.map((item) => {
+            const isVariable = Boolean(item.valorVariavel);
 
-            const vencStr = item.proximoVencimentoDate
+            const dueStr = item.proximoVencimentoDate
               ? new Date(item.proximoVencimentoDate).toLocaleDateString("pt-BR")
               : `Dia ${item.diaVencimento}`;
 
-            const statusTexto = `${vencStr} (${formatarDiasTexto(
+            const statusText = `${dueStr} (${formatDaysText(
               item.diasRestantes
             )})`;
 
-            const subtitulo = [
-              statusTexto,
-              isVariavel ? "Valor variável" : null,
+            const subtitle = [
+              statusText,
+              isVariable ? "Valor variável" : null,
               item.observacao ? String(item.observacao).trim() : null,
             ]
               .filter(Boolean)
               .join(" · ");
 
-            const actions = podeEditar
+            const actions = canEdit
               ? [
                   {
                     key: "pagar",
                     label: "Registrar",
-                    icon: "checkmark-circle-outline",
+                    icon: CircleCheck,
                     backgroundColor: principal,
-                    onPress: () => handleRegistrarPagamento(item),
+                    onPress: () => handleRegisterPayment(item),
                   },
                   {
                     key: "edit",
                     label: "Editar",
-                    icon: "create-outline",
+                    icon: Pencil,
                     backgroundColor: "#1976D2",
-                    onPress: () => abrirEditarModal(item),
+                    onPress: () => openEditModal(item),
                   },
                   {
                     key: "delete",
                     label: "Excluir",
-                    icon: "trash-outline",
+                    icon: Trash,
                     backgroundColor: danger,
-                    onPress: () => confirmarExcluir(item),
+                    onPress: () => confirmDelete(item),
                   },
                 ]
               : [];
@@ -379,21 +386,21 @@ export default function DespesasFixas() {
             return (
               <SwipeCard
                 key={item.id}
-                canEdit={podeEditar}
-                icon="calendar-outline"
-                iconColor={iconFixa}
-                tint={tintFixa}
+                canEdit={canEdit}
+                icon={Calendar}
+                iconColor={fixedIcon}
+                tint={fixedTint}
                 title={item.nome}
-                subtitle={subtitulo}
-                value={isVariavel ? "Variável" : Number(item.valorFixo) || 0}
-                valueVariant={isVariavel ? "texto" : "moeda"}
+                subtitle={subtitle}
+                value={isVariable ? "Variável" : Number(item.valorFixo) || 0}
+                valueVariant={isVariable ? "texto" : "moeda"}
                 actions={actions}
-                open={abertoId === item.id}
+                open={openId === item.id}
                 onOpenChange={(isOpen) =>
-                  setAbertoId(isOpen ? item.id : null)
+                  setOpenId(isOpen ? item.id : null)
                 }
                 onPress={
-                  podeEditar ? () => abrirEditarModal(item) : undefined
+                  canEdit ? () => openEditModal(item) : undefined
                 }
               />
             );
@@ -401,10 +408,10 @@ export default function DespesasFixas() {
         )}
       </ScrollView>
 
-      {podeEditar && (
+      {canEdit && (
         <View
           style={[
-            styles.rodapeFixo,
+            styles.fixedFooter,
             {
               backgroundColor: bg,
               paddingBottom: bottomPadding,
@@ -412,12 +419,12 @@ export default function DespesasFixas() {
           ]}
         >
           <TouchableOpacity
-            style={[styles.criarBtn, { backgroundColor: principal }]}
-            onPress={abrirNovoModal}
+            style={[styles.createButton, { backgroundColor: principal }]}
+            onPress={openNewModal}
             activeOpacity={0.85}
           >
-            <Ionicons name="add" size={20} color="#fff" />
-            <AppText variant="bold" style={styles.criarBtnText}>
+            <Plus size={20} color="#fff" strokeWidth={1.75} />
+            <AppText variant="bold" style={styles.createButtonText}>
               Criar Despesa Fixa
             </AppText>
           </TouchableOpacity>
@@ -425,10 +432,10 @@ export default function DespesasFixas() {
       )}
 
       <Modal
-        visible={modalAberto}
+        visible={modalOpen}
         transparent
         animationType="slide"
-        onRequestClose={() => setModalAberto(false)}
+        onRequestClose={() => setModalOpen(false)}
       >
         <KeyboardAvoidingView
           style={styles.modalBackdrop}
@@ -436,14 +443,14 @@ export default function DespesasFixas() {
         >
           <View style={[styles.modalSheet, { backgroundColor: bg }]}>
             <View style={styles.modalHeader}>
-              <AppText variant="bold" style={[styles.modalTitulo, { color: text }]}>
-                {editandoId ? "Editar Despesa Fixa" : "Criar Despesa Fixa"}
+              <AppText variant="bold" style={[styles.modalTitle, { color: text }]}>
+                {editingId ? "Editar Despesa Fixa" : "Criar Despesa Fixa"}
               </AppText>
               <TouchableOpacity
-                onPress={() => setModalAberto(false)}
+                onPress={() => setModalOpen(false)}
                 style={[styles.iconBtn, { backgroundColor: card }]}
               >
-                <Ionicons name="close" size={20} color={text} />
+                <X size={20} color={text} strokeWidth={1.75} />
               </TouchableOpacity>
             </View>
 
@@ -454,70 +461,70 @@ export default function DespesasFixas() {
             >
               <AppTextInput
                 label="Despesa"
-                value={nome}
-                onChangeText={setNome}
+                value={name}
+                onChangeText={setName}
                 placeholder="Ex.: Aluguel, Internet, Energia"
                 placeholderTextColor={placeholder}
-                containerStyle={styles.semMargemInferior}
+                containerStyle={styles.noBottomMargin}
               />
 
               <AppPicker
                 label="Tipo de valor"
-                value={tipoValor}
-                options={OPCOES_TIPO_VALOR}
-                onChange={handleSelecionarTipoValor}
-                containerStyle={styles.semMargemInferior}
+                value={valueType}
+                options={VALUE_TYPE_OPTIONS}
+                onChange={handleSelectValueType}
+                containerStyle={styles.noBottomMargin}
               />
 
-              {!ehVariavel && (
+              {!isVariable && (
                 <AppTextInput
                   label="Valor"
-                  value={valorFixo}
-                  onChangeText={setValorFixo}
+                  value={fixedAmount}
+                  onChangeText={setFixedAmount}
                   keyboardType="decimal-pad"
                   placeholder="0,00"
                   placeholderTextColor={placeholder}
-                  containerStyle={styles.semMargemInferior}
+                  containerStyle={styles.noBottomMargin}
                 />
               )}
 
               <AppTextInput
                 label="Dia de vencimento (1 a 31)"
-                value={diaVencimento}
-                onChangeText={setDiaVencimento}
+                value={dueDay}
+                onChangeText={setDueDay}
                 keyboardType="number-pad"
                 placeholder="10"
                 placeholderTextColor={placeholder}
-                containerStyle={styles.semMargemInferior}
+                containerStyle={styles.noBottomMargin}
               />
 
               <AppPicker
                 label="Ministério (opcional)"
-                value={ministerio || null}
-                options={OPCOES_MINISTERIO}
+                value={ministry || null}
+                options={MINISTRY_OPTIONS}
                 clearLabel="Nenhum"
-                onChange={(val) => setMinisterio(val || "")}
-                containerStyle={styles.semMargemInferior}
+                onChange={(val) => setMinistry(val || "")}
+                containerStyle={styles.noBottomMargin}
               />
 
               <AppTextInput
                 label="Observação (opcional)"
-                value={observacao}
-                onChangeText={setObservacao}
+                value={notes}
+                onChangeText={setNotes}
                 multiline
                 placeholder="Ex.: Referente ao templo sede"
                 placeholderTextColor={placeholder}
-                containerStyle={styles.semMargemInferior}
+                containerStyle={styles.noBottomMargin}
               />
 
               <TouchableOpacity
-                style={[styles.salvarBtn, { backgroundColor: principal }]}
-                onPress={handleSalvar}
-                disabled={salvando}
+                style={[styles.saveButton, { backgroundColor: principal }]}
+                onPress={handleSave}
+                disabled={saving}
                 activeOpacity={0.85}
               >
-                <AppText variant="bold" style={styles.salvarText}>
-                  {salvando ? "Salvando..." : "Salvar"}
+                <AppText variant="bold" style={styles.saveText}>
+                  {saving ? "Salvando..." : "Salvar"}
                 </AppText>
               </TouchableOpacity>
             </ScrollView>
@@ -538,7 +545,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   content: { gap: 7 },
-  emptyBox: { marginTop: 80, alignItems: "center", paddingHorizontal: 24 },
+  emptyState: { marginTop: 80, alignItems: "center", paddingHorizontal: 24 },
   emptyIcon: {
     width: 56,
     height: 56,
@@ -546,16 +553,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  emptyTitulo: { marginTop: 14, fontSize: 16 },
-  emptySub: { marginTop: 6, fontSize: 13, textAlign: "center" },
-  rodapeFixo: {
+  emptyTitle: { marginTop: 14, fontSize: 16 },
+  emptySubtitle: { marginTop: 6, fontSize: 13, textAlign: "center" },
+  fixedFooter: {
     position: "absolute",
     left: 14,
     right: 14,
     bottom: 0,
     paddingTop: 10,
   },
-  criarBtn: {
+  createButton: {
     height: 50,
     borderRadius: 16,
     flexDirection: "row",
@@ -563,7 +570,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 6,
   },
-  criarBtnText: { color: "#fff", fontSize: 15 },
+  createButtonText: { color: "#fff", fontSize: 15 },
   modalBackdrop: {
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.45)",
@@ -581,15 +588,15 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     marginBottom: 12,
   },
-  modalTitulo: { fontSize: 17 },
+  modalTitle: { fontSize: 17 },
   modalForm: { gap: 10, paddingBottom: 32 },
-  semMargemInferior: { marginBottom: 0 },
-  salvarBtn: {
+  noBottomMargin: { marginBottom: 0 },
+  saveButton: {
     height: 50,
     borderRadius: 16,
     alignItems: "center",
     justifyContent: "center",
     marginTop: 6,
   },
-  salvarText: { color: "#fff", fontSize: 15 },
+  saveText: { color: "#fff", fontSize: 15 },
 });

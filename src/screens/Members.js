@@ -19,7 +19,7 @@ import {
   Platform,
 } from "react-native";
 import { useTheme } from "@react-navigation/native";
-import Ionicons from "react-native-vector-icons/Ionicons";
+import { Shield, Trash, User, UserPlus } from "lucide-react-native";
 import { useAppAlert } from "../context/AlertContext";
 import Load from "../componentes/Load";
 import SwipeCard from "../componentes/SwipeCard";
@@ -27,29 +27,29 @@ import AppText from "../componentes/AppText";
 import { PLAN_CONFIG } from "../constants/appConfig";
 
 // 👈 Importando o novo hook especializado da Igreja
-import { useIgreja } from "../context/IgrejaContext";
+import { useChurch } from "../context/ChurchContext";
 
 // 👈 Importando o serviço isolado de Membros
 import {
-  buscarMembrosDaIgreja,
-  cadastrarMembroNaIgreja,
-  alterarPapelMembroFirestore,
-  removerMembroFirestore,
-} from "../services/membrosService";
+  fetchChurchMembers,
+  registerChurchMember,
+  updateMemberRole,
+  removeMember,
+} from "../services/membersService";
 
-const PAPEIS = [
+const ROLES = [
   { id: "admin", label: "Admin" },
   { id: "tesoureiro", label: "Tesoureiro" },
   { id: "fiscal", label: "Conselheiro Fiscal" },
 ];
 
-function tintPapel(papel, dark) {
-  if (papel === "admin") {
+function roleTint(role, dark) {
+  if (role === "admin") {
     return dark
       ? { tint: "#1B3D2F", color: "#81C784" }
       : { tint: "#E8F5E9", color: "#2E7D32" };
   }
-  if (papel === "tesoureiro") {
+  if (role === "tesoureiro") {
     return dark
       ? { tint: "#1A2A3D", color: "#64B5F6" }
       : { tint: "#E3F2FD", color: "#1565C0" };
@@ -59,42 +59,42 @@ function tintPapel(papel, dark) {
     : { tint: "#F5F5F5", color: "#666" };
 }
 
-export default function Membros() {
+export default function Members() {
   // 👈 Consumindo do IgrejaContext
-  const { igrejaAtiva, getIgrejaId } = useIgreja();
+  const { activeChurch, getChurchId } = useChurch();
 
   const { showAlert } = useAppAlert();
   const { colors, dark } = useTheme();
-  const [membros, setMembros] = useState([]);
-  const [load, setLoad] = useState(true);
+  const [members, setMembers] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [abertoId, setAbertoId] = useState(null);
+  const [openId, setOpenId] = useState(null);
 
   const [modalVisible, setModalVisible] = useState(false);
   const [email, setEmail] = useState("");
-  const [papel, setPapel] = useState("tesoureiro");
-  const [salvando, setSalvando] = useState(false);
+  const [role, setRole] = useState("tesoureiro");
+  const [saving, setSaving] = useState(false);
 
-  const isAdmin = igrejaAtiva?.papel === "admin";
-  const igrejaId = getIgrejaId?.() || igrejaAtiva?.id || null;
+  const isAdmin = activeChurch?.papel === "admin";
+  const churchId = getChurchId?.() || activeChurch?.id || null;
 
-  const principal = colors.principal || colors.primary;
+  const principal = colors.brand || colors.primary;
   const text = colors.text;
   const muted = colors.muted || (dark ? "#9aa0a6" : "#888");
   const card = colors.card;
   const bg = colors.background;
   const inputBg = dark ? "#2a2a2a" : "#f4f5f7";
 
-  const carregar = useCallback(async () => {
-    if (!igrejaId) {
-      setMembros([]);
-      setLoad(false);
+  const loadData = useCallback(async () => {
+    if (!churchId) {
+      setMembers([]);
+      setLoading(false);
       setRefreshing(false);
       return;
     }
     try {
-      const lista = await buscarMembrosDaIgreja(igrejaId);
-      setMembros(lista || []);
+      const lista = await fetchChurchMembers(churchId);
+      setMembers(lista || []);
     } catch (e) {
       console.log("Erro listarMembros:", e);
       showAlert({
@@ -102,22 +102,22 @@ export default function Membros() {
         message: "Não foi possível carregar os membros.",
       });
     } finally {
-      setLoad(false);
+      setLoading(false);
       setRefreshing(false);
     }
-  }, [igrejaId, showAlert]);
+  }, [churchId, showAlert]);
 
   useEffect(() => {
-    carregar();
-  }, [carregar, igrejaId]);
+    loadData();
+  }, [loadData, churchId]);
 
   const onRefresh = () => {
     setRefreshing(true);
-    setAbertoId(null);
-    carregar();
+    setOpenId(null);
+    loadData();
   };
 
-  function abrirNovo() {
+  function openNew() {
     if (!isAdmin) {
       showAlert({
         title: "Sem permissão",
@@ -126,33 +126,33 @@ export default function Membros() {
       return;
     }
 
-    const statusPlano = PLAN_CONFIG.verificarStatus(igrejaAtiva);
-    const limiteUsuarios = statusPlano.isPremium
-      ? PLAN_CONFIG.PREMIUM_LIMITES.MAX_USUARIOS
-      : PLAN_CONFIG.FREE_LIMITES.MAX_USUARIOS;
+    const planStatus = PLAN_CONFIG.checkStatus(activeChurch);
+    const userLimit = planStatus.isPremium
+      ? PLAN_CONFIG.PREMIUM_LIMITS.MAX_USERS
+      : PLAN_CONFIG.FREE_LIMITS.MAX_USERS;
 
-    if (membros.length >= limiteUsuarios) {
+    if (members.length >= userLimit) {
       showAlert({
         title: "Limite de Membros Atingido",
-        message: `Seu plano atual permite cadastrar no máximo ${limiteUsuarios} ${
-          limiteUsuarios === 1 ? "usuário" : "usuários"
+        message: `Seu plano atual permite cadastrar no máximo ${userLimit} ${
+          userLimit === 1 ? "usuário" : "usuários"
         }. Faça o upgrade para o Premium para cadastrar mais membros.`,
       });
       return;
     }
 
     setEmail("");
-    setPapel("tesoureiro");
+    setRole("tesoureiro");
     setModalVisible(true);
   }
 
-  async function salvarMembro() {
-    if (!igrejaId) return;
+  async function saveMember() {
+    if (!churchId) return;
     try {
-      setSalvando(true);
-      await cadastrarMembroNaIgreja({ igrejaId, email, papel });
+      setSaving(true);
+      await registerChurchMember({ churchId, email, role });
       setModalVisible(false);
-      await carregar();
+      await loadData();
       showAlert({ title: "Sucesso", message: "Membro cadastrado." });
     } catch (e) {
       showAlert({
@@ -160,13 +160,13 @@ export default function Membros() {
         message: e?.message || "Não foi possível cadastrar.",
       });
     } finally {
-      setSalvando(false);
+      setSaving(false);
     }
   }
 
-  function confirmarRemover(item) {
+  function confirmRemove(item) {
     if (!isAdmin) return;
-    if (item.id === igrejaAtiva?.membroId) {
+    if (item.id === activeChurch?.membroId) {
       showAlert({
         title: "Atenção",
         message: "Você não pode remover a si mesmo por aqui.",
@@ -183,9 +183,9 @@ export default function Membros() {
           style: "destructive",
           onPress: async () => {
             try {
-              setAbertoId(null);
-              await removerMembroFirestore(item.id);
-              await carregar();
+              setOpenId(null);
+              await removeMember(item.id);
+              await loadData();
             } catch (e) {
               showAlert({
                 title: "Erro",
@@ -198,20 +198,20 @@ export default function Membros() {
     });
   }
 
-  function alterarPapel(item) {
+  function changeRole(item) {
     if (!isAdmin) return;
 
     showAlert({
       title: "Alterar papel",
       message: item.email,
       buttons: [
-        ...PAPEIS.map((p) => ({
+        ...ROLES.map((p) => ({
           text: p.label + (item.papel === p.id ? " ✓" : ""),
           onPress: async () => {
             try {
-              setAbertoId(null);
-              await alterarPapelMembroFirestore(item.id, p.id);
-              await carregar();
+              setOpenId(null);
+              await updateMemberRole(item.id, p.id);
+              await loadData();
             } catch (e) {
               showAlert({
                 title: "Erro",
@@ -225,16 +225,16 @@ export default function Membros() {
     });
   }
 
-  function labelPapel(p) {
-    return PAPEIS.find((x) => x.id === p)?.label || p || "—";
+  function roleLabel(p) {
+    return ROLES.find((x) => x.id === p)?.label || p || "—";
   }
 
-  if (load && !refreshing) return <Load />;
+  if (loading && !refreshing) return <Load />;
 
   return (
     <View style={[styles.container, { backgroundColor: bg }]}>
       <FlatList
-        data={membros}
+        data={members}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.list}
         ItemSeparatorComponent={() => <View style={{ height: 8 }} />}
@@ -255,9 +255,9 @@ export default function Membros() {
           </AppText>
         }
         renderItem={({ item }) => {
-          const visual = tintPapel(item.papel, dark);
+          const look = roleTint(item.papel, dark);
           const sub = [
-            labelPapel(item.papel),
+            roleLabel(item.papel),
             !item.uid ? "Ainda não entrou no app" : null,
           ]
             .filter(Boolean)
@@ -267,32 +267,32 @@ export default function Membros() {
             ? [
                 {
                   key: "papel",
-                  icon: "shield-outline",
+                  icon: Shield,
                   label: "Papel",
                   backgroundColor: "#1565C0",
-                  onPress: () => alterarPapel(item),
+                  onPress: () => changeRole(item),
                 },
                 {
                   key: "remover",
-                  icon: "trash-outline",
+                  icon: Trash,
                   label: "Remover",
                   backgroundColor: "#C62828",
-                  onPress: () => confirmarRemover(item),
+                  onPress: () => confirmRemove(item),
                 },
               ]
             : [];
 
           return (
             <SwipeCard
-              icon="person-outline"
-              iconColor={visual.color}
-              tint={visual.tint}
+              icon={User}
+              iconColor={look.color}
+              tint={look.tint}
               title={item.email}
               subtitle={sub}
-              value={labelPapel(item.papel)}
+              value={roleLabel(item.papel)}
               actions={actions}
-              open={abertoId === item.id}
-              onOpenChange={(open) => setAbertoId(open ? item.id : null)}
+              open={openId === item.id}
+              onOpenChange={(open) => setOpenId(open ? item.id : null)}
             />
           );
         }}
@@ -301,10 +301,10 @@ export default function Membros() {
       {isAdmin && (
         <TouchableOpacity
           style={[styles.fab, { backgroundColor: principal }]}
-          onPress={abrirNovo}
+          onPress={openNew}
           activeOpacity={0.85}
         >
-          <Ionicons name="person-add-outline" size={22} color="#fff" />
+          <UserPlus size={22} color="#fff" strokeWidth={1.75} />
           <AppText variant="bold" style={styles.fabText}>
             Cadastrar e-mail
           </AppText>
@@ -314,7 +314,7 @@ export default function Membros() {
       {!isAdmin && (
         <AppText
           variant="regular"
-          style={[styles.notaRodape, { color: muted }]}
+          style={[styles.footerNote, { color: muted }]}
         >
           Apenas administradores gerenciam membros.
         </AppText>
@@ -377,8 +377,8 @@ export default function Membros() {
                 Papel
               </AppText>
               <View style={[styles.segment, { backgroundColor: inputBg }]}>
-                {PAPEIS.map((p) => {
-                  const ativo = papel === p.id;
+                {ROLES.map((p) => {
+                  const ativo = role === p.id;
                   return (
                     <TouchableOpacity
                       key={p.id}
@@ -386,7 +386,7 @@ export default function Membros() {
                         styles.segmentBtn,
                         ativo && { backgroundColor: principal },
                       ]}
-                      onPress={() => setPapel(p.id)}
+                      onPress={() => setRole(p.id)}
                     >
                       <AppText
                         variant="medium"
@@ -419,13 +419,13 @@ export default function Membros() {
                   style={[
                     styles.btnOk,
                     { backgroundColor: principal },
-                    salvando && { opacity: 0.7 },
+                    saving && { opacity: 0.7 },
                   ]}
-                  onPress={salvarMembro}
-                  disabled={salvando}
+                  onPress={saveMember}
+                  disabled={saving}
                 >
                   <AppText variant="bold" style={styles.btnOkText}>
-                    {salvando ? "Salvando..." : "Salvar"}
+                    {saving ? "Salvando..." : "Salvar"}
                   </AppText>
                 </TouchableOpacity>
               </View>
@@ -460,7 +460,7 @@ const styles = StyleSheet.create({
     color: "#fff",
     fontSize: 15,
   },
-  notaRodape: {
+  footerNote: {
     textAlign: "center",
     padding: 16,
     fontSize: 13,

@@ -28,7 +28,7 @@ import {
 } from "react-native";
 import { useNavigation, useRoute, useTheme } from "@react-navigation/native";
 import DateTimePicker from "@react-native-community/datetimepicker";
-import Ionicons from "react-native-vector-icons/Ionicons";
+import { Camera, Check, ChevronDown } from "lucide-react-native";
 import { useAppAlert } from "../context/AlertContext";
 import Load from "../componentes/Load";
 import AppText from "../componentes/AppText";
@@ -38,102 +38,102 @@ import AppText from "../componentes/AppText";
 // (3, do appConfig). Nada de import quebrado nem de
 // constante local de prazo.
 import {
-  podeEditarRegistro,
-  estaEntreUltimosEditaveis,
-  getPrazoEdicaoHoras,
-  getQuantidadeUltimosEditaveis,
-} from "../utils/registroEdit";
-import { montarLinhasHistorico } from "../services/transactions_srv";
-import { classificarCategoriaDespesa } from "../domain/categoriaDespesaRegras";
-import { MINISTERIOS } from "../constants/ministerios";
+  canEditRecord,
+  isAmongLatestEditable,
+  getEditWindowHours,
+  getLatestEditableCount,
+} from "../utils/recordEdit";
+import { buildHistoryRows } from "../services/transactionsService";
+import { classifyExpenseCategory } from "../domain/expenseCategoryRules";
+import { MINISTRIES } from "../constants/ministries";
 // CORREÇÃO 27 — opções do registro e galeria de recibo num único lugar:
 // TIPOS_ENTRADA, CONDICOES_PAGAMENTO e NATUREZAS_DESPESA viviam copiados
 // aqui e em Registro.js; agora vêm de constants/opcoesRegistro.js.
 import {
-  TIPOS_ENTRADA,
-  CONDICOES_PAGAMENTO,
-  NATUREZAS_DESPESA,
-} from "../constants/opcoesRegistro";
-import { escolherImagemDaGaleria } from "../utils/reciboImagem";
+  INCOME_TYPES,
+  PAYMENT_TERMS,
+  EXPENSE_NATURES,
+} from "../constants/recordOptions";
+import { chooseImageFromGallery } from "../utils/receiptImage";
 
 // 👈 Importando os hooks especializados
-import { useFinanceiro } from "../context/FinanceiroContext";
-import { useIgreja } from "../context/IgrejaContext";
+import { useFinancial } from "../context/FinancialContext";
+import { useChurch } from "../context/ChurchContext";
 
 // 👈 Importando serviços isolados
 import {
-  parseNumero,
-  tsParaDate,
-  formatarData,
-  alinharParcelasPagas,
-  recalcularParcelas,
-  ajustarListaPagamentos,
-  somarValoresLista,
-  somarParcelasPagas,
-  simularSaldoLivreAposEdicao,
-  devolverParaCaixinhas,
-  removerReciboDoStorage,
-  montarDevolucoesCaixinha,
+  parseNumber,
+  timestampToDate,
+  formatDate,
+  alignPaidInstallments,
+  recalculateInstallments,
+  adjustPaymentList,
+  sumValueList,
+  sumPaidInstallments,
+  simulateFreeBalanceAfterEdit,
+  refundToCashBoxes,
+  removeReceiptFromStorage,
+  buildCashBoxRefunds,
   // CORREÇÃO 31 — leituras/escritas no Firestore fora da tela: a
   // tela valida e monta o `patch`; o serviço lê, grava e exclui.
-  carregarRegistroPorId,
-  atualizarRegistro,
-  excluirRegistroComLixeira,
-} from "../services/editarRegistroService";
-import { salvarImagemNoStorage } from "../services/registroService";
+  loadRecordById,
+  updateRecord,
+  deleteRecordToTrash,
+} from "../services/editRecordService";
+import { saveImageToStorage } from "../services/recordService";
 
-function normalizarCondicaoSaidaParaTela(tipoBanco) {
+function normalizeExpenseConditionForScreen(tipoBanco) {
   if (tipoBanco === "Parcelado" || tipoBanco === "Parcelada") {
     return "Parcelado";
   }
   return "À vista";
 }
 
-export default function EditarRegistro() {
+export default function EditRecord() {
   const { id } = useRoute().params || {};
   const navigation = useNavigation();
   const { colors, dark } = useTheme();
   const { showAlert } = useAppAlert();
 
   // 👈 Consumindo do FinanceiroContext
-  const financeiroCtx = useFinanceiro();
+  const financeCtx = useFinancial();
   const {
-    HistoricoMovimentos,
-    ResumoFinanceiro,
-    CarregarDespesasFixas,
-    formatoMoeda,
-    CarregarCaixinhas,
-    DepositarNaCaixinha,
-  } = financeiroCtx;
+    fetchMovementHistory,
+    fetchFinancialSummary,
+    loadFixedExpenses,
+    currencyFormatter,
+    loadCashBoxes,
+    depositToCashBox,
+  } = financeCtx;
 
   // 👈 Consumindo do IgrejaContext
-  const { getIgrejaId, igrejaAtiva, podeEditarFinanceiro } = useIgreja();
+  const { getChurchId, activeChurch, canEditFinances } = useChurch();
 
-  const [load, setLoad] = useState(true);
-  const [salvando, setSalvando] = useState(false);
-  const [excluindo, setExcluindo] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [item, setItem] = useState(null);
 
-  const [tipo, setTipo] = useState("");
-  const [categoriaBem, setCategoriaBem] = useState("consumo");
-  const [ministerio, setMinisterio] = useState("");
-  const [descricao, setDescricao] = useState("");
-  const [observacao, setObservacao] = useState("");
-  const [valorTotal, setValorTotal] = useState("");
-  const [data, setData] = useState(new Date());
+  const [type, setType] = useState("");
+  const [expenseNature, setExpenseNature] = useState("consumo");
+  const [ministry, setMinistry] = useState("");
+  const [description, setDescription] = useState("");
+  const [notes, setNotes] = useState("");
+  const [totalAmount, setTotalAmount] = useState("");
+  const [date, setDate] = useState(new Date());
   const [showDate, setShowDate] = useState(false);
 
-  const [reciboAtualUrl, setReciboAtualUrl] = useState(null);
-  const [novoReciboUri, setNovoReciboUri] = useState(null);
-  const [removerReciboMarcado, setRemoverReciboMarcado] = useState(false);
+  const [currentReceiptUrl, setCurrentReceiptUrl] = useState(null);
+  const [newReceiptUri, setNewReceiptUri] = useState(null);
+  const [removeReceiptMarked, setRemoveReceiptMarked] = useState(false);
 
-  const [modalTipo, setModalTipo] = useState(false);
-  const [modalMinisterio, setModalMinisterio] = useState(false);
+  const [typeModalOpen, setTypeModalOpen] = useState(false);
+  const [ministryModalOpen, setMinistryModalOpen] = useState(false);
 
-  const igrejaId = getIgrejaId?.() || igrejaAtiva?.id || null;
-  const podeEditar = podeEditarFinanceiro?.() !== false;
+  const churchId = getChurchId?.() || activeChurch?.id || null;
+  const canEdit = canEditFinances?.() !== false;
 
-  const principal = colors.principal || colors.primary;
+  const principal = colors.brand || colors.primary;
   const text = colors.text;
   const muted = colors.muted || "#9aa0a6";
   const card = colors.card;
@@ -146,8 +146,8 @@ export default function EditarRegistro() {
   const deleteBg = dark ? "#2a1a1a" : card;
 
   useEffect(() => {
-    carregar();
-  }, [id, igrejaId]);
+    loadData();
+  }, [id, churchId]);
 
   // Verifica as duas regras de edição (correções 6 e 12) para um
   // documento de registro: prazo de tempo (48h) e últimos N registros
@@ -155,29 +155,29 @@ export default function EditarRegistro() {
   // depender de dados em cache. Se a leitura da lista falhar e vier
   // vazia, a regra dos últimos N não é aplicada — a trava de tempo
   // continua valendo (não se bloqueia o usuário por falha de leitura).
-  async function verificarRegrasEdicao(docRegistro) {
-    if (!podeEditarRegistro(docRegistro)) {
+  async function checkEditRules(docRegistro) {
+    if (!canEditRecord(docRegistro)) {
       return {
         ok: false,
         titulo: "Edição bloqueada",
-        mensagem: `O prazo de ${getPrazoEdicaoHoras()} horas para edição encerrou.`,
+        mensagem: `O prazo de ${getEditWindowHours()} horas para edição encerrou.`,
       };
     }
 
-    const lista = (await HistoricoMovimentos()) || [];
+    const lista = (await fetchMovementHistory()) || [];
     if (lista.length > 0) {
-      const linhas = montarLinhasHistorico(lista, false, false, false);
+      const linhas = buildHistoryRows(lista, false, false, false);
       if (
-        !estaEntreUltimosEditaveis(
+        !isAmongLatestEditable(
           docRegistro.id,
           linhas,
-          getQuantidadeUltimosEditaveis()
+          getLatestEditableCount()
         )
       ) {
         return {
           ok: false,
           titulo: "Edição bloqueada",
-          mensagem: `Somente os últimos ${getQuantidadeUltimosEditaveis()} registros podem ser editados.`,
+          mensagem: `Somente os últimos ${getLatestEditableCount()} registros podem ser editados.`,
         };
       }
     }
@@ -185,11 +185,11 @@ export default function EditarRegistro() {
     return { ok: true };
   }
 
-  async function carregar() {
+  async function loadData() {
     try {
-      setLoad(true);
+      setLoading(true);
 
-      if (!podeEditar) {
+      if (!canEdit) {
         showAlert({
           title: "Conselheiro Fiscal",
           message: "Seu perfil não permite editar registros.",
@@ -204,14 +204,14 @@ export default function EditarRegistro() {
         return;
       }
 
-      const dataDoc = await carregarRegistroPorId(id);
-      if (!dataDoc) {
+      const docData = await loadRecordById(id);
+      if (!docData) {
         showAlert({ title: "Erro", message: "Registro não encontrado." });
         navigation.goBack();
         return;
       }
 
-      if (igrejaId && dataDoc.igrejaId && dataDoc.igrejaId !== igrejaId) {
+      if (churchId && docData.igrejaId && docData.igrejaId !== churchId) {
         showAlert({
           title: "Acesso negado",
           message: "Este registro não pertence à igreja selecionada.",
@@ -223,29 +223,29 @@ export default function EditarRegistro() {
       // Correções 6 e 12: trava de tempo (48h) + últimos 3 registros.
       // Sem essas verificações, abrir a tela direto com qualquer id
       // permitiria editar — a lista sozinha não basta como proteção.
-      const bloqueio = await verificarRegrasEdicao(dataDoc);
-      if (!bloqueio.ok) {
-        showAlert({ title: bloqueio.titulo, message: bloqueio.mensagem });
+      const block = await checkEditRules(docData);
+      if (!block.ok) {
+        showAlert({ title: block.titulo, message: block.mensagem });
         navigation.goBack();
         return;
       }
 
-      setItem(dataDoc);
-      setTipo(
-        dataDoc.tipoMovimento === "saida"
-          ? normalizarCondicaoSaidaParaTela(dataDoc.tipo)
-          : dataDoc.tipo || ""
+      setItem(docData);
+      setType(
+        docData.tipoMovimento === "saida"
+          ? normalizeExpenseConditionForScreen(docData.tipo)
+          : docData.tipo || ""
       );
       // Correção 21: classificação canônica (antes normalizarNaturezaBanco local).
-      setCategoriaBem(classificarCategoriaDespesa(dataDoc) ?? "consumo");
-      setMinisterio(dataDoc.ministerio || "");
-      setDescricao(dataDoc.descricao || "");
-      setObservacao(dataDoc.observacao || "");
-      setValorTotal(String(dataDoc.valorTotal ?? "").replace(".", ","));
-      setData(tsParaDate(dataDoc.data || dataDoc.createdAt || dataDoc.reg));
-      setReciboAtualUrl(dataDoc.reciboUrl || null);
-      setNovoReciboUri(null);
-      setRemoverReciboMarcado(false);
+      setExpenseNature(classifyExpenseCategory(docData) ?? "consumo");
+      setMinistry(docData.ministerio || "");
+      setDescription(docData.descricao || "");
+      setNotes(docData.observacao || "");
+      setTotalAmount(String(docData.valorTotal ?? "").replace(".", ","));
+      setDate(timestampToDate(docData.data || docData.createdAt || docData.reg));
+      setCurrentReceiptUrl(docData.reciboUrl || null);
+      setNewReceiptUri(null);
+      setRemoveReceiptMarked(false);
     } catch (e) {
       showAlert({
         title: "Erro",
@@ -253,11 +253,11 @@ export default function EditarRegistro() {
       });
       navigation.goBack();
     } finally {
-      setLoad(false);
+      setLoading(false);
     }
   }
 
-  function onChangeData(event, selected) {
+  function onChangeDate(event, selected) {
     if (Platform.OS === "android") setShowDate(false);
     if (event?.type === "dismissed") return;
     if (selected) {
@@ -273,19 +273,19 @@ export default function EditarRegistro() {
           return;
         }
       }
-      setData(selected);
+      setDate(selected);
     }
   }
 
   // CORREÇÃO 27 — a abertura da galeria vive em utils/reciboImagem.js
   // (mesma implementação que Registro.js usava); aqui só aplicamos a URI
   // ao estado de recibo desta tela e limpamos o marcador de remoção.
-  async function escolherDaGaleria() {
+  async function pickFromGallery() {
     try {
-      const uri = await escolherImagemDaGaleria();
+      const uri = await chooseImageFromGallery();
       if (!uri) return;
-      setNovoReciboUri(uri);
-      setRemoverReciboMarcado(false);
+      setNewReceiptUri(uri);
+      setRemoveReceiptMarked(false);
     } catch (e) {
       showAlert({
         title: "Erro",
@@ -294,10 +294,10 @@ export default function EditarRegistro() {
     }
   }
 
-  async function salvar() {
+  async function saveRecord() {
     if (!item) return;
 
-    if (!podeEditar) {
+    if (!canEdit) {
       showAlert({
         title: "Conselheiro Fiscal",
         message: "Seu perfil não permite editar registros.",
@@ -305,7 +305,7 @@ export default function EditarRegistro() {
       return;
     }
 
-    if (igrejaId && item.igrejaId && item.igrejaId !== igrejaId) {
+    if (churchId && item.igrejaId && item.igrejaId !== churchId) {
       showAlert({
         title: "Acesso negado",
         message: "Este registro não pertence à igreja selecionada.",
@@ -315,17 +315,17 @@ export default function EditarRegistro() {
 
     // Correções 6 e 12: revalida prazo (48h) e últimos 3 registros
     // antes de salvar — a lista pode ter mudado desde que a tela abriu.
-    const bloqueioSalvar = await verificarRegrasEdicao(item);
-    if (!bloqueioSalvar.ok) {
+    const saveBlock = await checkEditRules(item);
+    if (!saveBlock.ok) {
       showAlert({
-        title: bloqueioSalvar.titulo,
-        message: bloqueioSalvar.mensagem,
+        title: saveBlock.titulo,
+        message: saveBlock.mensagem,
       });
       return;
     }
 
-    const novoTotal = parseNumero(valorTotal);
-    if (!tipo.trim()) {
+    const newTotal = parseNumber(totalAmount);
+    if (!type.trim()) {
       showAlert({
         title: "Atenção",
         message:
@@ -335,18 +335,18 @@ export default function EditarRegistro() {
       });
       return;
     }
-    if (!descricao.trim()) {
+    if (!description.trim()) {
       showAlert({ title: "Atenção", message: "Informe a descrição." });
       return;
     }
-    if (novoTotal <= 0) {
+    if (newTotal <= 0) {
       showAlert({
         title: "Atenção",
         message: "Informe um valor total válido.",
       });
       return;
     }
-    if (!data || Number.isNaN(data.getTime())) {
+    if (!date || Number.isNaN(date.getTime())) {
       showAlert({ title: "Atenção", message: "Informe uma data válida." });
       return;
     }
@@ -354,7 +354,7 @@ export default function EditarRegistro() {
     if (item?.veioDaProjecao) {
       const hoje = new Date();
       hoje.setHours(23, 59, 59, 999);
-      if (data.getTime() > hoje.getTime()) {
+      if (date.getTime() > hoje.getTime()) {
         showAlert({
           title: "Data inválida",
           message: "A data não pode ser superior a hoje para este lançamento.",
@@ -363,8 +363,8 @@ export default function EditarRegistro() {
       }
     }
 
-    const valorAnterior = Number(item.valorTotal || 0) || 0;
-    const pagoAtual =
+    const previousAmount = Number(item.valorTotal || 0) || 0;
+    const currentlyPaid =
       Number(item.valorPagoTotal || item.valorRecebidoTotal || 0) || 0;
 
     // CORREÇÃO 8 — o já pago é o MAIOR entre as três visões do mesmo
@@ -372,93 +372,93 @@ export default function EditarRegistro() {
     // das parcelas pagas): se os dados divergirem por uma edição
     // antiga, a trava usa o valor mais conservador. O total novo
     // nunca pode ficar abaixo do já pago.
-    const listaPagamentos =
+    const paymentList =
       item.tipoMovimento === "entrada"
         ? item.valoresRecebidos
         : item.valoresPagos;
-    const somaListaPagamentos = somarValoresLista(listaPagamentos);
-    const somaParcelasPagas = somarParcelasPagas(item.parcelas);
-    const jaPago = Math.max(
-      pagoAtual,
-      somaListaPagamentos,
-      somaParcelasPagas
+    const paymentListSum = sumValueList(paymentList);
+    const paidInstallmentsSum = sumPaidInstallments(item.parcelas);
+    const alreadyPaid = Math.max(
+      currentlyPaid,
+      paymentListSum,
+      paidInstallmentsSum
     );
 
     // Único caso em que editar o total edita um pagamento: registro
     // sem parcelas, com um só pagamento que cobre o total antigo —
     // essa entrada É o total. Em qualquer outro caso (parcial, vários
     // pagamentos ou parcelado), os pagamentos feitos mantêm o valor.
-    const ehPagamentoUnicoTotal =
-      valorAnterior > 0 &&
+    const isSingleFullPayment =
+      previousAmount > 0 &&
       (!item.parcelas || item.parcelas.length === 0) &&
-      Array.isArray(listaPagamentos) &&
-      listaPagamentos.length === 1 &&
-      somaListaPagamentos >= valorAnterior * 0.99;
+      Array.isArray(paymentList) &&
+      paymentList.length === 1 &&
+      paymentListSum >= previousAmount * 0.99;
 
-    const novoValorEfetivo = ehPagamentoUnicoTotal ? novoTotal : jaPago;
+    const newEffectiveAmount = isSingleFullPayment ? newTotal : alreadyPaid;
 
-    if (novoTotal < novoValorEfetivo) {
+    if (newTotal < newEffectiveAmount) {
       showAlert({
         title: "Atenção",
-        message: `O total não pode ser menor que o já pago/recebido (R$ ${formatoMoeda.format(
-          novoValorEfetivo
+        message: `O total não pode ser menor que o já pago/recebido (R$ ${currencyFormatter.format(
+          newEffectiveAmount
         )}).`,
       });
       return;
     }
 
-    const simulacaoSaldo = simularSaldoLivreAposEdicao(
-      financeiroCtx,
+    const balanceSimulation = simulateFreeBalanceAfterEdit(
+      financeCtx,
       item,
-      valorAnterior,
-      novoTotal
+      previousAmount,
+      newTotal
     );
 
-    if (simulacaoSaldo.conhecido && simulacaoSaldo.saldoProjetado < 0) {
+    if (balanceSimulation.known && balanceSimulation.projectedBalance < 0) {
       showAlert({
         title: "Saldo livre insuficiente",
-        message: `O novo valor deixaria o saldo livre negativo (R$ ${formatoMoeda.format(
-          simulacaoSaldo.saldoProjetado
+        message: `O novo valor deixaria o saldo livre negativo (R$ ${currencyFormatter.format(
+          balanceSimulation.projectedBalance
         )}). Edição não permitida.`,
       });
       return;
     }
 
-    setSalvando(true);
+    setSaving(true);
     try {
-      const dataAntiga = Number(item.data || 0);
-      const dataNova = data.getTime();
-      const status = novoTotal <= novoValorEfetivo ? "quitada" : "aberta";
+      const oldDate = Number(item.data || 0);
+      const newDate = date.getTime();
+      const status = newTotal <= newEffectiveAmount ? "quitada" : "aberta";
       // Correção 21: classificação canônica no lugar da cópia local.
       // O estado do picker só assume "consumo" | "duravel" | "fixa",
       // então o resultado é o mesmo de antes.
-      const categoriaFinal =
-        classificarCategoriaDespesa({ tipoMovimento: "saida", categoriaBem }) ??
+      const finalCategory =
+        classifyExpenseCategory({ tipoMovimento: "saida", expenseNature }) ??
         "consumo";
-      const ehDespesaFixa = categoriaFinal === "fixa";
+      const isFixedExpense = finalCategory === "fixa";
 
-      let reciboUrlFinal = reciboAtualUrl || null;
-      if (novoReciboUri) {
-        const alvoIgreja = item.igrejaId || igrejaId;
-        if (reciboAtualUrl) {
-          await removerReciboDoStorage(reciboAtualUrl);
+      let finalReceiptUrl = currentReceiptUrl || null;
+      if (newReceiptUri) {
+        const targetChurch = item.igrejaId || churchId;
+        if (currentReceiptUrl) {
+          await removeReceiptFromStorage(currentReceiptUrl);
         }
-        reciboUrlFinal = alvoIgreja
-          ? await salvarImagemNoStorage(novoReciboUri, alvoIgreja)
-          : novoReciboUri;
-      } else if (removerReciboMarcado) {
-        if (reciboAtualUrl) {
-          await removerReciboDoStorage(reciboAtualUrl);
+        finalReceiptUrl = targetChurch
+          ? await saveImageToStorage(newReceiptUri, targetChurch)
+          : newReceiptUri;
+      } else if (removeReceiptMarked) {
+        if (currentReceiptUrl) {
+          await removeReceiptFromStorage(currentReceiptUrl);
         }
-        reciboUrlFinal = null;
+        finalReceiptUrl = null;
       }
 
       const patch = {
-        tipo: tipo.trim(),
-        descricao: descricao.trim(),
-        observacao: (observacao || "").trim(),
-        valorTotal: novoTotal,
-        data: dataNova,
+        tipo: type.trim(),
+        descricao: description.trim(),
+        observacao: (notes || "").trim(),
+        valorTotal: newTotal,
+        data: newDate,
         status,
         atualizadoEm: Date.now(),
       };
@@ -472,54 +472,54 @@ export default function EditarRegistro() {
       // alteração — e o total era atribuído direto ao novo total,
       // mesmo com o registro só parcialmente pago.
       if (item.tipoMovimento === "entrada") {
-        const ajusteRecebidos = ajustarListaPagamentos(
+        const receivedAdjustment = adjustPaymentList(
           item.valoresRecebidos,
-          { dataAntiga, dataNova, novoTotal, ehPagamentoUnicoTotal }
+          { oldDate, newDate, newTotal, isSingleFullPayment }
         );
         if (
           Array.isArray(item.valoresRecebidos) &&
           item.valoresRecebidos.length > 0
         ) {
-          patch.valoresRecebidos = ajusteRecebidos.lista;
+          patch.valoresRecebidos = receivedAdjustment.list;
         }
-        patch.valorRecebidoTotal = ajusteRecebidos.total;
+        patch.valorRecebidoTotal = receivedAdjustment.total;
       } else if (item.tipoMovimento === "saida") {
-        const condicaoFinal =
-          tipo.trim() === "Parcelado" ? "Parcelado" : "À vista";
-        patch.tipo = condicaoFinal;
-        patch.condicaoPagamento = condicaoFinal;
-        patch.categoriaBem = categoriaFinal;
-        patch.despesaFixa = ehDespesaFixa;
-        patch.ministerio = ministerio || null;
-        patch.reciboUrl = reciboUrlFinal;
+        const finalCondition =
+          type.trim() === "Parcelado" ? "Parcelado" : "À vista";
+        patch.tipo = finalCondition;
+        patch.condicaoPagamento = finalCondition;
+        patch.categoriaBem = finalCategory;
+        patch.despesaFixa = isFixedExpense;
+        patch.ministerio = ministry || null;
+        patch.reciboUrl = finalReceiptUrl;
 
-        const ajustePagos = ajustarListaPagamentos(item.valoresPagos, {
-          dataAntiga,
-          dataNova,
-          novoTotal,
-          ehPagamentoUnicoTotal,
+        const paidAdjustment = adjustPaymentList(item.valoresPagos, {
+          oldDate,
+          newDate,
+          newTotal,
+          isSingleFullPayment,
         });
         if (Array.isArray(item.valoresPagos) && item.valoresPagos.length > 0) {
-          patch.valoresPagos = ajustePagos.lista;
+          patch.valoresPagos = paidAdjustment.list;
         }
-        patch.valorPagoTotal = ajustePagos.total;
+        patch.valorPagoTotal = paidAdjustment.total;
       }
 
       if (Array.isArray(item.parcelas) && item.parcelas.length > 0) {
-        patch.parcelas = recalcularParcelas(item.parcelas, novoTotal);
-        patch.parcelas = alinharParcelasPagas(
+        patch.parcelas = recalculateInstallments(item.parcelas, newTotal);
+        patch.parcelas = alignPaidInstallments(
           patch.parcelas,
-          dataAntiga,
-          dataNova
+          oldDate,
+          newDate
         );
       }
 
-      await atualizarRegistro({ id: item.id, patch, projecaoId: item.projecaoId });
+      await updateRecord({ id: item.id, patch, projecaoId: item.projecaoId });
 
-      const listaAtualizada = await HistoricoMovimentos();
+      const updatedList = await fetchMovementHistory();
       await Promise.all([
-        ResumoFinanceiro?.(),
-        CarregarDespesasFixas?.(listaAtualizada),
+        fetchFinancialSummary?.(),
+        loadFixedExpenses?.(updatedList),
       ]);
       navigation.goBack();
     } catch (e) {
@@ -528,33 +528,33 @@ export default function EditarRegistro() {
         message: e?.message || "Não foi possível salvar.",
       });
     } finally {
-      setSalvando(false);
+      setSaving(false);
     }
   }
 
-  async function confirmarExcluir() {
-    if (!item || !podeEditar) return;
+  async function confirmDelete() {
+    if (!item || !canEdit) return;
 
     // Correções 6 e 12: a exclusão segue as mesmas regras da edição
     // (prazo de 48h + últimos 3 registros).
-    const bloqueioExcluir = await verificarRegrasEdicao(item);
-    if (!bloqueioExcluir.ok) {
+    const deleteBlock = await checkEditRules(item);
+    if (!deleteBlock.ok) {
       showAlert({
-        title: bloqueioExcluir.titulo,
-        message: bloqueioExcluir.mensagem,
+        title: deleteBlock.titulo,
+        message: deleteBlock.mensagem,
       });
       return;
     }
 
-    const devolucoes =
-      typeof montarDevolucoesCaixinha === "function"
-        ? montarDevolucoesCaixinha(item)
+    const refunds =
+      typeof buildCashBoxRefunds === "function"
+        ? buildCashBoxRefunds(item)
         : new Map();
     let extra = "";
-    if (devolucoes.size > 0) {
-      const totalDev = [...devolucoes.values()].reduce((a, b) => a + b, 0);
-      extra = `\n\nValores pagos com caixinha (R$ ${formatoMoeda.format(
-        totalDev
+    if (refunds.size > 0) {
+      const refundTotal = [...refunds.values()].reduce((a, b) => a + b, 0);
+      extra = `\n\nValores pagos com caixinha (R$ ${currencyFormatter.format(
+        refundTotal
       )}) serão devolvidos às caixinhas.`;
     }
 
@@ -566,30 +566,30 @@ export default function EditarRegistro() {
         {
           text: "Excluir",
           style: "destructive",
-          onPress: excluir,
+          onPress: deleteRecord,
         },
       ],
     });
   }
 
-  async function excluir() {
+  async function deleteRecord() {
     if (!item) return;
 
-    setExcluindo(true);
+    setDeleting(true);
     try {
-      await devolverParaCaixinhas(item, DepositarNaCaixinha);
+      await refundToCashBoxes(item, depositToCashBox);
 
       if (item.reciboUrl) {
-        await removerReciboDoStorage(item.reciboUrl);
+        await removeReceiptFromStorage(item.reciboUrl);
       }
 
-      await excluirRegistroComLixeira({ item, igrejaId });
+      await deleteRecordToTrash({ item, churchId });
 
-      const listaAtualizada = await HistoricoMovimentos();
+      const updatedList = await fetchMovementHistory();
       await Promise.all([
-        ResumoFinanceiro?.(),
-        CarregarDespesasFixas?.(listaAtualizada),
-        CarregarCaixinhas?.(),
+        fetchFinancialSummary?.(),
+        loadFixedExpenses?.(updatedList),
+        loadCashBoxes?.(),
       ]);
 
       showAlert({
@@ -604,20 +604,20 @@ export default function EditarRegistro() {
         message: e?.message || "Não foi possível excluir.",
       });
     } finally {
-      setExcluindo(false);
+      setDeleting(false);
     }
   }
 
-  if (load) return <Load />;
+  if (loading) return <Load />;
 
-  const ocupado = salvando || excluindo;
-  const isSaida = item?.tipoMovimento === "saida";
-  const listaTipos = isSaida ? CONDICOES_PAGAMENTO : TIPOS_ENTRADA;
-  const categoriaAtualInfo =
-    NATUREZAS_DESPESA.find((c) => c.id === categoriaBem) ||
-    NATUREZAS_DESPESA[0];
-  const fotoExibida =
-    novoReciboUri || (!removerReciboMarcado ? reciboAtualUrl : null);
+  const busy = saving || deleting;
+  const isExpense = item?.tipoMovimento === "saida";
+  const typeOptions = isExpense ? PAYMENT_TERMS : INCOME_TYPES;
+  const currentCategoryInfo =
+    EXPENSE_NATURES.find((c) => c.id === expenseNature) ||
+    EXPENSE_NATURES[0];
+  const displayedPhoto =
+    newReceiptUri || (!removeReceiptMarked ? currentReceiptUrl : null);
 
   return (
     <KeyboardAvoidingView
@@ -635,27 +635,27 @@ export default function EditarRegistro() {
       >
         <TouchableOpacity
           style={[styles.field, { backgroundColor: card }]}
-          onPress={() => !ocupado && setModalTipo(true)}
+          onPress={() => !busy && setTypeModalOpen(true)}
           activeOpacity={0.8}
-          disabled={ocupado}
+          disabled={busy}
         >
           <Text style={[styles.label, { color: muted }]}>
-            {isSaida ? "Condição de pagamento" : "Tipo"}
+            {isExpense ? "Condição de pagamento" : "Tipo"}
           </Text>
           <View style={styles.fieldRow}>
             <Text
-              style={[styles.input, { color: tipo ? text : muted, flex: 1 }]}
+              style={[styles.input, { color: type ? text : muted, flex: 1 }]}
             >
-              {tipo ||
-                (isSaida
+              {type ||
+                (isExpense
                   ? "Selecione À vista ou Parcelado"
                   : "Selecione o tipo")}
             </Text>
-            <Ionicons name="chevron-down" size={18} color={muted} />
+            <ChevronDown size={18} color={muted} strokeWidth={1.75} />
           </View>
         </TouchableOpacity>
 
-        {isSaida && (
+        {isExpense && (
           <View style={[styles.field, { backgroundColor: card }]}>
             <Text style={[styles.label, { color: muted }]}>
               Natureza da despesa
@@ -666,8 +666,8 @@ export default function EditarRegistro() {
                 { backgroundColor: surface, marginTop: 2, marginBottom: 8 },
               ]}
             >
-              {NATUREZAS_DESPESA.map((cat) => {
-                const ativo = categoriaBem === cat.id;
+              {EXPENSE_NATURES.map((cat) => {
+                const ativo = expenseNature === cat.id;
                 return (
                   <TouchableOpacity
                     key={cat.id}
@@ -675,8 +675,8 @@ export default function EditarRegistro() {
                       styles.segmentBtn,
                       ativo && { backgroundColor: principal },
                     ]}
-                    onPress={() => !ocupado && setCategoriaBem(cat.id)}
-                    disabled={ocupado}
+                    onPress={() => !busy && setExpenseNature(cat.id)}
+                    disabled={busy}
                     activeOpacity={0.8}
                   >
                     <AppText
@@ -695,35 +695,35 @@ export default function EditarRegistro() {
             </View>
             <AppText
               variant="regular"
-              style={[styles.categoriaExplicacaoTexto, { color: muted }]}
+              style={[styles.categoryExplanationText, { color: muted }]}
             >
               <AppText variant="bold" style={{ color: text }}>
-                {categoriaAtualInfo.label}:
+                {currentCategoryInfo.label}:
               </AppText>{" "}
-              {categoriaAtualInfo.descricao}
+              {currentCategoryInfo.descricao}
             </AppText>
           </View>
         )}
 
         <TouchableOpacity
           style={[styles.field, { backgroundColor: card }]}
-          onPress={() => !ocupado && setShowDate(true)}
+          onPress={() => !busy && setShowDate(true)}
           activeOpacity={0.8}
-          disabled={ocupado}
+          disabled={busy}
         >
           <Text style={[styles.label, { color: muted }]}>Data</Text>
           <Text style={[styles.input, { color: text }]}>
-            {formatarData(data)}
+            {formatDate(date)}
           </Text>
         </TouchableOpacity>
 
         {showDate && (
           <DateTimePicker
-            value={data}
+            value={date}
             mode="date"
             maximumDate={item?.veioDaProjecao ? new Date() : undefined}
             display={Platform.OS === "ios" ? "spinner" : "default"}
-            onChange={onChangeData}
+            onChange={onChangeDate}
           />
         )}
 
@@ -738,12 +738,12 @@ export default function EditarRegistro() {
           </TouchableOpacity>
         ) : null}
 
-        {isSaida && (
+        {isExpense && (
           <TouchableOpacity
             style={[styles.field, { backgroundColor: card }]}
-            onPress={() => !ocupado && setModalMinisterio(true)}
+            onPress={() => !busy && setMinistryModalOpen(true)}
             activeOpacity={0.8}
-            disabled={ocupado}
+            disabled={busy}
           >
             <Text style={[styles.label, { color: muted }]}>
               Ministério (opcional)
@@ -752,12 +752,12 @@ export default function EditarRegistro() {
               <Text
                 style={[
                   styles.input,
-                  { color: ministerio ? text : muted, flex: 1 },
+                  { color: ministry ? text : muted, flex: 1 },
                 ]}
               >
-                {ministerio || "Selecione o ministério"}
+                {ministry || "Selecione o ministério"}
               </Text>
-              <Ionicons name="chevron-down" size={18} color={muted} />
+              <ChevronDown size={18} color={muted} strokeWidth={1.75} />
             </View>
           </TouchableOpacity>
         )}
@@ -766,11 +766,11 @@ export default function EditarRegistro() {
           <Text style={[styles.label, { color: muted }]}>Descrição</Text>
           <TextInput
             style={[styles.input, { color: text }]}
-            value={descricao}
-            onChangeText={setDescricao}
+            value={description}
+            onChangeText={setDescription}
             placeholder="Descrição"
             placeholderTextColor={placeholder}
-            editable={!ocupado}
+            editable={!busy}
           />
         </View>
 
@@ -778,50 +778,50 @@ export default function EditarRegistro() {
           <Text style={[styles.label, { color: muted }]}>Valor total</Text>
           <TextInput
             style={[styles.input, { color: text }]}
-            value={valorTotal}
-            onChangeText={setValorTotal}
+            value={totalAmount}
+            onChangeText={setTotalAmount}
             keyboardType="decimal-pad"
             placeholder="0,00"
             placeholderTextColor={placeholder}
-            editable={!ocupado}
+            editable={!busy}
           />
         </View>
 
-        {isSaida && (
+        {isExpense && (
           <View style={[styles.field, { backgroundColor: card }]}>
             <Text style={[styles.label, { color: muted }]}>
               Comprovante / Recibo (opcional)
             </Text>
-            <View style={styles.reciboContainer}>
-              {fotoExibida ? (
-                <View style={styles.reciboPreviewRow}>
+            <View style={styles.receiptContainer}>
+              {displayedPhoto ? (
+                <View style={styles.receiptPreviewRow}>
                   <Image
-                    source={{ uri: fotoExibida }}
-                    style={styles.reciboMini}
+                    source={{ uri: displayedPhoto }}
+                    style={styles.receiptThumbnail}
                   />
                   <View style={{ flex: 1, gap: 6 }}>
                     <TouchableOpacity
-                      onPress={escolherDaGaleria}
-                      disabled={ocupado}
+                      onPress={pickFromGallery}
+                      disabled={busy}
                     >
                       <AppText
                         variant="medium"
-                        style={[styles.reciboAcaoText, { color: principal }]}
+                        style={[styles.receiptActionText, { color: principal }]}
                       >
                         Trocar foto
                       </AppText>
                     </TouchableOpacity>
                     <TouchableOpacity
                       onPress={() => {
-                        setNovoReciboUri(null);
-                        setRemoverReciboMarcado(true);
+                        setNewReceiptUri(null);
+                        setRemoveReceiptMarked(true);
                       }}
-                      disabled={ocupado}
+                      disabled={busy}
                     >
                       <AppText
                         variant="medium"
                         style={[
-                          styles.reciboAcaoText,
+                          styles.receiptActionText,
                           { color: deleteTextColor },
                         ]}
                       >
@@ -832,14 +832,14 @@ export default function EditarRegistro() {
                 </View>
               ) : (
                 <TouchableOpacity
-                  style={[styles.uploadBtn, { borderColor: muted }]}
-                  onPress={escolherDaGaleria}
-                  disabled={ocupado}
+                  style={[styles.uploadButton, { borderColor: muted }]}
+                  onPress={pickFromGallery}
+                  disabled={busy}
                 >
-                  <Ionicons
-                    name="camera-outline"
+                  <Camera
                     size={20}
                     color={principal}
+                   strokeWidth={1.75}
                   />
                   <AppText
                     variant="medium"
@@ -860,56 +860,56 @@ export default function EditarRegistro() {
               styles.input,
               { color: text, minHeight: 80, textAlignVertical: "top" },
             ]}
-            value={observacao}
-            onChangeText={setObservacao}
+            value={notes}
+            onChangeText={setNotes}
             multiline
             placeholder="Opcional"
             placeholderTextColor={placeholder}
-            editable={!ocupado}
+            editable={!busy}
           />
         </View>
 
         <TouchableOpacity
           style={[
-            styles.saveBtn,
+            styles.saveButton,
             { backgroundColor: principal },
-            ocupado && { opacity: 0.7 },
+            busy && { opacity: 0.7 },
           ]}
-          onPress={salvar}
-          disabled={ocupado}
+          onPress={saveRecord}
+          disabled={busy}
         >
           <Text style={styles.saveText}>
-            {salvando ? "Salvando..." : "Salvar alterações"}
+            {saving ? "Salvando..." : "Salvar alterações"}
           </Text>
         </TouchableOpacity>
 
         <TouchableOpacity
           style={[
-            styles.deleteBtn,
+            styles.deleteButton,
             {
               backgroundColor: deleteBg,
               borderColor: deleteBorder,
             },
-            ocupado && { opacity: 0.7 },
+            busy && { opacity: 0.7 },
           ]}
-          onPress={confirmarExcluir}
-          disabled={ocupado}
+          onPress={confirmDelete}
+          disabled={busy}
         >
           <Text style={[styles.deleteText, { color: deleteTextColor }]}>
-            {excluindo ? "Excluindo..." : "Excluir registro"}
+            {deleting ? "Excluindo..." : "Excluir registro"}
           </Text>
         </TouchableOpacity>
       </ScrollView>
 
       <Modal
-        visible={modalTipo}
+        visible={typeModalOpen}
         transparent
         animationType="fade"
-        onRequestClose={() => setModalTipo(false)}
+        onRequestClose={() => setTypeModalOpen(false)}
       >
         <Pressable
           style={styles.modalOverlay}
-          onPress={() => setModalTipo(false)}
+          onPress={() => setTypeModalOpen(false)}
         >
           <Pressable
             style={[styles.modalCard, { backgroundColor: card }]}
@@ -919,7 +919,7 @@ export default function EditarRegistro() {
               variant="bold"
               style={[styles.modalTitle, { color: text }]}
             >
-              {isSaida ? "Condição de pagamento" : "Tipo"}
+              {isExpense ? "Condição de pagamento" : "Tipo"}
             </AppText>
             <ScrollView
               style={styles.modalList}
@@ -928,9 +928,9 @@ export default function EditarRegistro() {
               keyboardShouldPersistTaps="handled"
               nestedScrollEnabled
             >
-              {listaTipos.map((itemTipo, index) => {
-                const ativo = tipo === itemTipo.id;
-                const ultimo = index === listaTipos.length - 1;
+              {typeOptions.map((itemTipo, index) => {
+                const ativo = type === itemTipo.id;
+                const ultimo = index === typeOptions.length - 1;
                 return (
                   <TouchableOpacity
                     key={itemTipo.id}
@@ -942,8 +942,8 @@ export default function EditarRegistro() {
                       },
                     ]}
                     onPress={() => {
-                      setTipo(itemTipo.id);
-                      setModalTipo(false);
+                      setType(itemTipo.id);
+                      setTypeModalOpen(false);
                     }}
                   >
                     <View style={styles.modalItemLeft}>
@@ -956,14 +956,14 @@ export default function EditarRegistro() {
                       {!!itemTipo.exemplo && (
                         <AppText
                           variant="regular"
-                          style={[styles.modalItemExemplo, { color: muted }]}
+                          style={[styles.modalItemExample, { color: muted }]}
                         >
                           {itemTipo.exemplo}
                         </AppText>
                       )}
                     </View>
                     {ativo && (
-                      <Ionicons name="checkmark" size={18} color={principal} />
+                      <Check size={18} color={principal} strokeWidth={1.75} />
                     )}
                   </TouchableOpacity>
                 );
@@ -974,14 +974,14 @@ export default function EditarRegistro() {
       </Modal>
 
       <Modal
-        visible={modalMinisterio}
+        visible={ministryModalOpen}
         transparent
         animationType="fade"
-        onRequestClose={() => setModalMinisterio(false)}
+        onRequestClose={() => setMinistryModalOpen(false)}
       >
         <Pressable
           style={styles.modalOverlay}
-          onPress={() => setModalMinisterio(false)}
+          onPress={() => setMinistryModalOpen(false)}
         >
           <Pressable
             style={[styles.modalCard, { backgroundColor: card }]}
@@ -1009,8 +1009,8 @@ export default function EditarRegistro() {
                   },
                 ]}
                 onPress={() => {
-                  setMinisterio("");
-                  setModalMinisterio(false);
+                  setMinistry("");
+                  setMinistryModalOpen(false);
                 }}
               >
                 <AppText
@@ -1019,14 +1019,14 @@ export default function EditarRegistro() {
                 >
                   Nenhum
                 </AppText>
-                {!ministerio && (
-                  <Ionicons name="checkmark" size={18} color={principal} />
+                {!ministry && (
+                  <Check size={18} color={principal} strokeWidth={1.75} />
                 )}
               </TouchableOpacity>
 
-              {(MINISTERIOS || []).map((m, index) => {
-                const ativo = ministerio === m;
-                const ultimo = index === (MINISTERIOS || []).length - 1;
+              {(MINISTRIES || []).map((m, index) => {
+                const ativo = ministry === m;
+                const ultimo = index === (MINISTRIES || []).length - 1;
                 return (
                   <TouchableOpacity
                     key={m}
@@ -1038,8 +1038,8 @@ export default function EditarRegistro() {
                       },
                     ]}
                     onPress={() => {
-                      setMinisterio(m);
-                      setModalMinisterio(false);
+                      setMinistry(m);
+                      setMinistryModalOpen(false);
                     }}
                   >
                     <AppText
@@ -1049,7 +1049,7 @@ export default function EditarRegistro() {
                       {m}
                     </AppText>
                     {ativo && (
-                      <Ionicons name="checkmark" size={18} color={principal} />
+                      <Check size={18} color={principal} strokeWidth={1.75} />
                     )}
                   </TouchableOpacity>
                 );
@@ -1106,14 +1106,14 @@ const styles = StyleSheet.create({
   segmentText: {
     fontSize: 13,
   },
-  categoriaExplicacaoTexto: {
+  categoryExplanationText: {
     fontSize: 12,
     lineHeight: 16,
   },
-  reciboContainer: {
+  receiptContainer: {
     marginTop: 2,
   },
-  uploadBtn: {
+  uploadButton: {
     height: 46,
     borderRadius: 12,
     borderWidth: 1,
@@ -1126,19 +1126,19 @@ const styles = StyleSheet.create({
   uploadText: {
     fontSize: 13.5,
   },
-  reciboPreviewRow: {
+  receiptPreviewRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
     marginTop: 2,
   },
-  reciboMini: {
+  receiptThumbnail: {
     width: 48,
     height: 60,
     borderRadius: 8,
     backgroundColor: "#eee",
   },
-  reciboAcaoText: {
+  receiptActionText: {
     fontSize: 13,
   },
   dateOk: {
@@ -1151,7 +1151,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontFamily: "Roboto-Medium",
   },
-  saveBtn: {
+  saveButton: {
     height: 52,
     borderRadius: 16,
     alignItems: "center",
@@ -1163,7 +1163,7 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontFamily: "Roboto-Bold",
   },
-  deleteBtn: {
+  deleteButton: {
     height: 52,
     borderRadius: 16,
     alignItems: "center",
@@ -1214,7 +1214,7 @@ const styles = StyleSheet.create({
   modalItemText: {
     fontSize: 15,
   },
-  modalItemExemplo: {
+  modalItemExample: {
     marginTop: 3,
     fontSize: 12,
     lineHeight: 16,
