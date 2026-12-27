@@ -495,7 +495,7 @@ export default function MenuScreen() {
                   )}
                 </View>
 
-                {exclusaoAgendada ? (
+                {exclusaoAgendada && (
                   <>
                     <AppText
                       variant="regular"
@@ -522,15 +522,6 @@ export default function MenuScreen() {
                       </AppText>
                     </TouchableOpacity>
                   </>
-                ) : (
-                  <AppText
-                    variant="regular"
-                    style={[styles.desc, { color: muted }]}
-                  >
-                    A igreja será excluída em 7 dias. Até lá você pode
-                    cancelar a exclusão. Depois dessa data, todos os dados da
-                    igreja serão apagados do servidor.
-                  </AppText>
                 )}
               </>
             )}
