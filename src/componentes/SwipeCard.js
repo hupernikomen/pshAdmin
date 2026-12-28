@@ -3,6 +3,7 @@ import {
   View,
   StyleSheet,
   Animated,
+  Easing,
   PanResponder,
   TouchableOpacity,
   Pressable,
@@ -26,6 +27,11 @@ if (
 
 const ACTION_WIDTH = 64;
 const OPEN_THRESHOLD = 40;
+// Duração única de abrir/fechar (card + ícone): um só movimento.
+// Timing com easing (sem overshoot) em vez de spring: o spring
+// ultrapassava o alvo e voltava, e como `marginRight` é layout
+// (driver JS), cada correção de layout aparecia como tremor.
+const OPEN_ANIM_DURATION = 280;
 
 export default function SwipeCard({
   // Ícone Lucide (componente, não string): ex. icon={Wallet}.
@@ -76,7 +82,8 @@ export default function SwipeCard({
   useEffect(() => {
     Animated.timing(expandAnim, {
       toValue: expanded && expandOnPress ? 1 : 0,
-      duration: 220,
+      // Mesma duração do card: ícone e card se movem juntos.
+      duration: OPEN_ANIM_DURATION,
       useNativeDriver: false,
     }).start();
   }, [expanded, expandOnPress, expandAnim]);
@@ -85,23 +92,23 @@ export default function SwipeCard({
     // Fechado pelo pai (ex.: outro card aberto): recolhe o texto
     // junto, para o card não ficar fechado com o ícone escondido.
     if (!open && expandOnPress) setExpanded(false);
-    Animated.spring(openAnim, {
+    Animated.timing(openAnim, {
       toValue: open && maxOpen > 0 ? maxOpen : 0,
+      duration: OPEN_ANIM_DURATION,
+      easing: Easing.out(Easing.cubic),
       // marginRight é layout: sem native driver.
       useNativeDriver: false,
-      friction: 9,
-      tension: 80,
     }).start();
   }, [open, maxOpen, openAnim, expandOnPress]);
 
   function closeCard() {
     onOpenChange?.(false);
     if (expandOnPress) setExpanded(false);
-    Animated.spring(openAnim, {
+    Animated.timing(openAnim, {
       toValue: 0,
+      duration: OPEN_ANIM_DURATION,
+      easing: Easing.out(Easing.cubic),
       useNativeDriver: false,
-      friction: 9,
-      tension: 80,
     }).start();
   }
 
@@ -111,11 +118,11 @@ export default function SwipeCard({
       return;
     }
     onOpenChange?.(true);
-    Animated.spring(openAnim, {
+    Animated.timing(openAnim, {
       toValue: maxOpen,
+      duration: OPEN_ANIM_DURATION,
+      easing: Easing.out(Easing.cubic),
       useNativeDriver: false,
-      friction: 9,
-      tension: 80,
     }).start();
   }
 
