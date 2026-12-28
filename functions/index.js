@@ -25,7 +25,7 @@
 // e com `external_reference` (igreja) presente. E não processa o
 // mesmo pagamento duas vezes (idempotência por `ultimoPagamentoId`).
 //
-// CORREÇÃO 4 — Liberação de relatórios só no servidor + endpoints de Pix
+// CORREÇÃO 4 — Pagamento único para remover os anúncios, só no servidor
 // ------------------------------------------------------------------------
 // ANTES: a liberação do relatório era feita pelo próprio celular
 // (`salvarLiberacaoRelatorioNaIgreja`, no app, gravava
@@ -34,20 +34,24 @@
 // que não existiam no backend — e a URL do backend vinha de uma
 // variável de ambiente Expo que não existe num app React Native CLI.
 //
-// DEPOIS:
+// DEPOIS (28 Dez 2026 — NÃO EXISTE MAIS PLANO; premium é para sempre):
 // - Nova função `mercadoPagoPagamentos` com os endpoints que o app já
 //   esperava: `POST /criar-pix` (cria o pagamento Pix no Mercado Pago
 //   e devolve `paymentId`, `qrCode`, `qrCodeBase64` e `status`) e
 //   `GET /status-pix/:paymentId` (consulta o status real do pagamento).
-//   O preço (R$ 1,00) e os dias liberados (15) são definidos AQUI, no
-//   servidor — o valor enviado pelo app é ignorado, para ninguém
-//   conseguir gerar um Pix de R$ 0,01 e liberar o relatório.
-// - O webhook passa a liberar também o relatório quando o pagamento
-//   for do plano `RELATORIO_15_DIAS`: estende `relatorioExpiraEm` a
-//   partir da expiração atual (se ainda estiver no futuro) ou de
-//   agora, e grava `ultimoPagamentoRelatorioEm` e
-//   `valorUltimoPagamentoRelatorio`. A liberação premium (MENSAL/ANUAL)
-//   continua exatamente como antes.
+//   O preço (R$ 14,90) é definido AQUI, no servidor — o valor enviado
+//   pelo app é ignorado, para ninguém conseguir gerar um Pix de
+//   R$ 0,01 e remover os anúncios.
+// - O pagamento é ÚNICO (R$ 14,90, uma só vez, sem mensalidade e sem
+//   renovação). O webhook, ao confirmar o pagamento aprovado do tipo
+//   `REMOVER_ANUNCIOS`, grava SÓ `isPremium: true` no documento da
+//   igreja — sem data de expiração, sem prazo. Os nomes antigos
+//   (`RELATORIO_15_DIAS`, `REMOVER_ANUNCIOS_15_DIAS`) ainda são
+//   aceitos por compatibilidade com Pix gerados antes da troca, mas
+//   liberam o mesmo premium para sempre (e com o preço novo: um Pix
+//   antigo de R$ 1,00 não libera nada). Os planos MENSAL/ANUAL foram
+//   removidos. O webhook grava ainda `ultimoPagamentoPremiumEm` e
+//   `valorUltimoPagamentoPremium` como registro do pagamento.
 // - O app não grava mais nenhum campo de liberação no Firestore.
 //
 // PASSOS QUE SÓ VOCÊ PODE FAZER (o código sozinho não basta):
@@ -63,9 +67,9 @@
 //   3. Confirmar no painel do Mercado Pago Developers → Webhooks que
 //      a URL de notificações continua sendo a do webhook abaixo
 //      (a mesma de antes — ela não mudou).
-//   4. Testar: gerar um Pix de R$ 1,00 pelo app, pagar, e conferir
-//      no log (`firebase functions:log`) se o webhook liberou o
-//      relatório e se a tela de pagamento mostra a confirmação.
+//   4. Testar: gerar um Pix de R$ 14,90 pelo app, pagar, e conferir
+//      no log (`firebase functions:log`) se o webhook marcou
+//      `isPremium: true` e se a tela de pagamento mostra a confirmação.
 
 // CORREÇÃO 9 — Exclusão de igreja só no servidor, completa e nunca na leitura
 // ---------------------------------------------------------------------------
@@ -131,45 +135,6 @@
 //     o que foi apagado. Ou chame a função `excluirIgreja` direto
 //     com a igreja de teste (só um admin dela consegue).
 //
-// NOVA FUNCIONALIDADE — Exclusão por inatividade (21 dias)
-// --------------------------------------------------------
-// A varredura diária `limpezaIgrejasExcluidas` também exclui igrejas
-// sem nenhuma movimentação há mais de DIAS_INATIVIDADE_EXCLUSAO dias
-// (abaixo), usando a mesma rotina `excluirIgrejaCompleta` (lotes,
-// auditoria em `auditoriaExclusoes`, motivo "inatividade_21_dias").
-// "Movimentação" é o registro mais recente da igreja em `registros`
-// (maior entre `createdAt`/`data`/`reg`); se a igreja não tiver
-// nenhum registro, vale a data de criação dela — ou seja, uma igreja
-// recém-criada tem 21 dias de carência. Igrejas com exclusão já
-// agendada (`exclusaoPrevistaEm`) seguem o caminho que já existe e
-// não passam pela regra de inatividade.
-// Os 90 dias grátis de relatórios NÃO protegem contra a exclusão:
-// uma igreja inativa dentro do período grátis é excluída mesmo
-// assim. A ÚNICA exceção é pagamento com os dias contando
-// (`relatorioExpiraEm` no futuro com `ultimoPagamentoRelatorioEm`/
-// `valorUltimoPagamentoRelatorio`, ou premium ativo com
-// `dataExpiracaoPremium` no futuro): nesse caso a exclusão espera
-// só até o fim do pagamento e acontece na próxima varredura, pois
-// a inatividade já passa de 21 dias. Acesso vitalício (flags
-// `acessoVitalicio`/`vitalicio`/`relatorioVitalicio`, ou
-// `relatorioExpiraEm` explicitamente `null`) NUNCA é excluído.
-// O prazo de 21 dias NÃO tem controle no app (`src/constants/appConfig.js`):
-// a ÚNICA fonte do prazo é a constante DIAS_INATIVIDADE_EXCLUSAO
-// abaixo, no servidor, onde a exclusão é executada. O aviso na
-// criação da igreja (tela de Configurações) mostra a regra em texto
-// direto ("21 dias"). Se o prazo aqui mudar um dia, o texto do aviso
-// precisa ser atualizado junto.
-// O usuário é avisado na criação da igreja (tela de Configurações).
-//
-// TESTE SEM APAGAR UMA IGREJA DE VERDADE:
-//   - Crie uma igreja de teste e não faça nenhuma movimentação nela:
-//     o log da varredura diária vai mostrar que ela seria excluída
-//     por inatividade (veja o passo a passo no fim deste arquivo e
-//     no relatório da entrega). Para testar a exclusão de fato sem
-//     esperar 21 dias, mude DIAS_INATIVIDADE_EXCLUSAO para 0 (zero)
-//     temporariamente, publique, force a execução e volte o valor
-//     para 21 antes de publicar de novo — só com igrejas de teste.
-
 const crypto = require("crypto");
 const { onRequest } = require("firebase-functions/v2/https");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
@@ -185,36 +150,17 @@ const db = admin.firestore();
 const mpAccessToken = defineSecret("MP_ACCESS_TOKEN");
 const mpWebhookSecret = defineSecret("MP_WEBHOOK_SECRET");
 
-// Preço e duração do pacote de relatórios — definidos NO SERVIDOR.
-// Têm que ser iguais aos de `src/constants/appConfig.js` (PLAN_CONFIG):
-//   VALOR_RELATORIO_PIX = 1.0 e DIAS_LIBERACAO_RELATORIO = 15.
-// O valor e os dias enviados pelo app são ignorados.
-const VALOR_RELATORIO_PIX = 1.0;
-const DIAS_LIBERACAO_RELATORIO = 15;
-const MS_POR_DIA = 24 * 60 * 60 * 1000;
-
-// Exclusão por inatividade (nova funcionalidade): igrejas sem nenhuma
-// movimentação por este prazo são excluídas pela varredura diária.
-// É a ÚNICA fonte do prazo (não existe constante equivalente no
-// appConfig — o servidor não lê o appConfig e o aviso na criação da
-// igreja mostra "21 dias" em texto direto). Se mudar o prazo aqui,
-// atualize o texto do aviso em `src/screens/Settings.js` junto.
-const DIAS_INATIVIDADE_EXCLUSAO = 21;
+// Preço do pagamento único para remover os anúncios — definido NO
+// SERVIDOR. Tem que ser igual ao de `src/constants/appConfig.js`
+// (APP_CONFIG): VALOR_PREMIUM_PIX = 14.9. O valor enviado pelo app
+// é ignorado.
+const VALOR_PREMIUM_PIX = 14.9;
 
 // URL pública do webhook (a mesma configurada em
 // Mercado Pago Developers → Webhooks). Os pagamentos criados aqui
 // carregam essa URL, para o Mercado Pago avisar o webhook quando
 // o Pix for pago.
 const MP_WEBHOOK_URL = "https://mercadopagowebhook-3k7ecdoztq-uc.a.run.app";
-
-// Converte número, Date ou Timestamp do Firestore para milissegundos.
-function paraMs(valor) {
-  if (!valor) return 0;
-  if (typeof valor === "number") return valor;
-  if (typeof valor.toMillis === "function") return valor.toMillis();
-  const n = Number(valor);
-  return Number.isFinite(n) ? n : 0;
-}
 
 // ---------------------------------------------------------------------------
 // Exclusão de igreja — SÓ no servidor (correção 9).
@@ -274,15 +220,12 @@ async function apagarColecaoPorIgreja(nomeColecao, igrejaId) {
 // função agendada e pela exclusão manual — nunca pelo app direto.
 //   solicitadoPor: uid de quem pediu (ou o `exclusaoSolicitadaPor`
 //     gravado no agendamento) — só para a auditoria.
-//   motivo: "exclusao_agendada_vencida", "manual" ou "inatividade_21_dias".
-//   ultimaMovimentacaoEm: ms da última movimentação (só no motivo de
-//     inatividade) — vai para a auditoria, para saber por que a igreja
-//     foi considerada inativa.
+//   motivo: "exclusao_agendada_vencida" ou "manual".
 // É idempotente: se a igreja já não existir e não restar nenhum
 // documento dela, devolve `jaExcluida: true` sem apagar nada e sem
 // gravar outra auditoria. Se uma execução anterior parou no meio, a
 // próxima retoma e apaga o que restou.
-async function excluirIgrejaCompleta(igrejaId, { solicitadoPor = null, motivo = "manual", ultimaMovimentacaoEm = null } = {}) {
+async function excluirIgrejaCompleta(igrejaId, { solicitadoPor = null, motivo = "manual" } = {}) {
   if (!igrejaId) {
     throw new Error("Igreja não identificada.");
   }
@@ -341,7 +284,6 @@ async function excluirIgrejaCompleta(igrejaId, { solicitadoPor = null, motivo = 
     solicitadoPor: solicitadoPor || null,
     motivo,
     excluidaEm: Date.now(),
-    ultimaMovimentacaoEm: ultimaMovimentacaoEm || null,
     contagemPorColecao,
     totalExcluidos,
   });
@@ -460,13 +402,13 @@ exports.mercadoPagoPagamentos = onRequest(
   }
 );
 
-// POST /criar-pix — cria um pagamento Pix de R$ 1,00 para 15 dias de relatórios.
+// POST /criar-pix — cria um pagamento Pix único de R$ 14,90 para remover os anúncios para sempre.
 // Corpo aceito (o que o app envia): transaction_amount, description, email,
-// external_reference (id da igreja) e metadata { igreja_id, plano, dias_liberados }.
+// external_reference (id da igreja) e metadata { igreja_id, plano }.
 // O valor e os dias são definidos pelo SERVIDOR; o que vem do app é ignorado.
 async function criarPagamentoPix(req, res, token) {
   const corpo = req.body || {};
-  const plano = corpo?.metadata?.plano || corpo?.plano || "RELATORIO_15_DIAS";
+  const plano = corpo?.metadata?.plano || corpo?.plano || "REMOVER_ANUNCIOS";
   const igrejaId =
     corpo?.external_reference || corpo?.metadata?.igreja_id || "";
   const email =
@@ -476,10 +418,16 @@ async function criarPagamentoPix(req, res, token) {
   const descricao =
     typeof corpo?.description === "string" && corpo.description.trim()
       ? corpo.description.trim()
-      : "Relatórios (15 dias) - Igreja";
+      : "Remover anúncios para sempre - Igreja";
 
-  if (plano !== "RELATORIO_15_DIAS") {
-    return res.status(400).json({ erro: "Plano não suportado." });
+  // Aceita o nome novo e os antigos (Pix gerados antes da troca, ou app
+  // antigo ainda instalado, continuam valendo).
+  if (
+    plano !== "REMOVER_ANUNCIOS" &&
+    plano !== "REMOVER_ANUNCIOS_15_DIAS" &&
+    plano !== "RELATORIO_15_DIAS"
+  ) {
+    return res.status(400).json({ erro: "Tipo de pagamento não suportado." });
   }
 
   if (!igrejaId) {
@@ -488,10 +436,10 @@ async function criarPagamentoPix(req, res, token) {
 
   if (
     corpo?.transaction_amount !== undefined &&
-    Number(corpo.transaction_amount) !== VALOR_RELATORIO_PIX
+    Number(corpo.transaction_amount) !== VALOR_PREMIUM_PIX
   ) {
     console.warn(
-      `criar-pix: valor enviado pelo app (${corpo.transaction_amount}) difere do preço do servidor (${VALOR_RELATORIO_PIX}). Usando o preço do servidor.`
+      `criar-pix: valor enviado pelo app (${corpo.transaction_amount}) difere do preço do servidor (${VALOR_PREMIUM_PIX}). Usando o preço do servidor.`
     );
   }
 
@@ -511,7 +459,7 @@ async function criarPagamentoPix(req, res, token) {
         "X-Idempotency-Key": chaveIdempotencia,
       },
       body: JSON.stringify({
-        transaction_amount: VALOR_RELATORIO_PIX,
+        transaction_amount: VALOR_PREMIUM_PIX,
         description: descricao,
         payment_method_id: "pix",
         payer: { email },
@@ -519,8 +467,7 @@ async function criarPagamentoPix(req, res, token) {
         notification_url: MP_WEBHOOK_URL,
         metadata: {
           igreja_id: String(igrejaId),
-          plano: "RELATORIO_15_DIAS",
-          dias_liberados: DIAS_LIBERACAO_RELATORIO,
+          plano: "REMOVER_ANUNCIOS",
         },
       }),
     });
@@ -662,7 +609,7 @@ exports.mercadoPagoWebhook = onRequest(
         }
 
         const igrejaId = paymentData.external_reference || paymentData.metadata?.igreja_id;
-        const plano = paymentData.metadata?.plano || "MENSAL";
+        const plano = paymentData.metadata?.plano || "";
 
         if (!igrejaId) {
           console.warn(`Pagamento ${paymentId} aprovado, mas sem igreja identificada.`);
@@ -679,64 +626,45 @@ exports.mercadoPagoWebhook = onRequest(
           return res.status(200).send("OK");
         }
 
-        // 4. Liberação conforme o plano — SÓ no servidor.
-        if (plano === "RELATORIO_15_DIAS") {
-          // Pacote de relatórios: exige o valor cheio (R$ 1,00) e libera
-          // os dias informados, limitados a 15 (o valor gravado pelo
-          // criar-pix é sempre 15; o limite impede que um metadata
-          // adulterado libere mais dias do que o pacote permite).
-          if (paymentData.transaction_amount < VALOR_RELATORIO_PIX) {
+        // 4. Liberação — SÓ no servidor. Não existe mais plano: o
+        // único pagamento é o único de R$ 14,90 para remover os
+        // anúncios para sempre (`REMOVER_ANUNCIOS`; os nomes antigos
+        // `RELATORIO_15_DIAS` e `REMOVER_ANUNCIOS_15_DIAS` ainda são
+        // aceitos por compatibilidade com Pix gerados antes da troca,
+        // mas liberam o mesmo premium para sempre — e com o preço
+        // novo). Exige o valor cheio (R$ 14,90) e grava SÓ
+        // `isPremium: true` — sem data de expiração.
+        if (
+          plano === "REMOVER_ANUNCIOS" ||
+          plano === "REMOVER_ANUNCIOS_15_DIAS" ||
+          plano === "RELATORIO_15_DIAS"
+        ) {
+          if (paymentData.transaction_amount < VALOR_PREMIUM_PIX) {
             console.warn(
-              `Pagamento ${paymentId} do plano de relatório com valor abaixo de R$ ${VALOR_RELATORIO_PIX.toFixed(2)} — nada a liberar.`
+              `Pagamento ${paymentId} de remoção de anúncios com valor abaixo de R$ ${VALOR_PREMIUM_PIX.toFixed(2)} — nada a liberar.`
             );
             return res.status(200).send("OK");
           }
 
-          const dias = Math.min(
-            Math.max(
-              Number(paymentData.metadata?.dias_liberados) ||
-                DIAS_LIBERACAO_RELATORIO,
-              1
-            ),
-            DIAS_LIBERACAO_RELATORIO
-          );
-
-          // Estende a partir da expiração atual, se ainda estiver no
-          // futuro (renovação não encurta o prazo), ou de agora.
-          const expiraAtualMs = paraMs(igrejaSnap.data()?.relatorioExpiraEm);
-          const baseMs = Math.max(expiraAtualMs, Date.now());
-          const novaExpiracaoRelatorio = baseMs + dias * MS_POR_DIA;
-
           await igrejaRef.update({
-            relatorioExpiraEm: novaExpiracaoRelatorio,
-            ultimoPagamentoRelatorioEm: Date.now(),
-            valorUltimoPagamentoRelatorio: paymentData.transaction_amount,
+            isPremium: true,
+            ultimoPagamentoPremiumEm: Date.now(),
+            valorUltimoPagamentoPremium: paymentData.transaction_amount,
             ultimoPagamentoId: String(paymentId),
             ultimoPagamentoEm: Date.now(),
             updatedAt: Date.now(),
           });
 
           console.log(
-            `Sucesso: Relatório liberado por ${dias} dias para a igreja ${igrejaId} (Pagamento ${paymentId}).`
+            `Sucesso: Anúncios removidos para sempre para a igreja ${igrejaId} (Pagamento ${paymentId}).`
           );
         } else {
-          // Plano premium (MENSAL = 30 dias, ANUAL = 365 dias) — igual a antes.
-          const agora = new Date();
-          if (plano === "ANUAL") {
-            agora.setDate(agora.getDate() + 365);
-          } else {
-            agora.setDate(agora.getDate() + 30);
-          }
-          const novaExpiracao = agora.getTime();
-
-          await igrejaRef.update({
-            isPremium: true,
-            dataExpiracaoPremium: novaExpiracao,
-            ultimoPagamentoId: String(paymentId),
-            ultimoPagamentoEm: Date.now(),
-          });
-
-          console.log(`Sucesso: Igreja ${igrejaId} liberada (Plano ${plano}, Pagamento ${paymentId}).`);
+          // Pagamento de outro tipo (ex.: criado fora do app, sem o
+          // identificador `REMOVER_ANUNCIOS`): não libera nada.
+          console.warn(
+            `Pagamento ${paymentId} aprovado com tipo "${plano}" — sem liberação (só REMOVER_ANUNCIOS libera).`
+          );
+          return res.status(200).send("OK");
         }
       } catch (error) {
         console.error("Erro ao processar webhook do Mercado Pago:", error);
@@ -750,215 +678,22 @@ exports.mercadoPagoWebhook = onRequest(
 );
 
 // ---------------------------------------------------------------------------
-// Exclusão por inatividade — NOVA FUNCIONALIDADE (correção 9).
-// ---------------------------------------------------------------------------
-// "Movimentação" de uma igreja é o registro mais recente dela em
-// `registros`: o maior valor entre `createdAt`, `data` e `reg` de cada
-// documento, convertido com `paraMs` (número, Date ou Timestamp do
-// Firestore). A leitura é uma varredura paginada (500 por página) e
-// não precisa de índice composto no Firestore — a varredura roda uma
-// vez por dia no servidor e a quantidade de registros por igreja é
-// pequena para este app. Se a igreja não tiver nenhum registro, a
-// data de criação dela conta como última atividade (carência de 21
-// dias para igrejas recém-criadas).
-
-// Data (ms) da última movimentação da igreja, ou 0 se ela não tiver
-// nenhum registro em `registros`.
-async function obterUltimaMovimentacaoMs(igrejaId) {
-  let ultima = 0;
-  let ultimoDoc = null;
-
-  for (;;) {
-    let consulta = db
-      .collection("registros")
-      .where("igrejaId", "==", String(igrejaId))
-      .limit(LIMITE_ESCRITAS_BATCH);
-    if (ultimoDoc) {
-      consulta = consulta.startAfter(ultimoDoc);
-    }
-
-    const snap = await consulta.get();
-    if (snap.empty) break;
-
-    for (const d of snap.docs) {
-      const dados = d.data() || {};
-      const candidato = Math.max(
-        paraMs(dados.createdAt),
-        paraMs(dados.data),
-        paraMs(dados.reg)
-      );
-      if (candidato > ultima) ultima = candidato;
-    }
-
-    ultimoDoc = snap.docs[snap.docs.length - 1];
-    if (snap.size < LIMITE_ESCRITAS_BATCH) break;
-  }
-
-  return ultima;
-}
-
-// Data (ms) de criação da igreja, a partir do documento em `igrejas`
-// (o app grava `createdAt` em milissegundos; os outros campos são
-// os mesmos que o app aceita ao ler a data de criação).
-function obterCriacaoIgrejaMs(dadosIgreja) {
-  const candidato =
-    dadosIgreja?.createdAt ??
-    dadosIgreja?.criadoEm ??
-    dadosIgreja?.dataCriacao ??
-    dadosIgreja?.reg ??
-    null;
-  return paraMs(candidato);
-}
-
-// Acesso vitalício — igual ao app (`src/domain/planoRegras.js`,
-// `isPlanoVitalicio`): as flags OU `relatorioExpiraEm`
-// explicitamente `null` (o app grava `null` quando a liberação é
-// vitalícia). Uma igreja vitalícia NUNCA é excluída por inatividade.
-function ehAcessoVitalicio(dadosIgreja) {
-  if (!dadosIgreja || typeof dadosIgreja !== "object") return false;
-  const temFlagVitalicio = Boolean(
-    dadosIgreja.acessoVitalicio ||
-      dadosIgreja.vitalicio ||
-      dadosIgreja.relatorioVitalicio
-  );
-  const expiraEmExplicitamenteNulo =
-    Object.prototype.hasOwnProperty.call(dadosIgreja, "relatorioExpiraEm") &&
-    dadosIgreja.relatorioExpiraEm === null;
-  return temFlagVitalicio || expiraEmExplicitamenteNulo;
-}
-
-// Fim do pagamento ativo (ms) da igreja, ou 0 quando não há nenhum.
-// Só PAGAMENTO protege contra a exclusão por inatividade — o período
-// grátis de 90 dias de relatórios NÃO protege: `relatorioExpiraEm`
-// no futuro só conta quando há marcador de pagamento
-// (`ultimoPagamentoRelatorioEm` ou `valorUltimoPagamentoRelatorio`),
-// igual ao `jaTevePagamento` do app. Premium ativo (`isPremium` +
-// `dataExpiracaoPremium` no futuro) também é pagamento.
-function fimPagamentoAtivoMs(dadosIgreja) {
-  if (!dadosIgreja || typeof dadosIgreja !== "object") return 0;
-  const jaTevePagamento = Boolean(
-    dadosIgreja.ultimoPagamentoRelatorioEm ||
-      dadosIgreja.valorUltimoPagamentoRelatorio
-  );
-  const relatorioPago = jaTevePagamento
-    ? paraMs(dadosIgreja.relatorioExpiraEm)
-    : 0;
-  const premium = dadosIgreja.isPremium
-    ? paraMs(dadosIgreja.dataExpiracaoPremium)
-    : 0;
-  return Math.max(relatorioPago, premium);
-}
-
-// Segunda fase da varredura diária: exclui igrejas sem nenhuma
-// movimentação há mais de DIAS_INATIVIDADE_EXCLUSAO dias. Igrejas
-// com exclusão já agendada (`exclusaoPrevistaEm`) são puladas —
-// elas seguem o caminho da fase 1 e não passam por aqui. Uma falha
-// numa igreja não impede as outras.
-async function excluirIgrejasInativas(agora) {
-  const limiteMs = DIAS_INATIVIDADE_EXCLUSAO * MS_POR_DIA;
-  let verificadas = 0;
-  let excluidas = 0;
-  let protegidas = 0;
-  let ultimoDoc = null;
-
-  for (;;) {
-    let consulta = db.collection("igrejas").limit(LIMITE_ESCRITAS_BATCH);
-    if (ultimoDoc) {
-      consulta = consulta.startAfter(ultimoDoc);
-    }
-
-    const snap = await consulta.get();
-    if (snap.empty) break;
-
-    for (const d of snap.docs) {
-      verificadas += 1;
-      const dados = d.data() || {};
-
-      // Exclusão já agendada: segue a fase 1, não a de inatividade.
-      if (paraMs(dados.exclusaoPrevistaEm) > 0) {
-        continue;
-      }
-
-      const ultimaMovimentacao = await obterUltimaMovimentacaoMs(d.id);
-      const ultimaAtividade =
-        ultimaMovimentacao > 0
-          ? ultimaMovimentacao
-          : obterCriacaoIgrejaMs(dados);
-      const diasSemMovimento =
-        ultimaAtividade > 0
-          ? Math.max(0, Math.floor((agora - ultimaAtividade) / MS_POR_DIA))
-          : 0;
-
-      if (ultimaAtividade <= 0 || agora - ultimaAtividade <= limiteMs) {
-        console.log(
-          `limpezaIgrejasExcluidas: igreja ${d.id} ativa ` +
-            `(${diasSemMovimento} dia(s) sem movimento) — mantida.`
-        );
-        continue;
-      }
-
-      // Acesso vitalício: nunca é excluído por inatividade.
-      if (ehAcessoVitalicio(dados)) {
-        console.log(
-          `limpezaIgrejasExcluidas: igreja ${d.id} vitalícia — nunca excluída.`
-        );
-        protegidas += 1;
-        continue;
-      }
-
-      // Pagamento com os dias contando: espera só até o fim do
-      // pagamento; a exclusão acontece na próxima varredura, pois
-      // a inatividade já passa de 21 dias. O período grátis de
-      // 90 dias NÃO protege (ver `fimPagamentoAtivoMs`).
-      const fimPagamentoMs = fimPagamentoAtivoMs(dados);
-      if (fimPagamentoMs > agora) {
-        console.log(
-          `limpezaIgrejasExcluidas: igreja ${d.id} com pagamento ativo até ` +
-            `${new Date(fimPagamentoMs).toISOString()} — exclusão adiada.`
-        );
-        protegidas += 1;
-        continue;
-      }
-
-      try {
-        await excluirIgrejaCompleta(d.id, {
-          solicitadoPor: "limpeza_inatividade",
-          motivo: "inatividade_21_dias",
-          ultimaMovimentacaoEm: ultimaMovimentacao > 0 ? ultimaMovimentacao : null,
-        });
-        excluidas += 1;
-      } catch (error) {
-        // Não interrompe a varredura: a igreja fica para a próxima
-        // execução diária.
-        console.error(`Erro ao excluir igreja inativa ${d.id} na limpeza:`, error);
-      }
-    }
-
-    ultimoDoc = snap.docs[snap.docs.length - 1];
-    if (snap.size < LIMITE_ESCRITAS_BATCH) break;
-  }
-
-  console.log(
-    `limpezaIgrejasExcluidas: inatividade — ${verificadas} igreja(s) verificada(s), ${excluidas} excluída(s) por inatividade, ${protegidas} protegida(s) (vitalícia/pagamento ativo).`
-  );
-}
-
-// ---------------------------------------------------------------------------
 // Exclusão de igreja — agendada + manual (correção 9).
 // ---------------------------------------------------------------------------
 // Varredura diária das exclusões de igreja.
-// Roda todo dia às 03:00 (horário de Brasília), em duas fases:
-//   Fase 1 — exclusões agendadas que venceram (correção 9).
-//   Fase 2 — igrejas sem movimentação há mais de
-//     DIAS_INATIVIDADE_EXCLUSAO dias (nova funcionalidade).
-// Uma falha numa igreja não impede as outras (cada uma tem seu
-// próprio try/catch). Nenhuma leitura do app dispara exclusão.
+// Roda todo dia às 03:00 (horário de Brasília) e exclui as igrejas
+// com exclusão agendada que venceu (correção 9). Não há mais
+// exclusão automática por inatividade — a regra foi retirada em
+// 28 Dez 2026 (era perigosa: uma igreja parada podia sumir sem
+// ninguém pedir). Uma falha numa igreja não impede as outras
+// (cada uma tem seu próprio try/catch). Nenhuma leitura do app
+// dispara exclusão.
 exports.limpezaIgrejasExcluidas = onSchedule(
   { schedule: "0 3 * * *", timeZone: "America/Sao_Paulo" },
   async () => {
     const agora = Date.now();
 
-    // Fase 1 — exclusões agendadas que venceram.
+    // Exclusões agendadas que venceram.
     const snap = await db
       .collection("igrejas")
       .where("exclusaoPrevistaEm", "<=", agora)
@@ -985,9 +720,6 @@ exports.limpezaIgrejasExcluidas = onSchedule(
         }
       }
     }
-
-    // Fase 2 — exclusão por inatividade.
-    await excluirIgrejasInativas(agora);
   }
 );
 

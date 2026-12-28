@@ -9,10 +9,7 @@ export const NOTIFICATIONS_CONFIG = {
     minute: 0,
     repeatWeekly: true,
   },
-  AVISO_VENCIMENTO_PLANO: {
-    uniqueId: 'aviso-vencimento-plano',
-    title: 'Remoção de anúncios vencendo',
-    body: 'A remoção de anúncios vence em breve. Faça um novo pagamento de R$ 1,00 para continuar sem anúncios.',
-    repeatWeekly: false,
-  },
+  // 28 Dez 2026 — o aviso de vencimento de anúncios foi removido:
+  // o premium é para sempre (pagamento único de R$ 14,90), não há
+  // data de vencimento para avisar.
 };

@@ -1,6 +1,9 @@
 /**
  * RESPONSABILIDADE DESTE SERVIÇO:
- * Gerencia a cobrança Pix de R$ 1,00 para 15 dias de geração de relatórios.
+ * Gerencia a cobrança Pix única de R$ 14,90 para remover os anúncios
+ * para sempre. O pagamento grava só `isPremium: true` no servidor
+ * (webhook) — é o marcador de "anúncios removidos". Não há plano,
+ * não há prazo e não há renovação (28 Dez 2026).
  *
  * CORREÇÃO 4 — a liberação NÃO é mais feita pelo app.
  * ---------------------------------------------------
@@ -18,15 +21,13 @@
  * assinatura é validada. A tela PagamentoPixScreen aguarda a liberação
  * chegar pelo listener em tempo real do IgrejaContext.
  *
- * CORREÇÃO 25 — valor do pacote lido da fonte canônica.
+ * CORREÇÃO 25 — valor do pagamento lido da fonte canônica.
  * ---------------------------------------------------
- * A cópia de `calcularNovaExpiracaoRelatorio` que a auditoria citava
- * neste arquivo já não existia mais (removida na correção 4). O único
- * dado de plano que restava aqui era `PLAN_CONFIG.VALOR_RELATORIO_PIX`;
- * agora ele vem direto de `src/domain/planRules.js`, a única fonte
- * da regra de plano — mesmo valor (R$ 1,00), nenhum comportamento muda.
+ * O preço (R$ 14,90) vem direto de `src/domain/planRules.js`
+ * (`PIX_ADS_AMOUNT`), a única fonte do valor — tem que ser igual ao
+ * do servidor (`VALOR_PREMIUM_PIX`, `functions/index.js`).
  */
-import { PIX_REPORT_AMOUNT } from "../domain/planRules";
+import { PIX_ADS_AMOUNT } from "../domain/planRules";
 import { createPixPayment, checkPaymentStatus } from "./mercadoPagoService";
 
 export async function processPixSubscription({
@@ -35,8 +36,8 @@ export async function processPixSubscription({
   churchId,
 }) {
   return await createPixPayment({
-    plan: "RELATORIO_15_DIAS",
-    amount: PIX_REPORT_AMOUNT,
+    plan: "REMOVER_ANUNCIOS",
+    amount: PIX_ADS_AMOUNT,
     userEmail,
     churchName,
     churchId,

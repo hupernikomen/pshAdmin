@@ -2,10 +2,10 @@
  * RESPONSABILIDADE DESTE CONTEXTO:
  * Gerencia toda a estrutura organizacional, multi-igrejas, assinaturas e permissões:
  * - Carrega as igrejas vinculadas ao usuário logado e define a igreja ativa
- * - Escuta atualizações da igreja ativa em tempo real (status Premium, expiração, nome, privacidade)
+ * - Escuta atualizações da igreja ativa em tempo real (Premium, nome, privacidade)
  * - Cria, seleciona e atualiza dados da igreja
  * - Gerencia membros e níveis de acesso (admin, tesoureiro, fiscal)
- * - Agenda notificações do sistema vinculadas ao culto e vencimento do plano
+ * - Agenda notificações do sistema vinculadas ao culto
  */
 import { createContext, useEffect, useState, useContext } from "react";
 import { db } from "../firebaseConnection";
@@ -62,12 +62,6 @@ function normalizeEmail(email) {
 
 function buildActiveChurch(item, firestoreData = {}) {
   if (!item) return null;
-  const reportExpiresAt =
-    firestoreData.relatorioExpiraEm ??
-    item.relatorioExpiraEm ??
-    firestoreData.dataExpiracaoPremium ??
-    item.dataExpiracaoPremium ??
-    null;
 
   return {
     id: item.igrejaId,
@@ -80,9 +74,6 @@ function buildActiveChurch(item, firestoreData = {}) {
     exclusaoPrevistaEm:
       firestoreData.exclusaoPrevistaEm || item.exclusaoPrevistaEm || null,
     isPremium: firestoreData.isPremium ?? item.isPremium ?? false,
-    dataExpiracaoPremium:
-      firestoreData.dataExpiracaoPremium ?? item.dataExpiracaoPremium ?? null,
-    relatorioExpiraEm: reportExpiresAt,
     privacidade: resolvePrivacy(
       firestoreData.privacidade ?? item.privacidade
     ),
@@ -148,12 +139,6 @@ export function ChurchProvider({ children }) {
             return {
               ...prev,
               isPremium: firestoreData.isPremium ?? prev.isPremium,
-              dataExpiracaoPremium:
-                firestoreData.dataExpiracaoPremium ?? prev.dataExpiracaoPremium,
-              relatorioExpiraEm:
-                firestoreData.relatorioExpiraEm !== undefined
-                  ? firestoreData.relatorioExpiraEm
-                  : prev.relatorioExpiraEm,
               nome: firestoreData.nome ?? prev.nome,
               exclusaoAgendadaEm:
                 firestoreData.exclusaoAgendadaEm !== undefined
@@ -184,16 +169,15 @@ export function ChurchProvider({ children }) {
     (async () => {
       try {
         await scheduleSystemNotification("LEMBRETE_CULTO");
-        const noticeDate =
-          activeChurch?.relatorioExpiraEm || activeChurch?.dataExpiracaoPremium;
-        if (noticeDate) {
-          await scheduleSystemNotification("AVISO_VENCIMENTO_PLANO", noticeDate);
-        }
+        // 28 Dez 2026 — não há mais aviso de vencimento de anúncios:
+        // o premium é para sempre (pagamento único), não há data para
+        // avisar. A entrada AVISO_VENCIMENTO_PLANO foi removida de
+        // `notificationsConfig.js`.
       } catch (err) {
         console.log("Erro ao configurar notificações em segundo plano:", err);
       }
     })();
-  }, [authReady, uid, activeChurch?.relatorioExpiraEm, activeChurch?.dataExpiracaoPremium]);
+  }, [authReady, uid]);
 
   useEffect(() => {
     if (!authReady) return;
@@ -331,9 +315,6 @@ export function ChurchProvider({ children }) {
             exclusaoAgendadaEm: deletionScheduledAt || null,
             exclusaoPrevistaEm: deletionExpectedAt || null,
             isPremium: data.isPremium || false,
-            dataExpiracaoPremium: data.dataExpiracaoPremium || null,
-            relatorioExpiraEm:
-              data.relatorioExpiraEm ?? data.dataExpiracaoPremium ?? null,
             privacidade: resolvePrivacy(data.privacidade),
           });
         }
@@ -404,14 +385,13 @@ export function ChurchProvider({ children }) {
 
     const now = Date.now();
 
-    // Item 1 (28 Dez 2026) — o bloqueio foi desligado: a igreja nova
-    // NÃO nasce mais com `relatorioExpiraEm` (janela gratuita de 90
-    // dias de relatórios). Esse campo agora significa só "anúncios
-    // removidos" e só o webhook grava ele, ao confirmar um pagamento.
-    // Não gravar `null` aqui de propósito: `null` explícito seria
-    // lido como acesso vitalício (`isLifetimePlan`) e a igreja nunca
-    // veria anúncios. Sem o campo, a igreja vê anúncios desde o
-    // primeiro dia até pagar os R$ 1,00.
+    // A igreja nova nasce SEM anúncios removidos (`isPremium: false`
+    // explícito — as regras do Firestore exigem `isPremium == false`
+    // na criação) e vê anúncios desde o primeiro dia até pagar os
+    // R$ 14,90 — o webhook grava só `isPremium: true` ao confirmar o
+    // pagamento (28 Dez 2026: premium para sempre, pagamento único;
+    // nenhuma igreja já cadastrada tinha pagamento, então não houve
+    // migração — todas começam com Premium: false).
     const initialPrivacy = { ...DEFAULT_PRIVACY };
 
     const churchRef = await addDoc(collection(db, "igrejas"), {
@@ -419,7 +399,6 @@ export function ChurchProvider({ children }) {
       createdAt: now,
       createdBy: userId,
       isPremium: false,
-      dataExpiracaoPremium: null,
       privacidade: initialPrivacy,
     });
 
@@ -455,7 +434,6 @@ export function ChurchProvider({ children }) {
       exclusaoAgendadaEm: null,
       exclusaoPrevistaEm: null,
       isPremium: false,
-      dataExpiracaoPremium: null,
       privacidade: initialPrivacy,
     };
 

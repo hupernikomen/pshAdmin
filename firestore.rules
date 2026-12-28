@@ -51,13 +51,12 @@
 //     `membros/<uid>_<igrejaId>` não há como provar o papel —
 //     um membro "fiscal" também consegue escrever. O fechamento
 //     disso exige o modelo de membros acima (ou Custom Claims).
-//   - Nenhum cliente escreve os campos de liberação de relatório /
-//     premium (`isPremium`, `dataExpiracaoPremium`,
-//     `relatorioExpiraEm`, `ultimoPagamentoRelatorioEm`,
-//     `valorUltimoPagamentoRelatorio`): a liberação é só no servidor
-//     (webhook do Mercado Pago, correção 4). Na CRIAÇÃO da igreja o
-//     app grava os valores iniciais seguros (`isPremium: false` e o
-//     `relatorioExpiraEm` do período grátis) — continua permitido.
+//   - Nenhum cliente escreve os campos do premium (`isPremium`,
+//     `ultimoPagamentoPremiumEm`, `valorUltimoPagamentoPremium`):
+//     a liberação é só no servidor (webhook do Mercado Pago,
+//     correção 4). Na CRIAÇÃO da igreja o app grava o valor inicial
+//     seguro (`isPremium: false`) — continua permitido. Não existe
+//     mais plano, período grátis nem data de expiração (28 Dez 2026).
 //   - Nenhum cliente apaga igreja (`igrejas`: delete negado) nem
 //     escreve em `auditoriaExclusoes` (só o servidor, correção 9).
 //   - Agendar/cancelar exclusão de igreja e gerenciar membros exigem
@@ -130,11 +129,12 @@ service cloud.firestore {
       return !request.resource.data.diff(resource.data).changedKeys().hasAny(proibidos);
     }
 
-    // CORREÇÃO 10 — NOVO: campos de liberação de relatório / premium
-    // — só o servidor escreve (correção 4).
+    // CORREÇÃO 10 — NOVO: campos do premium — só o servidor escreve
+    // (correção 4). Não há mais `dataExpiracaoPremium` nem
+    // `relatorioExpiraEm` (28 Dez 2026).
     function camposLiberacao() {
-      return ['isPremium', 'dataExpiracaoPremium', 'relatorioExpiraEm',
-              'ultimoPagamentoRelatorioEm', 'valorUltimoPagamentoRelatorio'];
+      return ['isPremium', 'ultimoPagamentoPremiumEm',
+              'valorUltimoPagamentoPremium'];
     }
 
     // CORREÇÃO 10 — NOVO: campos do agendamento de exclusão
@@ -188,14 +188,11 @@ service cloud.firestore {
         && request.resource.data.nome is string
         && request.resource.data.nome.size() > 0
         && request.resource.data.isPremium == false
-        && request.resource.data.dataExpiracaoPremium == null
-        && (request.resource.data.relatorioExpiraEm is number
-          || request.resource.data.relatorioExpiraEm == null)
         && !('exclusaoAgendadaEm' in request.resource.data)
         && !('exclusaoPrevistaEm' in request.resource.data)
         && !('exclusaoSolicitadaPor' in request.resource.data)
-        && !('ultimoPagamentoRelatorioEm' in request.resource.data)
-        && !('valorUltimoPagamentoRelatorio' in request.resource.data);
+        && !('ultimoPagamentoPremiumEm' in request.resource.data)
+        && !('valorUltimoPagamentoPremium' in request.resource.data);
 
       allow update: if isAuthenticated()
         && naoMudaCampos(camposLiberacao())

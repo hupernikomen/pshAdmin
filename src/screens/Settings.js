@@ -26,31 +26,22 @@ import {
   scheduleChurchDeletion,
   cancelChurchDeletion,
 } from "../services/settingsService";
-import { PLAN_CONFIG } from "../constants/appConfig";
-import { Shield } from "lucide-react-native";
+import { APP_CONFIG } from "../constants/appConfig";
 import AppText from "../componentes/AppText";
 import AppTextInput from "../componentes/AppTextInput";
 
 // Exclusão da igreja (voltou do Menu para cá, decisão do Wilson,
 // 28 Dez 2026). Correção 11: o prazo de exclusão tem UMA fonte,
-// `PLAN_CONFIG.CHURCH_DELETION_DAYS` (7 dias). Não há fallback local:
+// `APP_CONFIG.CHURCH_DELETION_DAYS` (7 dias). Não há fallback local:
 // se o appConfig não definir, o erro aparece em vez de um segundo
 // valor silencioso.
-const DELETION_DAYS = PLAN_CONFIG.CHURCH_DELETION_DAYS;
+const DELETION_DAYS = APP_CONFIG.CHURCH_DELETION_DAYS;
 const DELETION_MS = DELETION_DAYS * 24 * 60 * 60 * 1000;
 
 function formatDate(ts) {
   if (!ts) return "—";
   return new Date(ts).toLocaleDateString("pt-BR");
 }
-
-// ATENÇÃO (exclusão por inatividade, correção 9): o "21 dias" dos
-// avisos abaixo está em TEXTO DIRETO, sem ler nenhuma constante do
-// AppConfig — por decisão do Wilson, o prazo não tem controle no
-// appConfig porque nada lá o usaria. A ÚNICA fonte do prazo é
-// DIAS_INATIVIDADE_EXCLUSAO em `functions/index.js` (lado do
-// servidor, onde a exclusão é executada). Se o prazo no servidor
-// mudar um dia, o texto dos avisos precisa ser atualizado junto.
 
 // Linha de campo no estilo Muse: rótulo à esquerda, valor à direita
 // com setinha. Tocar na linha abre a edição inline do campo.
@@ -730,36 +721,6 @@ export default function Settings() {
           )}
         </TouchableOpacity>
 
-        <View style={[styles.note, { backgroundColor: colors.soft }]}>
-          <View style={styles.noteRow}>
-            <View
-              style={[styles.noteIconContainer, { backgroundColor: colors.text }]}
-            >
-              <Shield
-                size={18}
-                color={colors.background}
-               strokeWidth={1.75}
-              />
-            </View>
-            <View style={styles.noteTextWrapper}>
-              <AppText
-                variant="bold"
-                style={[styles.noteTitle, { color: colors.text }]}
-              >
-                Atenção: exclusão por inatividade
-              </AppText>
-              <AppText
-                variant="regular"
-                style={[styles.noteText, { color: muted }]}
-              >
-                Igrejas sem nenhuma movimentação por 21 dias são excluídas
-                automaticamente, junto com todos os data. Faça ao menos um
-                lançamento de tempos em tempos para manter a igreja ativa.
-                Exceto igrejas com acesso vitalício ou com pagamento ativo.
-              </AppText>
-            </View>
-          </View>
-        </View>
       </ScrollView>
     );
   }
@@ -954,35 +915,6 @@ export default function Settings() {
           : "Perfil de Conselheiro Fiscal: Apenas visualização."}
       </AppText>
 
-      <View style={[styles.note, { backgroundColor: colors.soft }]}>
-        <View style={styles.noteRow}>
-          <View style={[styles.noteIconContainer, { backgroundColor: colors.text }]}>
-            <Shield
-              size={18}
-              color={colors.background}
-             strokeWidth={1.75}
-            />
-          </View>
-          <View style={styles.noteTextWrapper}>
-            <AppText
-              variant="bold"
-              style={[styles.noteTitle, { color: colors.text }]}
-            >
-              Exclusão por inatividade
-            </AppText>
-            <AppText
-              variant="regular"
-              style={[styles.noteText, { color: muted }]}
-            >
-              Igrejas sem nenhuma movimentação por 21 dias são excluídas
-              automaticamente, junto com todos os data. Faça ao menos um
-              lançamento de tempos em tempos para manter a igreja ativa.
-              Exceto igrejas com acesso vitalício ou com pagamento ativo.
-            </AppText>
-          </View>
-        </View>
-      </View>
-
       {isAdmin && (
         <View style={[styles.card, { backgroundColor: colors.soft }]}>
           {deletionScheduled ? (
@@ -1083,8 +1015,9 @@ export default function Settings() {
             </AppText>
             <AppText variant="regular" style={[styles.modalSub, { color: muted }]}>
               Essa é uma nova igreja vinculada à sua conta. A igreja atual
-              permanece agendada para exclusão em 21 dias, conforme a data
-              informada, e você pode cancelar a exclusão se quiser.
+              permanece agendada para exclusão em {DELETION_DAYS} dias,
+              conforme a data informada, e você pode cancelar a exclusão
+              se quiser.
             </AppText>
 
             <AppTextInput
@@ -1312,34 +1245,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
     fontSize: 12,
     lineHeight: 18,
-  },
-  note: {
-    borderRadius: 16,
-    padding: 16,
-    marginTop: 24,
-  },
-  noteRow: {
-    flexDirection: "row",
-    gap: 12,
-    alignItems: "flex-start",
-  },
-  noteIconContainer: {
-    width: 34,
-    height: 34,
-    borderRadius: 9,
-    alignItems: "center",
-    justifyContent: "center",
-    flexShrink: 0,
-  },
-  noteTextWrapper: {
-    flex: 1,
-  },
-  noteTitle: {
-    fontSize: 14,
-    marginBottom: 4,
-  },
-  noteText: {
-    fontSize: 13,
-    lineHeight: 19,
   },
 });

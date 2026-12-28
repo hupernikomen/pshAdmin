@@ -25,46 +25,35 @@
 // NUNCA coloque segredos (Access Token, chave de webhook) neste arquivo:
 // eles ficam só no servidor, como segredos das Cloud Functions.
 //
-// CORREÇÃO 25 — Regras de plano/expiração delegadas para o domínio.
-// --------------------------------------------------------------
-// ANTES: PLAN_CONFIG tinha a sua própria cópia da lógica de plano
-// (`ehAcessoVitalicio`, `obterDataExpiracaoMs`, `obterDataCriacaoIgrejaMs`,
-// `calcularVencimentoInicialRelatorioMs`, `verificarStatusRelatorio`,
-// `verificarStatus`), que divergia de `s../domain/planRules.js`:
-// só lia `relatorioExpiraEm` (o domínio também lê `expiraRelatorioEm` e
-// `liberadoRelatorioAte`) e não entendia Timestamp bruto
-// `{seconds, nanoseconds}`. A mesma igreja podia estar liberada no
-// relatório (`FinanceiroContext`/`Reports`, que usam o domínio) e
-// bloqueada no paywall (`PaywallScreen`/`PagamentoPixScreen`, que usam
-// PLAN_CONFIG) — ou vice-versa.
-//
-// DEPOIS: `s../domain/planRules.js` é a ÚNICA fonte da regra. As
-// constantes de plano e os métodos abaixo apenas delegam para ela,
-// mantendo nomes e assinaturas — nenhum chamador precisou mudar.
-// As constantes que NÃO são de plano (DIAS_EXCLUSAO_IGREJA,
-// TEMPO_EDICAO_RG, ULTIMOS_REGISTROS_EDITAVEIS, limites, PREMIUM_LOCK)
-// continuam definidas aqui, como antes.
+// 28 DEZ 2026 — NÃO EXISTE MAIS PLANO.
+// -------------------------------------
+// A lógica de plano vivia aqui (`verificarStatusRelatorio`,
+// `verificarStatus`, `ehAcessoVitalicio` etc.) e divergia de
+// `src/domain/planRules.js`; na correção 25 tudo passou a delegar para o
+// domínio. Em 28 de dezembro de 2026 o bloqueio de recursos (paywall)
+// foi desligado, os planos foram retirados e o premium virou para
+// sempre: as delegações de status de liberação (`checkReportStatus`,
+// `checkStatus`, `isLifetimeAccess`, `getReportExpiryMs`,
+// `getChurchCreationDateMs`, `calculateInitialReportExpiryMs`) ficaram
+// sem nenhum chamador e foram removidas, junto com `FREE_LIMITS`,
+// `PREMIUM_LOCK` e o re-export de `INITIAL_FREE_DAYS`. O objeto também
+// mudou de nome (`PLAN_CONFIG` → `APP_CONFIG`) porque não há mais
+// plano nenhum — o que sobrou é só o preço do pagamento único e o
+// `hasAdsRemoved` (o marcador de anúncios removidos, em
+// `domain/planRules.js`).
 import {
-  PIX_REPORT_AMOUNT as PIX_REPORT_AMOUNT_RULE,
-  INITIAL_FREE_DAYS as INITIAL_FREE_DAYS_RULE,
-  REPORT_RELEASE_DAYS as REPORT_RELEASE_DAYS_RULE,
-  isLifetimePlan,
-  getReportExpiryMs,
-  getChurchCreationForPlanMs,
-  evaluateChurchReportStatus,
-  evaluatePlanStatus,
+  PIX_ADS_AMOUNT as PIX_ADS_AMOUNT_RULE,
   hasAdsRemoved as hasAdsRemovedRule,
-  calculateInitialReportExpiryMs as calculateInitialReportExpiryRule,
 } from "../domain/planRules";
 
 export const PAYMENT_BACKEND_URL = "https://mercadopagopagamentos-3k7ecdoztq-uc.a.run.app";
 
-export const PLAN_CONFIG = {
-  // Correção 25: valores canônicos vindos de `domain/planoRegras.js`
-  // (mesmos valores de antes: R$ 1,00 / 90 dias / 15 dias).
-  PIX_REPORT_AMOUNT: PIX_REPORT_AMOUNT_RULE,
-  INITIAL_FREE_DAYS: INITIAL_FREE_DAYS_RULE,
-  REPORT_RELEASE_DAYS: REPORT_RELEASE_DAYS_RULE,
+export const APP_CONFIG = {
+  // Preço do pagamento único para remover os anúncios para sempre
+  // (R$ 14,90), vindo de `domain/planoRegras.js` — tem que ser igual
+  // ao do servidor (`VALOR_PREMIUM_PIX`, `functions/index.js`).
+  // O servidor ignora o valor enviado pelo app e usa o preço dele.
+  PIX_ADS_AMOUNT: PIX_ADS_AMOUNT_RULE,
   // Prazo de exclusão da igreja (correção 11): ÚNICA fonte do valor.
   // `configuracoesService.js` (agendamento) e `Settings.js` (mensagem e
   // prévia) leem daqui; não há fallback local em nenhum dos dois.
@@ -80,78 +69,13 @@ export const PLAN_CONFIG = {
   // este valor, e as mensagens das telas mostram a quantidade dele.
   LATEST_EDITABLE_RECORDS: 3,
 
-  FREE_LIMITS: {
-    HISTORY_LIMIT: Infinity,
-    ALLOWS_CASH_BOXES: true,
-    MAX_USERS: Infinity,
-    ALLOWS_RECEIPT_UPLOAD: true,
-  },
-
-  PREMIUM_LOCK: {
-    size: 14,
-    colorDark: "#FFB74D",
-    colorLight: "#EF6C00",
-  },
-
-  // Correção 25: delega para `isPlanoVitalicio` (domain/planoRegras.js).
-  isLifetimeAccess(church) {
-    return isLifetimePlan(church);
-  },
-
-  // Correção 25: delega para `obterExpiracaoRelatorioMs`
-  // (domain/planoRegras.js). MUDANÇA DE COMPORTAMENTO (intencional,
-  // unificação): além de `relatorioExpiraEm`, passa a valer
-  // `expiraRelatorioEm` e `liberadoRelatorioAte`, e Timestamp bruto
-  // `{seconds, nanoseconds}` passa a ser entendido — antes esses casos
-  // voltavam 0 e a igreja caía no trial de 90 dias ou em BLOQUEADO.
-  getReportExpiryMs(church) {
-    return getReportExpiryMs(church);
-  },
-
-  // Correção 25: delega para `obterCriacaoIgrejaPlanoMs`
-  // (domain/planoRegras.js). O contrato antigo (null quando ausente ou
-  // inválido) é preservado: 0 vira null. MUDANÇA DE COMPORTAMENTO
-  // (intencional, unificação): data de criação como string numérica
-  // ("1730000000000") ou como Timestamp bruto `{seconds, nanoseconds}`
-  // passa a ser entendida — antes voltava null e o trial era ignorado.
-  getChurchCreationDateMs(church) {
-    const ms = getChurchCreationForPlanMs(church);
-    return ms > 0 ? ms : null;
-  },
-
-  // Correção 25: delega para `calcularVencimentoInicialRelatorioMs`
-  // (domain/planoRegras.js). Matemática idêntica à antiga
-  // (`baseMs + 90 dias`); nenhum comportamento muda.
-  calculateInitialReportExpiryMs(baseMs = Date.now()) {
-    return calculateInitialReportExpiryRule(baseMs);
-  },
-
-  // Item 1 (28 Dez 2026) — o bloqueio foi desligado, mas o pagamento
-  // continua: delega para `hasAdsRemoved` (domain/planoRegras.js).
-  // Verdadeiro quando a igreja pagou (anúncios removidos) ou tem
-  // acesso vitalício. Usado para esconder os anúncios do Histórico
-  // e para não gerar Pix à toa na tela de pagamento.
+  // 28 Dez 2026 — o bloqueio foi desligado e o premium virou para
+  // sempre: delega para `hasAdsRemoved` (domain/planoRegras.js).
+  // Verdadeiro só quando `isPremium` é true no documento da igreja
+  // (pagamento único de R$ 14,90 confirmado pelo webhook). Usado para
+  // esconder os anúncios do Histórico e para não gerar Pix à toa na
+  // tela de pagamento.
   hasAdsRemoved(church) {
     return hasAdsRemovedRule(church);
-  },
-
-  /**
-   * Correção 25: delega para `avaliarStatusRelatorioIgreja`
-   * (domain/planoRegras.js). Mesma forma de retorno de antes:
-   * - liberado: boolean
-   * - modo: "VITALICIO" | "GRATIS_INICIAL" | "PAGO_ATIVO" | "BLOQUEADO"
-   * - diasRestantes: number | null
-   * - expiraEm: number | null
-   */
-  checkReportStatus(church, nowMs = Date.now()) {
-    return evaluateChurchReportStatus(church, nowMs);
-  },
-
-  // Correção 25: delega para `avaliarStatusPlano`
-  // (domain/planoRegras.js). Mesma forma de retorno de antes
-  // (`{ isPremium, tipo, diasRestantes, textoStatus }`) e texto
-  // byte-idêntico ao antigo.
-  checkStatus(church) {
-    return evaluatePlanStatus(church);
   },
 };

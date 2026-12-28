@@ -33,7 +33,7 @@ import AdBanner from "../componentes/AdBanner";
 import HiddenValue from "../componentes/HiddenValue";
 import AppText from "../componentes/AppText";
 
-import { PLAN_CONFIG } from "../constants/appConfig";
+import { APP_CONFIG } from "../constants/appConfig";
 import { ADS_CONFIG } from "../constants/adsConfig";
 
 import { useFinancial } from "../context/FinancialContext";
@@ -653,14 +653,14 @@ export default function History() {
   );
 
   // Item 1 (28 Dez 2026) — anúncios do AdMob no Histórico.
-  // O pagamento de R$ 1,00 remove os anúncios por 15 dias (e o
-  // acesso vitalício remove para sempre): com pagamento ativo, a
-  // lista segue sem nenhum anúncio. Sem pagamento, entra um banner
+  // O pagamento único de R$ 14,90 remove os anúncios para sempre:
+  // com `isPremium`, a lista segue sem nenhum anúncio. Sem pagamento,
+  // entra um banner
   // após o 3º item e depois a cada 7 itens (3, 10, 17, 24...),
   // derivado da lista visível com marcadores — a paginação e o
   // `onEndReached` continuam iguais, só com os marcadores no meio.
   const adsRemoved = useMemo(
-    () => PLAN_CONFIG.hasAdsRemoved(activeChurch),
+    () => APP_CONFIG.hasAdsRemoved(activeChurch),
     [activeChurch]
   );
 
@@ -698,7 +698,7 @@ export default function History() {
   // Ids dos últimos N registros editáveis (correção 6), calculados
   // sobre a lista COMPLETA ordenada (`linhas`), não só sobre a página
   // visível — os 3 registros não-caixinha mais recentes. A quantidade
-  // vem do appConfig (PLAN_CONFIG.ULTIMOS_REGISTROS_EDITAVEIS).
+  // vem do appConfig (APP_CONFIG.ULTIMOS_REGISTROS_EDITAVEIS).
   const latestEditableIds = useMemo(() => {
     return getLatestEditableIds(rows, getLatestEditableCount());
   }, [rows]);

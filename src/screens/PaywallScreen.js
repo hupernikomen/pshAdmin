@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { View, ActivityIndicator, StyleSheet, TouchableOpacity } from "react-native";
 import { useNavigation, useTheme } from "@react-navigation/native";
-import { PLAN_CONFIG } from "../constants/appConfig";
+import { APP_CONFIG } from "../constants/appConfig";
 import { useChurch } from "../context/ChurchContext";
 import { useAuth } from "../context/AuthContext";
 import { processPixSubscription } from "../services/paywallService";
@@ -24,10 +24,10 @@ export default function PaywallScreen({ route }) {
 
   useEffect(() => {
     // Item 1 (28 Dez 2026) — o bloqueio foi desligado: esta tela agora
-    // é o fluxo "Remover anúncios" (mesmo Pix de R$ 1,00 / 15 dias).
+    // é o fluxo "Remover anúncios" (Pix único de R$ 14,90).
     // Só volta sozinha quando os anúncios já estão removidos
-    // (pagamento ativo ou acesso vitalício) — não há mais nada a pagar.
-    if (PLAN_CONFIG.hasAdsRemoved(activeChurch)) {
+    // (`isPremium: true`) — não há mais nada a pagar.
+    if (APP_CONFIG.hasAdsRemoved(activeChurch)) {
       if (navigation.canGoBack()) {
         navigation.goBack();
       } else {
@@ -55,7 +55,7 @@ export default function PaywallScreen({ route }) {
         });
       } else {
         generatedChargeRef.current = false;
-        setError(result.error || "Não foi possível gerar o Pix de R$ 1,00.");
+        setError(result.error || "Não foi possível gerar o Pix de R$ 14,90.");
       }
     })();
 
@@ -91,7 +91,7 @@ export default function PaywallScreen({ route }) {
         <>
           <ActivityIndicator size="small" color={brand} />
           <AppText variant="regular" style={[styles.messageText, { color: muted }]}>
-            Gerando Pix de R$ 1,00...
+            Gerando Pix de R$ 14,90...
           </AppText>
         </>
       )}

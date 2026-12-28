@@ -10,7 +10,7 @@ import { useTheme, useNavigation } from "@react-navigation/native";
 import { CircleCheck, Copy } from "lucide-react-native";
 import { useAppAlert } from "../context/AlertContext";
 import { useChurch } from "../context/ChurchContext";
-import { PLAN_CONFIG } from "../constants/appConfig";
+import { APP_CONFIG } from "../constants/appConfig";
 import { checkPixPaymentStatus } from "../services/paywallService";
 import AppText from "../componentes/AppText";
 
@@ -23,12 +23,13 @@ import AppText from "../componentes/AppText";
 //
 // DEPOIS: a tela só consulta o status do pagamento (`status-pix`) e
 // AGUARDA a liberação feita pelo servidor. Quando o webhook do Mercado
-// Pago confirma o pagamento aprovado, ele grava `relatorioExpiraEm` no
-// documento da igreja; o listener em tempo real do IgrejaContext
-// atualiza `igrejaAtiva` e a tela volta SOZINHA para o relatório após
-// mostrar a confirmação por alguns segundos — sem precisar tocar em
-// nenhum botão. Se a liberação demorar mais de 60 segundos, a tela
-// avisa o usuário em vez de ficar travada no "Aguardando pagamento...".
+// Pago confirma o pagamento aprovado, ele grava só `isPremium: true`
+// no documento da igreja; o listener em tempo
+// real do IgrejaContext atualiza `igrejaAtiva` e a tela volta SOZINHA
+// para o relatório após mostrar a confirmação por alguns segundos —
+// sem precisar tocar em nenhum botão. Se a liberação demorar mais de
+// 60 segundos, a tela avisa o usuário em vez de ficar travada no
+// "Aguardando pagamento...".
 export default function PixPaymentScreen({ route }) {
   const pixData = route?.params?.dadosPix;
   const paymentId = pixData?.paymentId || null;
@@ -80,8 +81,9 @@ export default function PixPaymentScreen({ route }) {
   useEffect(() => {
     if (processedRef.current) return;
 
-    const currentStatus = PLAN_CONFIG.checkReportStatus(activeChurch);
-    if (currentStatus.released && currentStatus.mode === "PAGO_ATIVO") {
+    // A remoção de anúncios chega pelo servidor (webhook): `isPremium`
+    // aparece em `igrejaAtiva` pelo listener.
+    if (APP_CONFIG.hasAdsRemoved(activeChurch)) {
       processedRef.current = true;
       if (releaseTimerRef.current) {
         clearTimeout(releaseTimerRef.current);
@@ -120,8 +122,8 @@ export default function PixPaymentScreen({ route }) {
           // Pagamento confirmado no Mercado Pago. A liberação é feita
           // pelo servidor (webhook) e chega por aqui pelo listener em
           // tempo real — o efeito acima mostra a confirmação quando
-          // `relatorioExpiraEm` for atualizado. Não grava nada no
-          // Firestore a partir do app.
+          // `isPremium` for atualizado.
+          // Não grava nada no Firestore a partir do app.
           clearInterval(interval);
           setPaymentStatus("approved");
 
@@ -184,12 +186,13 @@ export default function PixPaymentScreen({ route }) {
       showsVerticalScrollIndicator={false}
     >
       <AppText variant="medium" style={[styles.sectionLabel, { color: muted }]}>
-        Pagamento via Pix · R$ 1,00
+        Pagamento via Pix · R$ 14,90 — pagamento único
       </AppText>
 
       <AppText variant="regular" style={[styles.explanation, { color: muted }]}>
         Copie o código abaixo e cole no aplicativo do seu banco. Assim que o
-        Pix de R$ 1,00 for confirmado, os anúncios ficam removidos por 15 dias.
+        Pix de R$ 14,90 for confirmado, os anúncios ficam removidos para sempre —
+        é um pagamento único, sem mensalidade.
       </AppText>
 
       <View style={[styles.pixCard, { backgroundColor: card }]}>
@@ -218,7 +221,7 @@ export default function PixPaymentScreen({ route }) {
             ]}
           >
             {released
-              ? "Pagamento confirmado! Anúncios removidos por 15 dias. Voltando..."
+              ? "Pagamento confirmado! Anúncios removidos para sempre. Voltando..."
               : approved
                 ? "Pagamento confirmado! Removendo anúncios..."
                 : "Aguardando pagamento..."}

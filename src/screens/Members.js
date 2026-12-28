@@ -2,7 +2,7 @@
  * RESPONSABILIDADE DESTE ARQUIVO (Screen):
  * Tela de Gestão de Membros e Permissões da Igreja.
  * - Lista os membros cadastrados na igreja ativa e seus respectivos papéis (Admin, Tesoureiro, Conselheiro Fiscal).
- * - Permite adicionar novos membros por e-mail, respeitando os limites do plano (Paywall).
+ * - Permite adicionar novos membros por e-mail (sem limite de membros).
  * - Permite alterar permissões ou remover membros da equipe.
  */
 import { useEffect, useState, useCallback } from "react";
@@ -127,7 +127,7 @@ export default function Members() {
 
     // Item 1 (28 Dez 2026) — o bloqueio de recursos (paywall) foi
     // desligado: não há mais limite de membros por plano. (De quebra,
-    // some o caminho que lia `PLAN_CONFIG.PREMIUM_LIMITS.MAX_USERS`,
+    // some o caminho que lia `APP_CONFIG.PREMIUM_LIMITS.MAX_USERS`,
     // que nem existe no appConfig — um usuário premium caía em erro
     // ao abrir o cadastro de membro.)
     setEmail("");
