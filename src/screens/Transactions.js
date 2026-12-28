@@ -873,7 +873,7 @@ export default function History() {
 
           return (
             <SwipeCard
-              hasRecibo={hasReceipt}
+              hasReceipt={hasReceipt}
               canEdit={editable}
               expandOnPress
               icon={cardIcon}
