@@ -189,7 +189,7 @@ const MS_POR_DIA = 24 * 60 * 60 * 1000;
 // appConfig — o servidor não lê o appConfig e o aviso na criação da
 // igreja mostra "30 dias" em texto direto). Se mudar o prazo aqui,
 // atualize o texto do aviso em `src/screens/Settings.js` junto.
-const DIAS_INATIVIDADE_EXCLUSAO = 30;
+const DIAS_INATIVIDADE_EXCLUSAO = 21;
 
 // URL pública do webhook (a mesma configurada em
 // Mercado Pago Developers → Webhooks). Os pagamentos criados aqui
