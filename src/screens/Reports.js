@@ -11,7 +11,7 @@ import {
 
 import { useTheme, useFocusEffect } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Calendar, Copy, Eye, Link, LockOpen, QrCode, Trash } from "lucide-react-native";
+import { Calendar, Copy, FileText, LinkInterlocked, LockOpen, QrCode, Trash } from "lucide-react-native";
 import QRCode from "react-native-qrcode-svg";
 import { useAuth } from "../context/AuthContext";
 import { useAppAlert } from "../context/AlertContext";
@@ -480,13 +480,13 @@ export default function Reports({ navigation }) {
                   activeOpacity={0.7}
                   accessibilityLabel="Compartilhar por link"
                 >
-                  <Link size={22} color={brand} strokeWidth={1.75} />
-                  <AppText
+                  <LinkInterlocked size={22} color={brand} strokeWidth={1.75} />
+                  {/* <AppText
                     variant="medium"
                     style={[styles.actionLabel, { color: brand }]}
                   >
                     Link
-                  </AppText>
+                  </AppText> */}
                 </TouchableOpacity>
 
                 <View
@@ -508,12 +508,12 @@ export default function Reports({ navigation }) {
                     color={text}
                    strokeWidth={1.75}
                   />
-                  <AppText
+                  {/* <AppText
                     variant="medium"
                     style={[styles.actionLabel, { color: text }]}
                   >
                     QR Code
-                  </AppText>
+                  </AppText> */}
                 </TouchableOpacity>
 
                 <View
@@ -527,13 +527,13 @@ export default function Reports({ navigation }) {
                   activeOpacity={0.7}
                   accessibilityLabel="Visualizar relatório em PDF"
                 >
-                  <Eye size={22} color={text} strokeWidth={1.75} />
-                  <AppText
+                  <FileText size={22} color={text} strokeWidth={1.75} />
+                  {/* <AppText
                     variant="medium"
                     style={[styles.actionLabel, { color: text }]}
                   >
                     Visualizar
-                  </AppText>
+                  </AppText> */}
                 </TouchableOpacity>
               </View>
 
