@@ -113,10 +113,13 @@ export default function SwipeCard({
       // re-quebrar quadro a quadro enquanto o card estreita (era esse
       // reflow gradual que tremia na tela). A altura cresce com
       // LayoutAnimation (nativo) e a largura já está fixa, então nada
-      // re-quebra. O callback mora NESTA animação (e não na do
-      // `openCard()`): começar uma animação nova no mesmo valor para
-      // a anterior — então esta, que começa por último, é a que
-      // termina; a do `openCard()` é interrompida com finished=false.
+      // re-quebra. O mesmo `setExpanded(true)` move o valor para a
+      // linha de baixo e esconde os selos (ver o `center` abaixo) —
+      // tudo no mesmo movimento, coberto pelo mesmo LayoutAnimation.
+      // O callback mora NESTA animação (e não na do `openCard()`):
+      // começar uma animação nova no mesmo valor para a anterior —
+      // então esta, que começa por último, é a que termina; a do
+      // `openCard()` é interrompida com finished=false.
       if (finished && open && expandOnPress) {
         LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
         setExpanded(true);
@@ -255,6 +258,18 @@ export default function SwipeCard({
     );
   }
 
+  // O valor só ocupa a linha nova quando há algo para mostrar
+  // (elemento, valores ocultos ou texto/número não vazio) — sem isso
+  // um card expandido sem valor ganharia uma linha vazia.
+  const hasValueToShow =
+    isValidElement(value) ||
+    hideValues ||
+    (typeof value === "number"
+      ? true
+      : typeof value === "string"
+      ? value.trim() !== ""
+      : value != null);
+
   return (
     <View style={styles.wrap}>
       {count > 0 && (
@@ -358,7 +373,10 @@ export default function SwipeCard({
               >
                 {title}
               </AppText>
-              {renderValue()}
+              {/* Recolhido: o valor fica à direita do título.
+                  Expandido: ele desce para a linha nova abaixo do
+                  subtítulo (ver `valueRow` abaixo). */}
+              {!expanded && renderValue()}
             </View>
 
             <View style={styles.subRow}>
@@ -370,25 +388,43 @@ export default function SwipeCard({
               >
                 {subtitle}
               </AppText>
-              <View style={styles.badges}>
-                {hasReceipt && (
-                  <Paperclip
-                    size={14}
-                    color={muted}
-                    style={styles.badgeIcon}
-                    strokeWidth={1.75}
-                  />
-                )}
-                {canEdit && (
-                  <Pencil
-                    size={14}
-                    color={muted}
-                    style={styles.badgeIcon}
-                    strokeWidth={1.75}
-                  />
-                )}
-              </View>
+              {/* Recolhido: os selos ficam à direita do subtítulo.
+                  Expandido: nenhum ícone aparece no card — o ícone
+                  principal já some na fase 1 — e o texto ocupa a
+                  linha toda. Os botões de ação (Recibo/Editar)
+                  continuam na área de ações, atrás do card. */}
+              {!expanded && (
+                <View style={styles.badges}>
+                  {hasReceipt && (
+                    <Paperclip
+                      size={14}
+                      color={muted}
+                      style={styles.badgeIcon}
+                      strokeWidth={1.75}
+                    />
+                  )}
+                  {canEdit && (
+                    <Pencil
+                      size={14}
+                      color={muted}
+                      style={styles.badgeIcon}
+                      strokeWidth={1.75}
+                    />
+                  )}
+                </View>
+              )}
             </View>
+
+            {/* Expandido: o valor vai para a linha de baixo,
+                alinhado ao início da linha. A troca acontece no
+                mesmo `setExpanded` que expande o texto — na fase 2
+                (card já na largura final) ou no long-press — e é
+                animada pelo LayoutAnimation que já cobre essa
+                mudança. Sem valor para mostrar, a linha não existe
+                (ver `hasValueToShow`). */}
+            {expanded && hasValueToShow && (
+              <View style={styles.valueRow}>{renderValue()}</View>
+            )}
           </View>
         </Pressable>
       </Animated.View>
@@ -480,6 +516,14 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 12,
     lineHeight: 16,
+  },
+  // Linha nova do valor quando expandido: abaixo do subtítulo,
+  // alinhada ao início da linha.
+  valueRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-start",
+    marginTop: 4,
   },
   badges: {
     flexDirection: "row",
