@@ -3,6 +3,7 @@ import {
   View,
   StyleSheet,
   Animated,
+  Easing,
   PanResponder,
   TouchableOpacity,
   Pressable,
@@ -26,6 +27,11 @@ if (
 
 const ACTION_WIDTH = 64;
 const OPEN_THRESHOLD = 40;
+// Duração única de abrir/fechar (card + ícone): um só movimento.
+// Timing com easing (sem overshoot) em vez de spring: o spring
+// ultrapassava o alvo e voltava, e como `marginRight` é layout
+// (driver JS), cada correção de layout aparecia como tremor.
+const OPEN_ANIM_DURATION = 280;
 
 export default function SwipeCard({
   // Ícone Lucide (componente, não string): ex. icon={Wallet}.
@@ -71,37 +77,64 @@ export default function SwipeCard({
 
   // Animação do ícone no modo expandOnPress: 0 = ícone visível,
   // 1 = ícone escondido (sobe e some) e o texto vai para o início.
+  // O ícone some junto com o CARD (fase 1), não com o texto (fase 2):
+  // a largura dele animando (40→0) só desloca o texto para a esquerda
+  // enquanto o texto está recolhido (1 linha + reticências) — não o
+  // re-quebra. Ele some também quando o texto expande por long-press
+  // (card fechado), como antes.
   const expandAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
+    const hideIcon = expandOnPress ? open || expanded : expanded;
     Animated.timing(expandAnim, {
-      toValue: expanded && expandOnPress ? 1 : 0,
-      duration: 220,
+      toValue: hideIcon ? 1 : 0,
+      // Mesma duração do card: ícone e card se movem juntos.
+      duration: OPEN_ANIM_DURATION,
       useNativeDriver: false,
     }).start();
-  }, [expanded, expandOnPress, expandAnim]);
+  }, [expanded, expandOnPress, open, expandAnim]);
 
   useEffect(() => {
     // Fechado pelo pai (ex.: outro card aberto): recolhe o texto
     // junto, para o card não ficar fechado com o ícone escondido.
+    // O recolhimento é um único salto de layout com o card ainda
+    // estreito; só depois o card alarga — sem reflow durante o
+    // movimento (mesma ordem do `closeCard()`).
     if (!open && expandOnPress) setExpanded(false);
-    Animated.spring(openAnim, {
+    Animated.timing(openAnim, {
       toValue: open && maxOpen > 0 ? maxOpen : 0,
+      duration: OPEN_ANIM_DURATION,
+      easing: Easing.out(Easing.cubic),
       // marginRight é layout: sem native driver.
       useNativeDriver: false,
-      friction: 9,
-      tension: 80,
-    }).start();
+    }).start(({ finished }) => {
+      // Fase 2 da abertura: só com o card na largura final e o
+      // movimento terminado o texto completo surge — de uma vez, sem
+      // re-quebrar quadro a quadro enquanto o card estreita (era esse
+      // reflow gradual que tremia na tela). A altura cresce com
+      // LayoutAnimation (nativo) e a largura já está fixa, então nada
+      // re-quebra. O callback mora NESTA animação (e não na do
+      // `openCard()`): começar uma animação nova no mesmo valor para
+      // a anterior — então esta, que começa por último, é a que
+      // termina; a do `openCard()` é interrompida com finished=false.
+      if (finished && open && expandOnPress) {
+        LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+        setExpanded(true);
+      }
+    });
   }, [open, maxOpen, openAnim, expandOnPress]);
 
   function closeCard() {
     onOpenChange?.(false);
+    // Ordem inversa da abertura: primeiro o texto recolhe (um único
+    // salto, com o card ainda estreito) e só depois o card alarga —
+    // o setState é processado antes do primeiro quadro da animação.
     if (expandOnPress) setExpanded(false);
-    Animated.spring(openAnim, {
+    Animated.timing(openAnim, {
       toValue: 0,
+      duration: OPEN_ANIM_DURATION,
+      easing: Easing.out(Easing.cubic),
       useNativeDriver: false,
-      friction: 9,
-      tension: 80,
     }).start();
   }
 
@@ -111,25 +144,37 @@ export default function SwipeCard({
       return;
     }
     onOpenChange?.(true);
-    Animated.spring(openAnim, {
+    Animated.timing(openAnim, {
       toValue: maxOpen,
+      duration: OPEN_ANIM_DURATION,
+      easing: Easing.out(Easing.cubic),
       useNativeDriver: false,
-      friction: 9,
-      tension: 80,
     }).start();
   }
 
   function toggle() {
     if (expandOnPress) {
-      // Toque no Histórico: abre as ações E mostra o texto todo
-      // (o ícone some pela animação de `expandAnim`); outro toque
-      // fecha tudo de volta.
-      if (expanded) {
+      // Toque no Histórico: abre as ações e mostra o texto todo, em
+      // DUAS FASES — fase 1: o card estreita e o ícone some, com o
+      // texto ainda recolhido; fase 2: só quando o card terminar de
+      // estreitar (efeito do `open`), o texto completo surge. Outro
+      // toque fecha tudo de volta, na ordem inversa.
+      // Fecha quando o card está aberto OU quando só o texto está
+      // expandido (long-press): o toque depois do long-press recolhe
+      // o texto, como antes.
+      if (open || expanded) {
         closeCard();
-      } else {
-        setExpanded(true);
-        openCard();
+        return;
       }
+      if (maxOpen <= 0) {
+        // Sem ações o card não se move: o texto expande na hora, na
+        // largura que já é a final — não há fase 1 para esperar.
+        LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+        setExpanded(true);
+        onPress?.();
+        return;
+      }
+      openCard();
       return;
     }
     if (open) closeCard();
