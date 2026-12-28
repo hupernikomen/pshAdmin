@@ -7,6 +7,9 @@ import {
   Switch,
   Pressable,
   StyleSheet,
+  Modal,
+  KeyboardAvoidingView,
+  Platform,
 } from "react-native";
 import { useTheme, useFocusEffect, useNavigation } from "@react-navigation/native";
 import { useAuth } from "../context/AuthContext";
@@ -20,10 +23,26 @@ import {
   saveInitialBalanceConfig,
   savePixKeyConfig,
   saveChurchPrivacy,
+  scheduleChurchDeletion,
+  cancelChurchDeletion,
 } from "../services/settingsService";
+import { PLAN_CONFIG } from "../constants/appConfig";
 import { Shield } from "lucide-react-native";
 import AppText from "../componentes/AppText";
 import AppTextInput from "../componentes/AppTextInput";
+
+// Exclusão da igreja (voltou do Menu para cá, decisão do Wilson,
+// 28 Dez 2026). Correção 11: o prazo de exclusão tem UMA fonte,
+// `PLAN_CONFIG.CHURCH_DELETION_DAYS` (7 dias). Não há fallback local:
+// se o appConfig não definir, o erro aparece em vez de um segundo
+// valor silencioso.
+const DELETION_DAYS = PLAN_CONFIG.CHURCH_DELETION_DAYS;
+const DELETION_MS = DELETION_DAYS * 24 * 60 * 60 * 1000;
+
+function formatDate(ts) {
+  if (!ts) return "—";
+  return new Date(ts).toLocaleDateString("pt-BR");
+}
 
 // ATENÇÃO (exclusão por inatividade, correção 9): o "21 dias" dos
 // avisos abaixo está em TEXTO DIRETO, sem ler nenhuma constante do
@@ -136,6 +155,7 @@ export default function Settings() {
     createChurch,
     getChurchId,
     canEditFinances,
+    loadUserChurches,
   } = useChurch();
 
   const [name, setName] = useState("");
@@ -146,6 +166,11 @@ export default function Settings() {
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [editingField, setEditingField] = useState(null);
+
+  const [processingDeletion, setProcessingDeletion] = useState(false);
+  const [newChurchModalOpen, setNewChurchModalOpen] = useState(false);
+  const [newChurchName, setNewChurchName] = useState("");
+  const [creatingNewChurch, setCreatingNewChurch] = useState(false);
 
   const [churchPrivacy, setChurchPrivacy] = useState(() =>
     resolvePrivacy(activeChurch?.privacidade)
@@ -476,6 +501,139 @@ export default function Settings() {
     }, [noChurch, isAdmin, canManageFinances, uid, churchId, deletionScheduled])
   );
 
+  function requestScheduleDeletion() {
+    if (!isAdmin || !churchId || processingDeletion) return;
+
+    const churchName = activeChurch?.nome || "esta igreja";
+    const scheduledDate = formatDate(Date.now() + DELETION_MS);
+
+    showAlert({
+      title: "Agendar exclusão",
+      message: `A igreja "${churchName}" será excluída permanentemente em ${DELETION_DAYS} dias (${scheduledDate}).\n\nAté lá você pode cancelar a exclusão. Depois dessa data, todos os dados da igreja serão apagados do servidor (registros, caixinhas, membros, despesas fixas, vendas e QR, projeções e lixeira) e você poderá criar uma nova Igreja.`,
+      buttons: [
+        { text: "Cancelar", style: "cancel" },
+        {
+          text: "Agendar exclusão",
+          style: "destructive",
+          onPress: scheduleDeletion,
+        },
+      ],
+    });
+  }
+
+  async function scheduleDeletion() {
+    if (!churchId) return;
+
+    try {
+      setProcessingDeletion(true);
+      await scheduleChurchDeletion(churchId, uid);
+
+      if (typeof loadUserChurches === "function") {
+        await loadUserChurches();
+      }
+
+      showAlert({
+        title: "Exclusão agendada",
+        message: `A igreja será excluída em ${formatDate(
+          Date.now() + DELETION_MS
+        )}. Você pode cancelar antes disso ou criar uma nova igreja aqui nesta tela.`,
+      });
+    } catch (e) {
+      console.log("Erro agendar exclusão:", e);
+      showAlert({
+        title: "Erro",
+        message: e?.message || "Não foi possível agendar a exclusão.",
+      });
+    } finally {
+      setProcessingDeletion(false);
+    }
+  }
+
+  function requestCancelDeletion() {
+    if (!isAdmin || !churchId || processingDeletion) return;
+
+    showAlert({
+      title: "Cancelar exclusão",
+      message:
+        "A igreja deixará de estar marcada para exclusão e continuará ativa normalmente.",
+      buttons: [
+        { text: "Voltar", style: "cancel" },
+        {
+          text: "Manter igreja",
+          onPress: cancelDeletion,
+        },
+      ],
+    });
+  }
+
+  async function cancelDeletion() {
+    if (!churchId) return;
+
+    try {
+      setProcessingDeletion(true);
+      await cancelChurchDeletion(churchId);
+
+      if (typeof loadUserChurches === "function") {
+        await loadUserChurches();
+      }
+
+      showAlert({
+        title: "Exclusão cancelada",
+        message: "A igreja permanece ativa.",
+      });
+    } catch (e) {
+      console.log("Erro cancelar exclusão:", e);
+      showAlert({
+        title: "Erro",
+        message: e?.message || "Não foi possível cancelar a exclusão.",
+      });
+    } finally {
+      setProcessingDeletion(false);
+    }
+  }
+
+  function openNewChurchModal() {
+    if (!createChurch) {
+      showAlert({
+        title: "Erro",
+        message: "Função de criar igreja indisponível.",
+      });
+      return;
+    }
+    setNewChurchName("");
+    setNewChurchModalOpen(true);
+  }
+
+  async function handleConfirmNewChurch() {
+    const cleanName = String(newChurchName || "").trim();
+    if (!cleanName) {
+      showAlert({ title: "Atenção", message: "Informe o nome da nova igreja." });
+      return;
+    }
+    if (!createChurch) {
+      showAlert({
+        title: "Erro",
+        message: "Função de criar igreja indisponível.",
+      });
+      return;
+    }
+    if (creatingNewChurch) return;
+
+    try {
+      setCreatingNewChurch(true);
+      await createChurch(cleanName);
+      setNewChurchModalOpen(false);
+      setNewChurchName("");
+    } catch (e) {
+      showAlert({
+        title: "Erro",
+        message: e?.message || "Não foi possível criar a nova igreja.",
+      });
+    } finally {
+      setCreatingNewChurch(false);
+    }
+  }
+
   if (loading) {
     return (
       <View style={[styles.loadingContainer, { backgroundColor: colors.background }]}>
@@ -607,6 +765,7 @@ export default function Settings() {
   }
 
   return (
+    <>
     <ScrollView
       style={[styles.container, { backgroundColor: colors.background }]}
       contentContainerStyle={styles.content}
@@ -823,7 +982,163 @@ export default function Settings() {
           </View>
         </View>
       </View>
+
+      {isAdmin && (
+        <View style={[styles.card, { backgroundColor: colors.soft }]}>
+          {deletionScheduled ? (
+            <TouchableOpacity
+              style={[styles.row, processingDeletion && { opacity: 0.6 }]}
+              onPress={requestCancelDeletion}
+              disabled={processingDeletion}
+              activeOpacity={0.7}
+            >
+              {processingDeletion ? (
+                <ActivityIndicator color={brand} />
+              ) : (
+                <AppText
+                  variant="medium"
+                  style={[styles.rowTitle, { color: brand }]}
+                >
+                  Cancelar exclusão
+                </AppText>
+              )}
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity
+              style={[styles.row, processingDeletion && { opacity: 0.6 }]}
+              onPress={requestScheduleDeletion}
+              disabled={processingDeletion}
+              activeOpacity={0.7}
+            >
+              {processingDeletion ? (
+                <ActivityIndicator color={colors.negative || "#C62828"} />
+              ) : (
+                <AppText
+                  variant="medium"
+                  style={[
+                    styles.rowTitle,
+                    { color: colors.negative || "#C62828" },
+                  ]}
+                >
+                  Excluir igreja
+                </AppText>
+              )}
+            </TouchableOpacity>
+          )}
+        </View>
+      )}
+
+      {isAdmin && deletionScheduled && (
+        <>
+          <AppText
+            variant="regular"
+            style={[styles.description, { color: muted }]}
+          >
+            A exclusão definitiva está marcada para{" "}
+            {formatDate(deletionScheduledAt)}.
+          </AppText>
+
+          <TouchableOpacity
+            style={[
+              styles.newChurchButton,
+              { backgroundColor: brand },
+              (processingDeletion || creatingNewChurch) && { opacity: 0.7 },
+            ]}
+            onPress={openNewChurchModal}
+            disabled={processingDeletion || creatingNewChurch}
+            activeOpacity={0.85}
+          >
+            <AppText variant="bold" style={styles.newChurchButtonText}>
+              Criar nova igreja
+            </AppText>
+          </TouchableOpacity>
+        </>
+      )}
     </ScrollView>
+
+    <Modal
+      visible={newChurchModalOpen}
+      transparent
+      animationType="fade"
+      onRequestClose={() => {
+        if (!creatingNewChurch) setNewChurchModalOpen(false);
+      }}
+    >
+      <Pressable
+        style={styles.modalOverlay}
+        onPress={() => {
+          if (!creatingNewChurch) setNewChurchModalOpen(false);
+        }}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          style={styles.modalOverlay}
+        >
+          <View
+            style={[styles.modalCard, { backgroundColor: colors.soft }]}
+            onStartShouldSetResponder={() => true}
+          >
+            <AppText variant="bold" style={[styles.modalTitle, { color: text }]}>
+              Criar nova igreja
+            </AppText>
+            <AppText variant="regular" style={[styles.modalSub, { color: muted }]}>
+              Essa é uma nova igreja vinculada à sua conta. A igreja atual
+              permanece agendada para exclusão em 21 dias, conforme a data
+              informada, e você pode cancelar a exclusão se quiser.
+            </AppText>
+
+            <AppTextInput
+              style={styles.modalAppInput}
+              value={newChurchName}
+              onChangeText={setNewChurchName}
+              placeholder="Nome da igreja"
+              placeholderTextColor={placeholder}
+              editable={!creatingNewChurch}
+              returnKeyType="done"
+              onSubmitEditing={handleConfirmNewChurch}
+            />
+
+            <View style={styles.modalActions}>
+              <Pressable
+                style={[styles.modalBtnCancel, { borderColor: border }]}
+                onPress={() => {
+                  if (!creatingNewChurch) setNewChurchModalOpen(false);
+                }}
+              >
+                <AppText
+                  variant="medium"
+                  style={[styles.modalBtnCancelText, { color: muted }]}
+                >
+                  Cancelar
+                </AppText>
+              </Pressable>
+
+              <Pressable
+                style={[
+                  styles.modalBtnOk,
+                  { backgroundColor: brand },
+                  creatingNewChurch && { opacity: 0.7 },
+                ]}
+                onPress={handleConfirmNewChurch}
+                disabled={creatingNewChurch}
+              >
+                {creatingNewChurch ? (
+                  <ActivityIndicator color="#fff" />
+                ) : (
+                  <AppText
+                    variant="bold"
+                    style={[styles.modalBtnOkText, { color: "#fff" }]}
+                  >
+                    Criar igreja
+                  </AppText>
+                )}
+              </Pressable>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Pressable>
+    </Modal>
+    </>
   );
 }
 
@@ -852,6 +1167,76 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 10,
     paddingVertical: 13,
+  },
+  rowTitle: {
+    fontSize: 15,
+    flex: 1,
+  },
+  description: {
+    fontSize: 13,
+    lineHeight: 20,
+    paddingHorizontal: 8,
+    marginBottom: 12,
+  },
+  newChurchButton: {
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 14,
+    marginBottom: 12,
+  },
+  newChurchButtonText: {
+    color: "#fff",
+    fontSize: 15,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.5)",
+    justifyContent: "center",
+    alignItems: "center",
+    paddingHorizontal: 20,
+  },
+  modalCard: {
+    width: "100%",
+    borderRadius: 16,
+    padding: 20,
+  },
+  modalTitle: {
+    fontSize: 18,
+    marginBottom: 8,
+  },
+  modalSub: {
+    fontSize: 14,
+    lineHeight: 20,
+    marginBottom: 16,
+  },
+  modalAppInput: {
+    marginBottom: 16,
+  },
+  modalActions: {
+    flexDirection: "row",
+    gap: 12,
+  },
+  modalBtnCancel: {
+    flex: 1,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 12,
+  },
+  modalBtnCancelText: {
+    fontSize: 15,
+  },
+  modalBtnOk: {
+    flex: 1,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 12,
+  },
+  modalBtnOkText: {
+    fontSize: 15,
   },
   editingRow: {
     flexDirection: "row",
