@@ -791,7 +791,6 @@ export default function Home() {
     isDark,
     toggleLightDark,
     onPressAvatar: () => navigation.navigate("Menu"),
-    onPressPaywall: () => navigation.navigate("Paywall"),
     paddingTop: Math.max(insets.top, 8) + 10,
   };
 

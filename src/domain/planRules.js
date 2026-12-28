@@ -97,6 +97,21 @@ export function getReportExpiryMs(church) {
   return toTsPlan(raw);
 }
 
+// Item 1 (28 Dez 2026) — o bloqueio de recursos (paywall) foi desligado:
+// relatórios e demais recursos são livres para todos. O pagamento Pix de
+// R$ 1,00 continua existindo e agora serve SÓ para remover os anúncios.
+// "Pagamento ativo" (`relatorioExpiraEm` no futuro) passa a significar
+// "anúncios removidos". Acesso vitalício também remove os anúncios.
+// Igrejas criadas depois desta mudança não têm `relatorioExpiraEm`
+// (só o webhook grava esse campo, ao confirmar um pagamento), então
+// veem anúncios desde o primeiro dia; igrejas antigas seguem sem
+// anúncios até o fim da janela de 90 dias que já tinham.
+export function hasAdsRemoved(church, nowTs = Date.now()) {
+  if (!church || typeof church !== "object") return false;
+  if (isLifetimePlan(church)) return true;
+  return getReportExpiryMs(church) > nowTs;
+}
+
 export function getChurchCreationForPlanMs(church) {
   if (!church) return 0;
   const candidate =

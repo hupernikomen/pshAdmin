@@ -24,7 +24,6 @@ import {
   ArrowDown,
   ArrowUp,
   Calendar,
-  Diamond,
   Plus,
   Trash,
   Wallet,
@@ -34,8 +33,6 @@ import Load from "../componentes/Load";
 import SwipeCard from "../componentes/SwipeCard";
 import AppText from "../componentes/AppText";
 
-import { PLAN_CONFIG } from "../constants/appConfig";
-import { checkSubscriptionStatus } from "../utils/subscription";
 import { parseNumber } from "../utils/financial";
 
 import {
@@ -106,13 +103,9 @@ export default function CashBoxes() {
   const iconMuted = dark ? "#9aa0a6" : "#555";
   const tintCard = dark ? "#2c2c2c" : "#f0f0f0";
 
-  const { FREE_LIMITS } = PLAN_CONFIG;
-  const subscriptionStatus = checkSubscriptionStatus(activeChurch);
-  const isCashBoxesBlocked =
-    !FREE_LIMITS?.ALLOWS_CASH_BOXES && !subscriptionStatus.isPremium;
-
-  const lockConfig = PLAN_CONFIG.PREMIUM_LOCK || {};
-  const lockIconColor = "#fff";
+  // Item 1 (28 Dez 2026) — o bloqueio de recursos (paywall) foi
+  // desligado: caixinhas são livres para todos, sem trava de plano.
+  // (A trava já estava inerte: FREE_LIMITS.ALLOWS_CASH_BOXES é true.)
 
   useEffect(() => {
     navigation.setOptions({
@@ -142,11 +135,6 @@ export default function CashBoxes() {
         title: "Conselheiro Fiscal",
         message: "Seu perfil não permite alterar caixinhas.",
       });
-      return;
-    }
-
-    if (isCashBoxesBlocked) {
-      navigation.navigate("Paywall");
       return;
     }
 
@@ -415,23 +403,11 @@ export default function CashBoxes() {
                 style={[
                   styles.emptyButton,
                   {
-                    backgroundColor: isCashBoxesBlocked
-                      ? dark
-                        ? lockConfig.colorDark
-                        : lockConfig.colorLight
-                      : principal,
+                    backgroundColor: principal,
                   },
                 ]}
                 onPress={openCreate}
               >
-                {isCashBoxesBlocked && (
-                  <Diamond
-                    size={lockConfig.size || 14}
-                    color={lockIconColor}
-                    style={{ marginRight: 6 }}
-                    strokeWidth={1.75}
-                  />
-                )}
                 <AppText variant="bold" style={styles.emptyBtnText}>
                   Criar caixinha
                 </AppText>
@@ -520,25 +496,13 @@ export default function CashBoxes() {
           style={[
             styles.fab,
             {
-              backgroundColor: isCashBoxesBlocked
-                ? dark
-                  ? lockConfig.colorDark
-                  : lockConfig.colorLight
-                : principal,
+              backgroundColor: principal,
             },
           ]}
           onPress={openCreate}
           activeOpacity={0.85}
         >
-          {isCashBoxesBlocked ? (
-            <Diamond
-              size={lockConfig.size || 14}
-              color={lockIconColor}
-              strokeWidth={1.75}
-            />
-          ) : (
-            <Plus size={22} color="#fff" strokeWidth={1.75} />
-          )}
+          <Plus size={22} color="#fff" strokeWidth={1.75} />
           <AppText variant="bold" style={styles.fabText}>
             Nova caixinha
           </AppText>

@@ -25,7 +25,6 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AuthContext } from "./AuthContext";
 import { scheduleSystemNotification } from "../services/notifications";
 import { normalizeRole } from "../services/membersService";
-import { PLAN_CONFIG } from "../constants/appConfig";
 
 export const ChurchContext = createContext({});
 
@@ -404,14 +403,15 @@ export function ChurchProvider({ children }) {
     }
 
     const now = Date.now();
-    const freeDays = Number(PLAN_CONFIG.INITIAL_FREE_DAYS ?? 90);
-    const msPerDay = 24 * 60 * 60 * 1000;
-    const reportExpiresAt =
-      typeof PLAN_CONFIG.calculateInitialReportExpiryMs === "function"
-        ? PLAN_CONFIG.calculateInitialReportExpiryMs(now)
-        : freeDays > 0
-        ? now + freeDays * msPerDay
-        : null;
+
+    // Item 1 (28 Dez 2026) — o bloqueio foi desligado: a igreja nova
+    // NÃO nasce mais com `relatorioExpiraEm` (janela gratuita de 90
+    // dias de relatórios). Esse campo agora significa só "anúncios
+    // removidos" e só o webhook grava ele, ao confirmar um pagamento.
+    // Não gravar `null` aqui de propósito: `null` explícito seria
+    // lido como acesso vitalício (`isLifetimePlan`) e a igreja nunca
+    // veria anúncios. Sem o campo, a igreja vê anúncios desde o
+    // primeiro dia até pagar os R$ 1,00.
     const initialPrivacy = { ...DEFAULT_PRIVACY };
 
     const churchRef = await addDoc(collection(db, "igrejas"), {
@@ -420,7 +420,6 @@ export function ChurchProvider({ children }) {
       createdBy: userId,
       isPremium: false,
       dataExpiracaoPremium: null,
-      relatorioExpiraEm: reportExpiresAt,
       privacidade: initialPrivacy,
     });
 
@@ -457,7 +456,6 @@ export function ChurchProvider({ children }) {
       exclusaoPrevistaEm: null,
       isPremium: false,
       dataExpiracaoPremium: null,
-      relatorioExpiraEm: reportExpiresAt,
       privacidade: initialPrivacy,
     };
 

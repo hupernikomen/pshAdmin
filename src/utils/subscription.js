@@ -14,6 +14,11 @@
 // (código morto preservado por compatibilidade; o plano premium de
 // verdade é liberado pelo webhook do servidor, `functions/index.js`).
 //
+// ITEM 1 (28 Dez 2026) — o bloqueio foi desligado e `Caixinhas.js`
+// deixou de chamar `checkSubscriptionStatus`: ele não tem mais
+// nenhum chamador no app. As funções ficam aqui por compatibilidade
+// (a regra canônica continua em `domain/planRules.js`).
+//
 // ATENÇÃO — `calculateExpirationDate` NÃO estende uma expiração ativa:
 // MENSAL soma 30 dias e ANUAL soma 365 dias sempre a partir de agora,
 // igual ao webhook do servidor. Isso é diferente do pacote de

@@ -23,8 +23,11 @@ export default function PaywallScreen({ route }) {
   const generatedChargeRef = useRef(false);
 
   useEffect(() => {
-    const status = PLAN_CONFIG.checkReportStatus(activeChurch);
-    if (status.released) {
+    // Item 1 (28 Dez 2026) — o bloqueio foi desligado: esta tela agora
+    // é o fluxo "Remover anúncios" (mesmo Pix de R$ 1,00 / 15 dias).
+    // Só volta sozinha quando os anúncios já estão removidos
+    // (pagamento ativo ou acesso vitalício) — não há mais nada a pagar.
+    if (PLAN_CONFIG.hasAdsRemoved(activeChurch)) {
       if (navigation.canGoBack()) {
         navigation.goBack();
       } else {

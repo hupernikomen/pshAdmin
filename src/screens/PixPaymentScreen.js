@@ -132,7 +132,7 @@ export default function PixPaymentScreen({ route }) {
               showAlert({
                 title: "Pagamento confirmado",
                 message:
-                  "O pagamento foi confirmado e a liberação está sendo processada pelo servidor. Pode levar alguns instantes — volte ao relatório e tente novamente em seguida.",
+                  "O pagamento foi confirmado e a remoção de anúncios está sendo processada pelo servidor. Pode levar alguns instantes — volte e tente novamente em seguida.",
                 buttons: [
                   {
                     text: "OK",
@@ -189,8 +189,7 @@ export default function PixPaymentScreen({ route }) {
 
       <AppText variant="regular" style={[styles.explanation, { color: muted }]}>
         Copie o código abaixo e cole no aplicativo do seu banco. Assim que o
-        Pix de R$ 1,00 for confirmado, a geração de relatórios fica liberada
-        por 15 dias.
+        Pix de R$ 1,00 for confirmado, os anúncios ficam removidos por 15 dias.
       </AppText>
 
       <View style={[styles.pixCard, { backgroundColor: card }]}>
@@ -219,9 +218,9 @@ export default function PixPaymentScreen({ route }) {
             ]}
           >
             {released
-              ? "Pagamento confirmado! Relatórios liberados por 15 dias. Voltando..."
+              ? "Pagamento confirmado! Anúncios removidos por 15 dias. Voltando..."
               : approved
-                ? "Pagamento confirmado! Liberando relatórios..."
+                ? "Pagamento confirmado! Removendo anúncios..."
                 : "Aguardando pagamento..."}
           </AppText>
         </View>

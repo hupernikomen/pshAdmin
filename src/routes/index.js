@@ -150,7 +150,7 @@ export default function Routes() {
             <Stack.Screen
               name="Paywall"
               component={PaywallScreen}
-              options={{ title: "Assinatura" }}
+              options={{ title: "Remover anúncios" }}
             />
             <Stack.Screen
               name="PagamentoPix"

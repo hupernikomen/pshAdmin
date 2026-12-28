@@ -53,6 +53,7 @@ import {
   getChurchCreationForPlanMs,
   evaluateChurchReportStatus,
   evaluatePlanStatus,
+  hasAdsRemoved as hasAdsRemovedRule,
   calculateInitialReportExpiryMs as calculateInitialReportExpiryRule,
 } from "../domain/planRules";
 
@@ -123,6 +124,15 @@ export const PLAN_CONFIG = {
   // (`baseMs + 90 dias`); nenhum comportamento muda.
   calculateInitialReportExpiryMs(baseMs = Date.now()) {
     return calculateInitialReportExpiryRule(baseMs);
+  },
+
+  // Item 1 (28 Dez 2026) — o bloqueio foi desligado, mas o pagamento
+  // continua: delega para `hasAdsRemoved` (domain/planoRegras.js).
+  // Verdadeiro quando a igreja pagou (anúncios removidos) ou tem
+  // acesso vitalício. Usado para esconder os anúncios do Histórico
+  // e para não gerar Pix à toa na tela de pagamento.
+  hasAdsRemoved(church) {
+    return hasAdsRemovedRule(church);
   },
 
   /**

@@ -11,7 +11,7 @@ import {
 
 import { useTheme, useFocusEffect } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Calendar, Copy, LockOpen, Trash } from "lucide-react-native";
+import { Calendar, Copy, Trash } from "lucide-react-native";
 import QRCode from "react-native-qrcode-svg";
 import { useAuth } from "../context/AuthContext";
 import { useAppAlert } from "../context/AlertContext";
@@ -23,7 +23,6 @@ import { generateReportPdfBytes } from "../utils/reportPdf";
 import { mergePdfs } from "../domain/mergePdfs";
 import { monthKey, monthKeyIndex } from "../domain/monthKey";
 import { calculateCashBoxesUntilDate } from "../domain/cashBoxRules";
-import { evaluateChurchReportStatus } from "../domain/planRules";
 import { useFinancial } from "../context/FinancialContext";
 import { useChurch } from "../context/ChurchContext";
 import { usePreferences } from "../context/PreferencesContext";
@@ -32,7 +31,6 @@ import {
   realizedInRange,
   accumulatedUntil,
   buildPeriodHistory,
-  formatReportStatusMessage,
 } from "../services/reportsService";
 import {
   REPORT_VIEWER_BACKEND_URL,
@@ -59,7 +57,7 @@ function ReportHeader({ title = "Relatórios", paddingTop, text }) {
   );
 }
 
-export default function Reports({ navigation }) {
+export default function Reports() {
   const { financeData, cashBoxes, financesReady, currencyFormatter } =
     useFinancial();
   const { activeChurch } = useChurch();
@@ -82,7 +80,6 @@ export default function Reports({ navigation }) {
   const [qrModal, setQrModal] = useState(null);
 
   const brand = colors.brand || colors.primary || "#65C556";
-  const blockedButtonColor = "#E5A91C";
   const muted = colors.muted || (dark ? "#8e959e" : "#9aa0a6");
   const card = colors.card || (dark ? "#181a1d" : "#ffffff");
   const bg = colors.background;
@@ -92,17 +89,6 @@ export default function Reports({ navigation }) {
 
   const churchId = activeChurch?.id || null;
   const hasActiveShare = shares.length > 0;
-
-  const reportStatus = useMemo(
-    () => evaluateChurchReportStatus(activeChurch),
-    [activeChurch]
-  );
-  const reportBlocked = !reportStatus.released;
-
-  const statusMessage = useMemo(
-    () => formatReportStatusMessage(reportStatus),
-    [reportStatus]
-  );
 
   const hideDonorsInReport = useMemo(() => {
     const churchFlag = activeChurch?.privacidade?.ocultarNomesDoadores;
@@ -439,52 +425,23 @@ export default function Reports({ navigation }) {
           >
             Você pode selecionar mais de um mês para o relatório.
           </AppText>
-
-          {reportBlocked ? (
-            <>
-              <TouchableOpacity
-                style={[
-                  styles.pdfButton,
-                  { backgroundColor: blockedButtonColor },
-                  generating && { opacity: 0.75 },
-                ]}
-                onPress={() => navigation.navigate("Paywall")}
-                disabled={generating}
-                activeOpacity={0.85}
-              >
-                <LockOpen size={20} color="#fff" strokeWidth={1.75} />
-                <AppText variant="bold" style={styles.pdfButtonText}>
-                  Liberar Relatório
-                </AppText>
-              </TouchableOpacity>
-
-              <AppText
-                variant="regular"
-                style={[styles.statusMessage, { color: muted }]}
-              >
-                {statusMessage}
-              </AppText>
-            </>
-          ) : null}
         </View>
 
         {/* Ações do relatório em card próprio, abaixo do calendário */}
-        {!reportBlocked && (
-          <View style={[styles.block, { backgroundColor: card }]}>
-            <ReportActions
-              generating={generating}
-              hasActiveShare={hasActiveShare}
-              statusMessage={
-                hasActiveShare
-                  ? "Já há um link ativo. Exclua-o abaixo para gerar outro."
-                  : statusMessage
-              }
-              onShareLink={onShareLink}
-              onShareQr={onShareQr}
-              onPreview={onPreview}
-            />
-          </View>
-        )}
+        <View style={[styles.block, { backgroundColor: card }]}>
+          <ReportActions
+            generating={generating}
+            hasActiveShare={hasActiveShare}
+            statusMessage={
+              hasActiveShare
+                ? "Já há um link ativo. Exclua-o abaixo para gerar outro."
+                : ""
+            }
+            onShareLink={onShareLink}
+            onShareQr={onShareQr}
+            onPreview={onPreview}
+          />
+        </View>
 
         {/* Exibições ativas — linha limpa. A lista aparece para todos os
             papéis (inclusive fiscal, que também pode criar partilhas): a
@@ -696,25 +653,6 @@ const styles = StyleSheet.create({
     marginTop: 10,
     textAlign: "center",
     paddingHorizontal: 8,
-  },
-  pdfButton: {
-    marginTop: 16,
-    height: 50,
-    borderRadius: 14,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-  },
-  pdfButtonText: {
-    color: "#fff",
-    fontSize: 15,
-  },
-  statusMessage: {
-    fontSize: 12,
-    lineHeight: 17,
-    marginTop: 12,
-    textAlign: "center",
   },
   sectionHeader: {
     flexDirection: "row",

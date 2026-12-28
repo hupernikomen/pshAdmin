@@ -24,7 +24,6 @@ import { useAppAlert } from "../context/AlertContext";
 import Load from "../componentes/Load";
 import SwipeCard from "../componentes/SwipeCard";
 import AppText from "../componentes/AppText";
-import { PLAN_CONFIG } from "../constants/appConfig";
 
 // 👈 Importando o novo hook especializado da Igreja
 import { useChurch } from "../context/ChurchContext";
@@ -126,21 +125,11 @@ export default function Members() {
       return;
     }
 
-    const planStatus = PLAN_CONFIG.checkStatus(activeChurch);
-    const userLimit = planStatus.isPremium
-      ? PLAN_CONFIG.PREMIUM_LIMITS.MAX_USERS
-      : PLAN_CONFIG.FREE_LIMITS.MAX_USERS;
-
-    if (members.length >= userLimit) {
-      showAlert({
-        title: "Limite de Membros Atingido",
-        message: `Seu plano atual permite cadastrar no máximo ${userLimit} ${
-          userLimit === 1 ? "usuário" : "usuários"
-        }. Faça o upgrade para o Premium para cadastrar mais membros.`,
-      });
-      return;
-    }
-
+    // Item 1 (28 Dez 2026) — o bloqueio de recursos (paywall) foi
+    // desligado: não há mais limite de membros por plano. (De quebra,
+    // some o caminho que lia `PLAN_CONFIG.PREMIUM_LIMITS.MAX_USERS`,
+    // que nem existe no appConfig — um usuário premium caía em erro
+    // ao abrir o cadastro de membro.)
     setEmail("");
     setRole("tesoureiro");
     setModalVisible(true);

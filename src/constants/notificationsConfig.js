@@ -11,8 +11,8 @@ export const NOTIFICATIONS_CONFIG = {
   },
   AVISO_VENCIMENTO_PLANO: {
     uniqueId: 'aviso-vencimento-plano',
-    title: 'Seu plano está vencendo',
-    body: 'Seu acesso Premium vence em breve. Renove agora para não perder os recursos exclusivos.',
+    title: 'Remoção de anúncios vencendo',
+    body: 'A remoção de anúncios vence em breve. Faça um novo pagamento de R$ 1,00 para continuar sem anúncios.',
     repeatWeekly: false,
   },
 };

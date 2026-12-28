@@ -282,13 +282,3 @@ export function buildPeriodHistory(list, startTimestamp, endTimestamp) {
 
   return rows.sort((a, b) => (a.data || 0) - (b.data || 0));
 }
-
-export function formatReportStatusMessage(reportStatus) {
-  if (!reportStatus) return "";
-  if (reportStatus.mode === "VITALICIO") return "Acesso vitalício";
-  if (reportStatus.released) {
-    const days = Number(reportStatus.daysRemaining || 0);
-    return `${days} ${days === 1 ? "dia restante" : "dias restantes"} de liberação de relatórios.`;
-  }
-  return "Prazo encerrado. Toque em Liberar Relatório para liberar 15 dias por R$ 1,00 via Pix.";
-}

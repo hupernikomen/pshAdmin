@@ -53,7 +53,6 @@ import {
   calculateTotalReserved,
 } from "../domain/cashBoxRules";
 import { pendingExpenseTotals } from "../domain/futureExpensesRules";
-import { evaluateChurchReportStatus } from "../domain/planRules";
 import {
   listFixedExpenses,
   enrichFixedExpense,
@@ -87,11 +86,6 @@ export function FinancialProvider({ children }) {
   const [financesReady, setFinancesReady] = useState(false);
 
   const creatingReserveRef = useRef(false);
-
-  const reportStatus = useMemo(
-    () => evaluateChurchReportStatus(activeChurch),
-    [activeChurch]
-  );
 
   function getUserId() {
     return uid || user?.uid || null;
@@ -447,7 +441,6 @@ export function FinancialProvider({ children }) {
         deleteCashBox,
         configureEmergencyReserve,
         recordMonthlyReserveDecision,
-        reportStatus,
       }}
     >
       {children}

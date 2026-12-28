@@ -32,6 +32,14 @@
       android:theme="@style/AppTheme"
       android:usesCleartextTraffic="${usesCleartextTraffic}"
       android:supportsRtl="true">
+      <!-- AdMob: ID do aplicativo (APPLICATION_ID). O Wilson preenche
+           o valor real em `src/constants/adsConfig.js` (ADS_CONFIG.APP_ID,
+           `ca-app-pub-XXXXXXXXXXXXXXXX~YYYYYYYYYY`) e troca o placeholder
+           abaixo pelo mesmo valor. Enquanto estiver placeholder, o app
+           não exibe anúncios e não quebra. -->
+      <meta-data
+        android:name="com.google.android.gms.ads.APPLICATION_ID"
+        android:value="ca-app-pub-XXXXXXXXXXXXXXXX~YYYYYYYYYY" />
       <activity
         android:name=".MainActivity"
         android:label="@string/app_name"

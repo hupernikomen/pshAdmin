@@ -29,8 +29,12 @@ import { useAuth } from "../context/AuthContext";
 import { useAppAlert } from "../context/AlertContext";
 import Load from "../componentes/Load";
 import SwipeCard from "../componentes/SwipeCard";
+import AdBanner from "../componentes/AdBanner";
 import HiddenValue from "../componentes/HiddenValue";
 import AppText from "../componentes/AppText";
+
+import { PLAN_CONFIG } from "../constants/appConfig";
+import { ADS_CONFIG } from "../constants/adsConfig";
 
 import { useFinancial } from "../context/FinancialContext";
 import { useChurch } from "../context/ChurchContext";
@@ -648,6 +652,36 @@ export default function History() {
     [rows, visibleCount]
   );
 
+  // Item 1 (28 Dez 2026) — anúncios do AdMob no Histórico.
+  // O pagamento de R$ 1,00 remove os anúncios por 15 dias (e o
+  // acesso vitalício remove para sempre): com pagamento ativo, a
+  // lista segue sem nenhum anúncio. Sem pagamento, entra um banner
+  // após o 3º item e depois a cada 7 itens (3, 10, 17, 24...),
+  // derivado da lista visível com marcadores — a paginação e o
+  // `onEndReached` continuam iguais, só com os marcadores no meio.
+  const adsRemoved = useMemo(
+    () => PLAN_CONFIG.hasAdsRemoved(activeChurch),
+    [activeChurch]
+  );
+
+  const rowsWithAds = useMemo(() => {
+    if (adsRemoved) return visibleRows;
+    const firstAfter = ADS_CONFIG.FIRST_AD_AFTER_ITEM;
+    const interval = ADS_CONFIG.AD_INTERVAL;
+    const out = [];
+    visibleRows.forEach((row, index) => {
+      out.push(row);
+      const position = index + 1;
+      if (
+        position >= firstAfter &&
+        (position - firstAfter) % interval === 0
+      ) {
+        out.push({ rowId: `ad-${position}`, __ad: true });
+      }
+    });
+    return out;
+  }, [visibleRows, adsRemoved]);
+
   const loadMoreItems = useCallback(() => {
     if (loadingMore || visibleCount >= rows.length) return;
     setLoadingMore(true);
@@ -678,7 +712,7 @@ export default function History() {
   return (
     <View style={[styles.container, { backgroundColor: bg }]}>
       <FlatList
-        data={visibleRows}
+        data={rowsWithAds}
         keyExtractor={(item) => item.rowId}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.listContent}
@@ -734,6 +768,17 @@ export default function History() {
           />
         }
         renderItem={({ item }) => {
+          // Marcador de anúncio (derivado em `rowsWithAds`): só o
+          // banner, sem SwipeCard. O AdBanner já retorna null quando
+          // o ID não foi configurado ou o anúncio falha.
+          if (item.__ad) {
+            return (
+              <View style={{ marginVertical: 4 }}>
+                <AdBanner />
+              </View>
+            );
+          }
+
           const isCashBox = isCashBoxMovement(item);
           const cashBoxDirection = isCashBox ? getCashBoxDirection(item) : null;
           const isIncome = !isCashBox && item.tipoMovimento === "entrada";
