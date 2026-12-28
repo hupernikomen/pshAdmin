@@ -289,7 +289,6 @@ export default function Members() {
               tint={look.tint}
               title={item.email}
               subtitle={sub}
-              value={roleLabel(item.papel)}
               actions={actions}
               open={openId === item.id}
               onOpenChange={(open) => setOpenId(open ? item.id : null)}

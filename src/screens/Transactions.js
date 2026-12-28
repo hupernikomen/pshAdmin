@@ -830,6 +830,7 @@ export default function History() {
             <SwipeCard
               hasRecibo={hasReceipt}
               canEdit={editable}
+              expandOnPress
               icon={cardIcon}
               iconColor={iconColor}
               tint={cardTint}

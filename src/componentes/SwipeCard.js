@@ -43,6 +43,9 @@ export default function SwipeCard({
   onPress,
   hasReceipt = false,
   canEdit = false,
+  // Histórico: ao tocar, além de abrir as ações, mostra o texto todo
+  // e anima o ícone (sobe e some) — ver `expandAnim` abaixo.
+  expandOnPress = false,
 }) {
   const { colors, dark } = useTheme();
   const { hideValues } = usePreferences();
@@ -59,17 +62,33 @@ export default function SwipeCard({
   const translateX = useRef(new Animated.Value(0)).current;
   const startX = useRef(0);
 
+  // Animação do ícone no modo expandOnPress: 0 = ícone visível,
+  // 1 = ícone escondido (sobe e some) e o texto vai para o início.
+  const expandAnim = useRef(new Animated.Value(0)).current;
+
   useEffect(() => {
+    Animated.timing(expandAnim, {
+      toValue: expanded && expandOnPress ? 1 : 0,
+      duration: 220,
+      useNativeDriver: false,
+    }).start();
+  }, [expanded, expandOnPress, expandAnim]);
+
+  useEffect(() => {
+    // Fechado pelo pai (ex.: outro card aberto): recolhe o texto
+    // junto, para o card não ficar fechado com o ícone escondido.
+    if (!open && expandOnPress) setExpanded(false);
     Animated.spring(translateX, {
       toValue: open && maxOpen > 0 ? -maxOpen : 0,
       useNativeDriver: true,
       friction: 9,
       tension: 80,
     }).start();
-  }, [open, maxOpen, translateX]);
+  }, [open, maxOpen, translateX, expandOnPress]);
 
   function closeCard() {
     onOpenChange?.(false);
+    if (expandOnPress) setExpanded(false);
     Animated.spring(translateX, {
       toValue: 0,
       useNativeDriver: true,
@@ -93,6 +112,18 @@ export default function SwipeCard({
   }
 
   function toggle() {
+    if (expandOnPress) {
+      // Toque no Histórico: abre as ações E mostra o texto todo
+      // (o ícone some pela animação de `expandAnim`); outro toque
+      // fecha tudo de volta.
+      if (expanded) {
+        closeCard();
+      } else {
+        setExpanded(true);
+        openCard();
+      }
+      return;
+    }
     if (open) closeCard();
     else openCard();
   }
@@ -225,9 +256,40 @@ export default function SwipeCard({
           delayLongPress={260}
           style={styles.cardInner}
         >
-          <View style={[styles.iconCircle, { backgroundColor: tint }]}>
+          <Animated.View
+            style={[
+              styles.iconCircle,
+              { backgroundColor: tint },
+              {
+                // No modo expandOnPress, ao expandir o texto o ícone
+                // sobe e some, e o espaço dele some junto — o texto
+                // vai para o início (left) do componente.
+                opacity: expandAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [1, 0],
+                }),
+                transform: [
+                  {
+                    translateY: expandAnim.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [0, -14],
+                    }),
+                  },
+                ],
+                width: expandAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [40, 0],
+                }),
+                marginRight: expandAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [12, 0],
+                }),
+                overflow: "hidden",
+              },
+            ]}
+          >
             <Icon size={18} color={iconColor} strokeWidth={1.75} />
-          </View>
+          </Animated.View>
 
           <View style={styles.center}>
             <View style={styles.titleRow}>
