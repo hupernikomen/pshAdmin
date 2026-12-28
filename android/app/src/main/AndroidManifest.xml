@@ -39,7 +39,7 @@
            não exibe anúncios e não quebra. -->
       <meta-data
         android:name="com.google.android.gms.ads.APPLICATION_ID"
-        android:value="ca-app-pub-XXXXXXXXXXXXXXXX~YYYYYYYYYY"
+        android:value="ca-app-pub-9531253714806304~2869713946"
         tools:replace="android:value" />
       <!-- AdMob: desliga a inicialização automática do SDK na abertura
            do app (MobileAdsInitProvider). Sem isso, o SDK lê o

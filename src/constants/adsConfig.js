@@ -30,11 +30,11 @@ export const ADS_CONFIG = {
   // ID do aplicativo AdMob (Android) — PREENCHER com o ID real
   // (`ca-app-pub-XXXXXXXXXXXXXXXX~YYYYYYYYYY`, com TIL `~`).
   // Usado no AndroidManifest.xml (meta-data APPLICATION_ID).
-  APP_ID: "ca-app-pub-XXXXXXXXXXXXXXXX~YYYYYYYYYY",
+  APP_ID: "ca-app-pub-9531253714806304~2869713946",
 
   // ID da unidade de anúncio do tipo Banner — PREENCHER com o ID
   // real (`ca-app-pub-XXXXXXXXXXXXXXXX/YYYYYYYYYY`, com BARRA `/`).
-  BANNER_UNIT_ID: "ca-app-pub-XXXXXXXXXXXXXXXX/YYYYYYYYYY",
+  BANNER_UNIT_ID: "ca-app-pub-9531253714806304/1503148617",
 
   // Liga/desliga geral dos anúncios. Mesmo com os IDs preenchidos,
   // colocar false aqui esconde todos os anúncios.
