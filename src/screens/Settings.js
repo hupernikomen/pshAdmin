@@ -1078,7 +1078,7 @@ export default function Settings() {
             style={[styles.modalCard, { backgroundColor: colors.soft }]}
             onStartShouldSetResponder={() => true}
           >
-            <AppText variant="bold" style={[styles.modalTitle, { color: text }]}>
+            <AppText variant="bold" style={[styles.modalTitle, { color: colors.text }]}>
               Criar nova igreja
             </AppText>
             <AppText variant="regular" style={[styles.modalSub, { color: muted }]}>
@@ -1100,7 +1100,7 @@ export default function Settings() {
 
             <View style={styles.modalActions}>
               <Pressable
-                style={[styles.modalBtnCancel, { borderColor: border }]}
+                style={[styles.modalBtnCancel, { borderColor: colors.border }]}
                 onPress={() => {
                   if (!creatingNewChurch) setNewChurchModalOpen(false);
                 }}
