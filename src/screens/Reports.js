@@ -11,12 +11,13 @@ import {
 
 import { useTheme, useFocusEffect } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Calendar, Copy, FileText, LinkInterlocked, LockOpen, QrCode, Trash } from "lucide-react-native";
+import { Calendar, Copy, LockOpen, Trash } from "lucide-react-native";
 import QRCode from "react-native-qrcode-svg";
 import { useAuth } from "../context/AuthContext";
 import { useAppAlert } from "../context/AlertContext";
 import Load from "../componentes/Load";
 import MonthYearPicker from "../componentes/MonthYearPicker";
+import ReportActions from "../componentes/ReportActions";
 import AppText from "../componentes/AppText";
 import { generateReportPdfBytes } from "../utils/reportPdf";
 import { mergePdfs } from "../domain/mergePdfs";
@@ -432,6 +433,13 @@ export default function Reports({ navigation }) {
             </AppText>
           </View>
 
+          <AppText
+            variant="regular"
+            style={[styles.multiMonthHint, { color: muted }]}
+          >
+            Você pode selecionar mais de um mês para o relatório.
+          </AppText>
+
           {reportBlocked ? (
             <>
               <TouchableOpacity
@@ -457,97 +465,26 @@ export default function Reports({ navigation }) {
                 {statusMessage}
               </AppText>
             </>
-          ) : (
-            <>
-              {/* Barra agrupada: Link, QR Code e Visualizar — mesma fileira,
-                  3 células iguais, ícone acima do rótulo. Link e QR Code
-                  ficam apagados quando já há um link ativo (ainda clicáveis,
-                  para o alerta explicar a guarda de 1 link); o Visualizar
-                  não cria partilha e fica sempre normal. */}
-              <View
-                style={[
-                  styles.actionsBar,
-                  { backgroundColor: card, borderColor: hair },
-                ]}
-              >
-                <TouchableOpacity
-                  style={[
-                    styles.actionCell,
-                    (generating || hasActiveShare) && { opacity: 0.45 },
-                  ]}
-                  onPress={onShareLink}
-                  disabled={generating}
-                  activeOpacity={0.7}
-                  accessibilityLabel="Compartilhar por link"
-                >
-                  <LinkInterlocked size={22} color={brand} strokeWidth={1.75} />
-                  {/* <AppText
-                    variant="medium"
-                    style={[styles.actionLabel, { color: brand }]}
-                  >
-                    Link
-                  </AppText> */}
-                </TouchableOpacity>
-
-                <View
-                  style={[styles.actionsDivider, { backgroundColor: hair }]}
-                />
-
-                <TouchableOpacity
-                  style={[
-                    styles.actionCell,
-                    (generating || hasActiveShare) && { opacity: 0.45 },
-                  ]}
-                  onPress={onShareQr}
-                  disabled={generating}
-                  activeOpacity={0.7}
-                  accessibilityLabel="Compartilhar por QR code"
-                >
-                  <QrCode
-                    size={22}
-                    color={text}
-                   strokeWidth={1.75}
-                  />
-                  {/* <AppText
-                    variant="medium"
-                    style={[styles.actionLabel, { color: text }]}
-                  >
-                    QR Code
-                  </AppText> */}
-                </TouchableOpacity>
-
-                <View
-                  style={[styles.actionsDivider, { backgroundColor: hair }]}
-                />
-
-                <TouchableOpacity
-                  style={styles.actionCell}
-                  onPress={onPreview}
-                  disabled={generating}
-                  activeOpacity={0.7}
-                  accessibilityLabel="Visualizar relatório em PDF"
-                >
-                  <FileText size={22} color={text} strokeWidth={1.75} />
-                  {/* <AppText
-                    variant="medium"
-                    style={[styles.actionLabel, { color: text }]}
-                  >
-                    Visualizar
-                  </AppText> */}
-                </TouchableOpacity>
-              </View>
-
-              <AppText
-                variant="regular"
-                style={[styles.statusMessage, { color: muted }]}
-              >
-                {hasActiveShare
-                  ? "Já há um link ativo. Exclua-o abaixo para gerar outro."
-                  : statusMessage}
-              </AppText>
-            </>
-          )}
+          ) : null}
         </View>
+
+        {/* Ações do relatório em card próprio, abaixo do calendário */}
+        {!reportBlocked && (
+          <View style={[styles.block, { backgroundColor: card }]}>
+            <ReportActions
+              generating={generating}
+              hasActiveShare={hasActiveShare}
+              statusMessage={
+                hasActiveShare
+                  ? "Já há um link ativo. Exclua-o abaixo para gerar outro."
+                  : statusMessage
+              }
+              onShareLink={onShareLink}
+              onShareQr={onShareQr}
+              onPreview={onPreview}
+            />
+          </View>
+        )}
 
         {/* Exibições ativas — linha limpa. A lista aparece para todos os
             papéis (inclusive fiscal, que também pode criar partilhas): a
@@ -752,6 +689,14 @@ const styles = StyleSheet.create({
   filterCount: {
     fontSize: 12,
   },
+  // Texto logo abaixo do calendário: mais de um mês pode ser escolhido.
+  multiMonthHint: {
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: 10,
+    textAlign: "center",
+    paddingHorizontal: 8,
+  },
   pdfButton: {
     marginTop: 16,
     height: 50,
@@ -764,32 +709,6 @@ const styles = StyleSheet.create({
   pdfButtonText: {
     color: "#fff",
     fontSize: 15,
-  },
-  // Barra agrupada de ações (Link / QR Code / Visualizar): um cartão
-  // dentro do bloco, 3 células iguais, ícone acima do rótulo, divisores
-  // finos entre as células. O fundo é o mesmo `card` do bloco — a borda
-  // fina (cor do tema) é o que delimita o grupo.
-  actionsBar: {
-    marginTop: 16,
-    flexDirection: "row",
-    alignItems: "stretch",
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 16,
-    overflow: "hidden",
-  },
-  actionCell: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingVertical: 12,
-    gap: 6,
-  },
-  actionLabel: {
-    fontSize: 13,
-  },
-  actionsDivider: {
-    width: StyleSheet.hairlineWidth,
-    marginVertical: 12,
   },
   statusMessage: {
     fontSize: 12,
