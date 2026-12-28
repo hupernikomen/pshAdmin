@@ -6,14 +6,14 @@
 // nunca existiu aqui — a trava de tempo não bloqueava nada.
 // ANTES (correção 12): o prazo de edição estava em quatro valores
 // diferentes: 72h numa constante local de Transactions.js, 48h no
-// `PLAN_CONFIG.TEMPO_EDICAO_RG`, 24h no fallback daqui e 24h nas
+// `APP_CONFIG.TEMPO_EDICAO_RG`, 24h no fallback daqui e 24h nas
 // mensagens da tela.
 //
 // DEPOIS: este arquivo é a ÚNICA fonte das regras de edição:
-//   - prazo de tempo: só `PLAN_CONFIG.TEMPO_EDICAO_RG` (48 horas).
+//   - prazo de tempo: só `APP_CONFIG.TEMPO_EDICAO_RG` (48 horas).
 //     Para mudar o prazo, altere só o appConfig.
 //   - últimos registros editáveis: só
-//     `PLAN_CONFIG.ULTIMOS_REGISTROS_EDITAVEIS` (3 registros).
+//     `APP_CONFIG.ULTIMOS_REGISTROS_EDITAVEIS` (3 registros).
 //     Para mudar a quantidade, altere só o appConfig.
 //   - `canEditRecord()` é a única trava de tempo, usada pela
 //     tela de edição e pela lista (Transactions.js).
@@ -25,7 +25,7 @@
 // As mensagens das telas usam `getEditWindowHours()` e
 // `getLatestEditableCount()`, então acompanham o appConfig
 // automaticamente.
-import { PLAN_CONFIG } from "../constants/appConfig";
+import { APP_CONFIG } from "../constants/appConfig";
 
 const MS_PER_HOUR = 60 * 60 * 1000;
 
@@ -37,7 +37,7 @@ const DEFAULT_LATEST_EDITABLE = 3;
 
 // Prazo único de edição, em milissegundos. Fonte: appConfig.
 export function getEditLimitMs() {
-  return PLAN_CONFIG?.TEMPO_EDICAO_RG || DEFAULT_EDIT_WINDOW_MS;
+  return APP_CONFIG?.TEMPO_EDICAO_RG || DEFAULT_EDIT_WINDOW_MS;
 }
 
 // Prazo único de edição, em horas (usado nas mensagens para o usuário).
@@ -47,7 +47,7 @@ export function getEditWindowHours() {
 
 // Quantidade única de últimos registros editáveis. Fonte: appConfig.
 export function getLatestEditableCount() {
-  const count = PLAN_CONFIG?.ULTIMOS_REGISTROS_EDITAVEIS;
+  const count = APP_CONFIG?.ULTIMOS_REGISTROS_EDITAVEIS;
   return Number.isFinite(count) && count > 0
     ? Math.floor(count)
     : DEFAULT_LATEST_EDITABLE;

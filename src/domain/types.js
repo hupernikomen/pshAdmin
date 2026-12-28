@@ -172,9 +172,7 @@
  * @property {string} nome - Nome da igreja.
  * @property {number} [createdAt] - Ms da criação.
  * @property {string} [createdBy] - Uid de quem criou.
- * @property {boolean} [isPremium] - Plano premium ativo.
- * @property {number} [dataExpiracaoPremium] - Fim do premium (ms).
- * @property {number} [relatorioExpiraEm] - Fim da liberação de relatórios (ms).
+ * @property {boolean} [isPremium] - Anúncios removidos para sempre (pagamento único de R$ 14,90).
  * @property {number} [exclusaoAgendadaEm] - Ms do agendamento da exclusão.
  * @property {number} [exclusaoPrevistaEm] - Ms previsto para a exclusão.
  * @property {Object} [privacidade] - `{ ocultarNomesDoadores, ocultarNomesApp, ocultarNomesLeitores }`.
@@ -206,9 +204,7 @@
  * @property {number} [createdAt] - Ms da criação da igreja.
  * @property {number} [exclusaoAgendadaEm] - Ms do agendamento da exclusão.
  * @property {number} [exclusaoPrevistaEm] - Ms previsto para a exclusão.
- * @property {boolean} [isPremium] - Plano premium ativo.
- * @property {number} [dataExpiracaoPremium] - Fim do premium (ms).
- * @property {number} [relatorioExpiraEm] - Fim da liberação de relatórios (ms).
+ * @property {boolean} [isPremium] - Anúncios removidos para sempre (pagamento único de R$ 14,90).
  * @property {Object} privacidade - `{ ocultarNomesDoadores, ocultarNomesApp, ocultarNomesLeitores }`.
  */
 

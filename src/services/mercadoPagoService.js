@@ -19,11 +19,11 @@
 //   GET  {PAYMENT_BACKEND_URL}/status-pix/{paymentId}
 // e devolve { paymentId, qrCode, qrCodeBase64, status } e
 // { status, aprovado }, respectivamente.
-import { PLAN_CONFIG, PAYMENT_BACKEND_URL } from "../constants/appConfig";
+import { APP_CONFIG, PAYMENT_BACKEND_URL } from "../constants/appConfig";
 
 export async function createPixPayment({
-  plan = "RELATORIO_15_DIAS",
-  amount = PLAN_CONFIG.PIX_REPORT_AMOUNT,
+  plan = "REMOVER_ANUNCIOS",
+  amount = APP_CONFIG.PIX_ADS_AMOUNT,
   userEmail,
   churchName,
   churchId,
@@ -45,13 +45,12 @@ export async function createPixPayment({
       },
       body: JSON.stringify({
         transaction_amount: Number(amount),
-        description: `Relatórios (15 dias) - ${churchName || "Igreja"}`,
+        description: `Remover anúncios para sempre - ${churchName || "Igreja"}`,
         email: userEmail || "tesoureiro@apptig.com",
         external_reference: churchId || "",
         metadata: {
           igreja_id: churchId || "",
           plano: plan,
-          dias_liberados: PLAN_CONFIG.REPORT_RELEASE_DAYS,
         },
       }),
     });

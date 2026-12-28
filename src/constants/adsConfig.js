@@ -23,8 +23,8 @@
 // - Anúncios SÓ no Histórico.
 // - Primeiro anúncio após o 3º item da lista, depois a cada 7 itens
 //   (após os itens 3, 10, 17, 24...).
-// - Anúncios NÃO aparecem para quem pagou os R$ 1,00 (pagamento
-//   ativo = anúncios removidos por 15 dias) nem para acesso vitalício.
+// - Anúncios NÃO aparecem para quem pagou os R$ 14,90 (pagamento
+//   único = anúncios removidos para sempre).
 
 export const ADS_CONFIG = {
   // ID do aplicativo AdMob (Android) — PREENCHER com o ID real

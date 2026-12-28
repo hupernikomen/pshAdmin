@@ -5,8 +5,9 @@
  * utils/financial.js e domain/balanceRules.js (implementações
  * idênticas) e em variantes divergentes em outros módulos — essas
  * variantes NÃO foram unificadas (ver os comentários em
- * `toTsCashBox`, `toTsPlan`, `titheItemDate` e
- * `expenseItemDate`).
+ * `toTsCashBox`, `titheItemDate` e `expenseItemDate`).
+ * (`toTsPlan` existia aqui e foi removido em 28 Dez 2026, junto
+ * com os planos — não há mais nada que o use.)
  *
  * Este módulo não importa nada: utils/financial.js apenas
  * re-exporta daqui, então não há ciclo de import.

@@ -4,8 +4,8 @@
  * - Permite editar condição de pagamento (À vista/Parcelado) ou tipo (entradas),
  *   natureza da despesa (Consumo/Durável/Fixa em saídas), data, ministério,
  *   descrição, valor total, recibo (em saídas) e observações dentro da janela permitida.
- * - Só os últimos 3 registros (PLAN_CONFIG.ULTIMOS_REGISTROS_EDITAVEIS) podem
- *   ser editados/excluídos, e só dentro de 48 horas (PLAN_CONFIG.TEMPO_EDICAO_RG)
+ * - Só os últimos 3 registros (APP_CONFIG.ULTIMOS_REGISTROS_EDITAVEIS) podem
+ *   ser editados/excluídos, e só dentro de 48 horas (APP_CONFIG.TEMPO_EDICAO_RG)
  *   — regras verificadas aqui em carregar(), salvar() e confirmarExcluir(),
  *   para não bastar abrir a tela direto com qualquer id (correções 6 e 12).
  * - Trata o recálculo automático de parcelas e alinhamento de datas em pagamentos parciais.

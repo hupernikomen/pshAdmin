@@ -25,7 +25,7 @@
 // e com `external_reference` (igreja) presente. E não processa o
 // mesmo pagamento duas vezes (idempotência por `ultimoPagamentoId`).
 //
-// CORREÇÃO 4 — Liberação de relatórios só no servidor + endpoints de Pix
+// CORREÇÃO 4 — Pagamento único para remover os anúncios, só no servidor
 // ------------------------------------------------------------------------
 // ANTES: a liberação do relatório era feita pelo próprio celular
 // (`salvarLiberacaoRelatorioNaIgreja`, no app, gravava
@@ -34,20 +34,24 @@
 // que não existiam no backend — e a URL do backend vinha de uma
 // variável de ambiente Expo que não existe num app React Native CLI.
 //
-// DEPOIS:
+// DEPOIS (28 Dez 2026 — NÃO EXISTE MAIS PLANO; premium é para sempre):
 // - Nova função `mercadoPagoPagamentos` com os endpoints que o app já
 //   esperava: `POST /criar-pix` (cria o pagamento Pix no Mercado Pago
 //   e devolve `paymentId`, `qrCode`, `qrCodeBase64` e `status`) e
 //   `GET /status-pix/:paymentId` (consulta o status real do pagamento).
-//   O preço (R$ 1,00) e os dias liberados (15) são definidos AQUI, no
-//   servidor — o valor enviado pelo app é ignorado, para ninguém
-//   conseguir gerar um Pix de R$ 0,01 e liberar o relatório.
-// - O webhook passa a liberar também o relatório quando o pagamento
-//   for do plano `RELATORIO_15_DIAS`: estende `relatorioExpiraEm` a
-//   partir da expiração atual (se ainda estiver no futuro) ou de
-//   agora, e grava `ultimoPagamentoRelatorioEm` e
-//   `valorUltimoPagamentoRelatorio`. A liberação premium (MENSAL/ANUAL)
-//   continua exatamente como antes.
+//   O preço (R$ 14,90) é definido AQUI, no servidor — o valor enviado
+//   pelo app é ignorado, para ninguém conseguir gerar um Pix de
+//   R$ 0,01 e remover os anúncios.
+// - O pagamento é ÚNICO (R$ 14,90, uma só vez, sem mensalidade e sem
+//   renovação). O webhook, ao confirmar o pagamento aprovado do tipo
+//   `REMOVER_ANUNCIOS`, grava SÓ `isPremium: true` no documento da
+//   igreja — sem data de expiração, sem prazo. Os nomes antigos
+//   (`RELATORIO_15_DIAS`, `REMOVER_ANUNCIOS_15_DIAS`) ainda são
+//   aceitos por compatibilidade com Pix gerados antes da troca, mas
+//   liberam o mesmo premium para sempre (e com o preço novo: um Pix
+//   antigo de R$ 1,00 não libera nada). Os planos MENSAL/ANUAL foram
+//   removidos. O webhook grava ainda `ultimoPagamentoPremiumEm` e
+//   `valorUltimoPagamentoPremium` como registro do pagamento.
 // - O app não grava mais nenhum campo de liberação no Firestore.
 //
 // PASSOS QUE SÓ VOCÊ PODE FAZER (o código sozinho não basta):
@@ -63,9 +67,9 @@
 //   3. Confirmar no painel do Mercado Pago Developers → Webhooks que
 //      a URL de notificações continua sendo a do webhook abaixo
 //      (a mesma de antes — ela não mudou).
-//   4. Testar: gerar um Pix de R$ 1,00 pelo app, pagar, e conferir
-//      no log (`firebase functions:log`) se o webhook liberou o
-//      relatório e se a tela de pagamento mostra a confirmação.
+//   4. Testar: gerar um Pix de R$ 14,90 pelo app, pagar, e conferir
+//      no log (`firebase functions:log`) se o webhook marcou
+//      `isPremium: true` e se a tela de pagamento mostra a confirmação.
 
 // CORREÇÃO 9 — Exclusão de igreja só no servidor, completa e nunca na leitura
 // ---------------------------------------------------------------------------
@@ -146,28 +150,17 @@ const db = admin.firestore();
 const mpAccessToken = defineSecret("MP_ACCESS_TOKEN");
 const mpWebhookSecret = defineSecret("MP_WEBHOOK_SECRET");
 
-// Preço e duração do pacote de relatórios — definidos NO SERVIDOR.
-// Têm que ser iguais aos de `src/constants/appConfig.js` (PLAN_CONFIG):
-//   VALOR_RELATORIO_PIX = 1.0 e DIAS_LIBERACAO_RELATORIO = 15.
-// O valor e os dias enviados pelo app são ignorados.
-const VALOR_RELATORIO_PIX = 1.0;
-const DIAS_LIBERACAO_RELATORIO = 15;
-const MS_POR_DIA = 24 * 60 * 60 * 1000;
+// Preço do pagamento único para remover os anúncios — definido NO
+// SERVIDOR. Tem que ser igual ao de `src/constants/appConfig.js`
+// (APP_CONFIG): VALOR_PREMIUM_PIX = 14.9. O valor enviado pelo app
+// é ignorado.
+const VALOR_PREMIUM_PIX = 14.9;
 
 // URL pública do webhook (a mesma configurada em
 // Mercado Pago Developers → Webhooks). Os pagamentos criados aqui
 // carregam essa URL, para o Mercado Pago avisar o webhook quando
 // o Pix for pago.
 const MP_WEBHOOK_URL = "https://mercadopagowebhook-3k7ecdoztq-uc.a.run.app";
-
-// Converte número, Date ou Timestamp do Firestore para milissegundos.
-function paraMs(valor) {
-  if (!valor) return 0;
-  if (typeof valor === "number") return valor;
-  if (typeof valor.toMillis === "function") return valor.toMillis();
-  const n = Number(valor);
-  return Number.isFinite(n) ? n : 0;
-}
 
 // ---------------------------------------------------------------------------
 // Exclusão de igreja — SÓ no servidor (correção 9).
@@ -409,13 +402,13 @@ exports.mercadoPagoPagamentos = onRequest(
   }
 );
 
-// POST /criar-pix — cria um pagamento Pix de R$ 1,00 para 15 dias de relatórios.
+// POST /criar-pix — cria um pagamento Pix único de R$ 14,90 para remover os anúncios para sempre.
 // Corpo aceito (o que o app envia): transaction_amount, description, email,
-// external_reference (id da igreja) e metadata { igreja_id, plano, dias_liberados }.
+// external_reference (id da igreja) e metadata { igreja_id, plano }.
 // O valor e os dias são definidos pelo SERVIDOR; o que vem do app é ignorado.
 async function criarPagamentoPix(req, res, token) {
   const corpo = req.body || {};
-  const plano = corpo?.metadata?.plano || corpo?.plano || "RELATORIO_15_DIAS";
+  const plano = corpo?.metadata?.plano || corpo?.plano || "REMOVER_ANUNCIOS";
   const igrejaId =
     corpo?.external_reference || corpo?.metadata?.igreja_id || "";
   const email =
@@ -425,10 +418,16 @@ async function criarPagamentoPix(req, res, token) {
   const descricao =
     typeof corpo?.description === "string" && corpo.description.trim()
       ? corpo.description.trim()
-      : "Relatórios (15 dias) - Igreja";
+      : "Remover anúncios para sempre - Igreja";
 
-  if (plano !== "RELATORIO_15_DIAS") {
-    return res.status(400).json({ erro: "Plano não suportado." });
+  // Aceita o nome novo e os antigos (Pix gerados antes da troca, ou app
+  // antigo ainda instalado, continuam valendo).
+  if (
+    plano !== "REMOVER_ANUNCIOS" &&
+    plano !== "REMOVER_ANUNCIOS_15_DIAS" &&
+    plano !== "RELATORIO_15_DIAS"
+  ) {
+    return res.status(400).json({ erro: "Tipo de pagamento não suportado." });
   }
 
   if (!igrejaId) {
@@ -437,10 +436,10 @@ async function criarPagamentoPix(req, res, token) {
 
   if (
     corpo?.transaction_amount !== undefined &&
-    Number(corpo.transaction_amount) !== VALOR_RELATORIO_PIX
+    Number(corpo.transaction_amount) !== VALOR_PREMIUM_PIX
   ) {
     console.warn(
-      `criar-pix: valor enviado pelo app (${corpo.transaction_amount}) difere do preço do servidor (${VALOR_RELATORIO_PIX}). Usando o preço do servidor.`
+      `criar-pix: valor enviado pelo app (${corpo.transaction_amount}) difere do preço do servidor (${VALOR_PREMIUM_PIX}). Usando o preço do servidor.`
     );
   }
 
@@ -460,7 +459,7 @@ async function criarPagamentoPix(req, res, token) {
         "X-Idempotency-Key": chaveIdempotencia,
       },
       body: JSON.stringify({
-        transaction_amount: VALOR_RELATORIO_PIX,
+        transaction_amount: VALOR_PREMIUM_PIX,
         description: descricao,
         payment_method_id: "pix",
         payer: { email },
@@ -468,8 +467,7 @@ async function criarPagamentoPix(req, res, token) {
         notification_url: MP_WEBHOOK_URL,
         metadata: {
           igreja_id: String(igrejaId),
-          plano: "RELATORIO_15_DIAS",
-          dias_liberados: DIAS_LIBERACAO_RELATORIO,
+          plano: "REMOVER_ANUNCIOS",
         },
       }),
     });
@@ -611,7 +609,7 @@ exports.mercadoPagoWebhook = onRequest(
         }
 
         const igrejaId = paymentData.external_reference || paymentData.metadata?.igreja_id;
-        const plano = paymentData.metadata?.plano || "MENSAL";
+        const plano = paymentData.metadata?.plano || "";
 
         if (!igrejaId) {
           console.warn(`Pagamento ${paymentId} aprovado, mas sem igreja identificada.`);
@@ -628,64 +626,45 @@ exports.mercadoPagoWebhook = onRequest(
           return res.status(200).send("OK");
         }
 
-        // 4. Liberação conforme o plano — SÓ no servidor.
-        if (plano === "RELATORIO_15_DIAS") {
-          // Pacote de relatórios: exige o valor cheio (R$ 1,00) e libera
-          // os dias informados, limitados a 15 (o valor gravado pelo
-          // criar-pix é sempre 15; o limite impede que um metadata
-          // adulterado libere mais dias do que o pacote permite).
-          if (paymentData.transaction_amount < VALOR_RELATORIO_PIX) {
+        // 4. Liberação — SÓ no servidor. Não existe mais plano: o
+        // único pagamento é o único de R$ 14,90 para remover os
+        // anúncios para sempre (`REMOVER_ANUNCIOS`; os nomes antigos
+        // `RELATORIO_15_DIAS` e `REMOVER_ANUNCIOS_15_DIAS` ainda são
+        // aceitos por compatibilidade com Pix gerados antes da troca,
+        // mas liberam o mesmo premium para sempre — e com o preço
+        // novo). Exige o valor cheio (R$ 14,90) e grava SÓ
+        // `isPremium: true` — sem data de expiração.
+        if (
+          plano === "REMOVER_ANUNCIOS" ||
+          plano === "REMOVER_ANUNCIOS_15_DIAS" ||
+          plano === "RELATORIO_15_DIAS"
+        ) {
+          if (paymentData.transaction_amount < VALOR_PREMIUM_PIX) {
             console.warn(
-              `Pagamento ${paymentId} do plano de relatório com valor abaixo de R$ ${VALOR_RELATORIO_PIX.toFixed(2)} — nada a liberar.`
+              `Pagamento ${paymentId} de remoção de anúncios com valor abaixo de R$ ${VALOR_PREMIUM_PIX.toFixed(2)} — nada a liberar.`
             );
             return res.status(200).send("OK");
           }
 
-          const dias = Math.min(
-            Math.max(
-              Number(paymentData.metadata?.dias_liberados) ||
-                DIAS_LIBERACAO_RELATORIO,
-              1
-            ),
-            DIAS_LIBERACAO_RELATORIO
-          );
-
-          // Estende a partir da expiração atual, se ainda estiver no
-          // futuro (renovação não encurta o prazo), ou de agora.
-          const expiraAtualMs = paraMs(igrejaSnap.data()?.relatorioExpiraEm);
-          const baseMs = Math.max(expiraAtualMs, Date.now());
-          const novaExpiracaoRelatorio = baseMs + dias * MS_POR_DIA;
-
           await igrejaRef.update({
-            relatorioExpiraEm: novaExpiracaoRelatorio,
-            ultimoPagamentoRelatorioEm: Date.now(),
-            valorUltimoPagamentoRelatorio: paymentData.transaction_amount,
+            isPremium: true,
+            ultimoPagamentoPremiumEm: Date.now(),
+            valorUltimoPagamentoPremium: paymentData.transaction_amount,
             ultimoPagamentoId: String(paymentId),
             ultimoPagamentoEm: Date.now(),
             updatedAt: Date.now(),
           });
 
           console.log(
-            `Sucesso: Relatório liberado por ${dias} dias para a igreja ${igrejaId} (Pagamento ${paymentId}).`
+            `Sucesso: Anúncios removidos para sempre para a igreja ${igrejaId} (Pagamento ${paymentId}).`
           );
         } else {
-          // Plano premium (MENSAL = 30 dias, ANUAL = 365 dias) — igual a antes.
-          const agora = new Date();
-          if (plano === "ANUAL") {
-            agora.setDate(agora.getDate() + 365);
-          } else {
-            agora.setDate(agora.getDate() + 30);
-          }
-          const novaExpiracao = agora.getTime();
-
-          await igrejaRef.update({
-            isPremium: true,
-            dataExpiracaoPremium: novaExpiracao,
-            ultimoPagamentoId: String(paymentId),
-            ultimoPagamentoEm: Date.now(),
-          });
-
-          console.log(`Sucesso: Igreja ${igrejaId} liberada (Plano ${plano}, Pagamento ${paymentId}).`);
+          // Pagamento de outro tipo (ex.: criado fora do app, sem o
+          // identificador `REMOVER_ANUNCIOS`): não libera nada.
+          console.warn(
+            `Pagamento ${paymentId} aprovado com tipo "${plano}" — sem liberação (só REMOVER_ANUNCIOS libera).`
+          );
+          return res.status(200).send("OK");
         }
       } catch (error) {
         console.error("Erro ao processar webhook do Mercado Pago:", error);

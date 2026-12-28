@@ -13,13 +13,13 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { db } from "../firebaseConnection";
 import { roundCurrency, itemDate, toTs, parseNumber } from "../utils/financial";
 import { selectInitialBalance } from "./reportsService";
-import { PLAN_CONFIG } from "../constants/appConfig";
+import { APP_CONFIG } from "../constants/appConfig";
 
 const QR_CASH_REGISTER_CONFIG_KEY = "@tig_config_caixa_qr";
-// Correção 11: o prazo de exclusão tem UMA fonte, `PLAN_CONFIG.DIAS_EXCLUSAO_IGREJA`
+// Correção 11: o prazo de exclusão tem UMA fonte, `APP_CONFIG.DIAS_EXCLUSAO_IGREJA`
 // (7 dias). Não há fallback local: se o appConfig não definir, o erro aparece
 // em vez de um segundo valor silencioso.
-const DELETION_DAYS = PLAN_CONFIG.CHURCH_DELETION_DAYS;
+const DELETION_DAYS = APP_CONFIG.CHURCH_DELETION_DAYS;
 const DELETION_MS = DELETION_DAYS * 24 * 60 * 60 * 1000;
 
 export const DEFAULT_PRIVACY = {
