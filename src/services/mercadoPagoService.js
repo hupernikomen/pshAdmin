@@ -20,6 +20,7 @@
 // e devolve { paymentId, qrCode, qrCodeBase64, status } e
 // { status, aprovado }, respectivamente.
 import { PLAN_CONFIG, PAYMENT_BACKEND_URL } from "../constants/appConfig";
+import { auth } from "../firebaseConnection";
 
 export async function createPixPayment({
   plan = "RELATORIO_15_DIAS",
@@ -37,11 +38,34 @@ export async function createPixPayment({
 
   const createPixEndpoint = `${PAYMENT_BACKEND_URL.replace(/\/+$/, "")}/criar-pix`;
 
+  // O servidor só aceita a criação do Pix de um membro da igreja
+  // (Authorization: Bearer <idToken>). Sem token, qualquer pessoa com
+  // a URL pública do endpoint gerava Pix em massa para qualquer igreja.
+  const user = auth?.currentUser || null;
+  if (!user) {
+    return {
+      success: false,
+      error: "Faça login para gerar o Pix.",
+    };
+  }
+
+  let idToken;
+  try {
+    idToken = await user.getIdToken();
+  } catch (error) {
+    console.error("Erro ao obter token de autenticação:", error);
+    return {
+      success: false,
+      error: "Faça login novamente para gerar o Pix.",
+    };
+  }
+
   try {
     const response = await fetch(createPixEndpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        Authorization: `Bearer ${idToken}`,
       },
       body: JSON.stringify({
         transaction_amount: Number(amount),
@@ -91,10 +115,31 @@ export async function checkPaymentStatus(paymentId) {
     ""
   )}/status-pix/${encodeURIComponent(paymentId)}`;
 
+  // O status também exige autenticação (mesmo motivo do /criar-pix).
+  const user = auth?.currentUser || null;
+  if (!user) {
+    return { approved: false, status: "unauthorized" };
+  }
+
+  let idToken;
+  try {
+    idToken = await user.getIdToken();
+  } catch (error) {
+    console.error("Erro ao obter token de autenticação:", error);
+    return { approved: false, status: "unauthorized" };
+  }
+
   try {
     const response = await fetch(statusEndpoint, {
       method: "GET",
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+      },
     });
+
+    if (response.status === 401 || response.status === 403) {
+      return { approved: false, status: "unauthorized" };
+    }
 
     const responseData = await response.json();
 
