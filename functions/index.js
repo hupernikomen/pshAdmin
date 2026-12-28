@@ -131,45 +131,6 @@
 //     o que foi apagado. Ou chame a função `excluirIgreja` direto
 //     com a igreja de teste (só um admin dela consegue).
 //
-// NOVA FUNCIONALIDADE — Exclusão por inatividade (21 dias)
-// --------------------------------------------------------
-// A varredura diária `limpezaIgrejasExcluidas` também exclui igrejas
-// sem nenhuma movimentação há mais de DIAS_INATIVIDADE_EXCLUSAO dias
-// (abaixo), usando a mesma rotina `excluirIgrejaCompleta` (lotes,
-// auditoria em `auditoriaExclusoes`, motivo "inatividade_21_dias").
-// "Movimentação" é o registro mais recente da igreja em `registros`
-// (maior entre `createdAt`/`data`/`reg`); se a igreja não tiver
-// nenhum registro, vale a data de criação dela — ou seja, uma igreja
-// recém-criada tem 21 dias de carência. Igrejas com exclusão já
-// agendada (`exclusaoPrevistaEm`) seguem o caminho que já existe e
-// não passam pela regra de inatividade.
-// Os 90 dias grátis de relatórios NÃO protegem contra a exclusão:
-// uma igreja inativa dentro do período grátis é excluída mesmo
-// assim. A ÚNICA exceção é pagamento com os dias contando
-// (`relatorioExpiraEm` no futuro com `ultimoPagamentoRelatorioEm`/
-// `valorUltimoPagamentoRelatorio`, ou premium ativo com
-// `dataExpiracaoPremium` no futuro): nesse caso a exclusão espera
-// só até o fim do pagamento e acontece na próxima varredura, pois
-// a inatividade já passa de 21 dias. Acesso vitalício (flags
-// `acessoVitalicio`/`vitalicio`/`relatorioVitalicio`, ou
-// `relatorioExpiraEm` explicitamente `null`) NUNCA é excluído.
-// O prazo de 21 dias NÃO tem controle no app (`src/constants/appConfig.js`):
-// a ÚNICA fonte do prazo é a constante DIAS_INATIVIDADE_EXCLUSAO
-// abaixo, no servidor, onde a exclusão é executada. O aviso na
-// criação da igreja (tela de Configurações) mostra a regra em texto
-// direto ("21 dias"). Se o prazo aqui mudar um dia, o texto do aviso
-// precisa ser atualizado junto.
-// O usuário é avisado na criação da igreja (tela de Configurações).
-//
-// TESTE SEM APAGAR UMA IGREJA DE VERDADE:
-//   - Crie uma igreja de teste e não faça nenhuma movimentação nela:
-//     o log da varredura diária vai mostrar que ela seria excluída
-//     por inatividade (veja o passo a passo no fim deste arquivo e
-//     no relatório da entrega). Para testar a exclusão de fato sem
-//     esperar 21 dias, mude DIAS_INATIVIDADE_EXCLUSAO para 0 (zero)
-//     temporariamente, publique, force a execução e volte o valor
-//     para 21 antes de publicar de novo — só com igrejas de teste.
-
 const crypto = require("crypto");
 const { onRequest } = require("firebase-functions/v2/https");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
@@ -192,14 +153,6 @@ const mpWebhookSecret = defineSecret("MP_WEBHOOK_SECRET");
 const VALOR_RELATORIO_PIX = 1.0;
 const DIAS_LIBERACAO_RELATORIO = 15;
 const MS_POR_DIA = 24 * 60 * 60 * 1000;
-
-// Exclusão por inatividade (nova funcionalidade): igrejas sem nenhuma
-// movimentação por este prazo são excluídas pela varredura diária.
-// É a ÚNICA fonte do prazo (não existe constante equivalente no
-// appConfig — o servidor não lê o appConfig e o aviso na criação da
-// igreja mostra "21 dias" em texto direto). Se mudar o prazo aqui,
-// atualize o texto do aviso em `src/screens/Settings.js` junto.
-const DIAS_INATIVIDADE_EXCLUSAO = 21;
 
 // URL pública do webhook (a mesma configurada em
 // Mercado Pago Developers → Webhooks). Os pagamentos criados aqui
@@ -274,15 +227,12 @@ async function apagarColecaoPorIgreja(nomeColecao, igrejaId) {
 // função agendada e pela exclusão manual — nunca pelo app direto.
 //   solicitadoPor: uid de quem pediu (ou o `exclusaoSolicitadaPor`
 //     gravado no agendamento) — só para a auditoria.
-//   motivo: "exclusao_agendada_vencida", "manual" ou "inatividade_21_dias".
-//   ultimaMovimentacaoEm: ms da última movimentação (só no motivo de
-//     inatividade) — vai para a auditoria, para saber por que a igreja
-//     foi considerada inativa.
+//   motivo: "exclusao_agendada_vencida" ou "manual".
 // É idempotente: se a igreja já não existir e não restar nenhum
 // documento dela, devolve `jaExcluida: true` sem apagar nada e sem
 // gravar outra auditoria. Se uma execução anterior parou no meio, a
 // próxima retoma e apaga o que restou.
-async function excluirIgrejaCompleta(igrejaId, { solicitadoPor = null, motivo = "manual", ultimaMovimentacaoEm = null } = {}) {
+async function excluirIgrejaCompleta(igrejaId, { solicitadoPor = null, motivo = "manual" } = {}) {
   if (!igrejaId) {
     throw new Error("Igreja não identificada.");
   }
@@ -341,7 +291,6 @@ async function excluirIgrejaCompleta(igrejaId, { solicitadoPor = null, motivo = 
     solicitadoPor: solicitadoPor || null,
     motivo,
     excluidaEm: Date.now(),
-    ultimaMovimentacaoEm: ultimaMovimentacaoEm || null,
     contagemPorColecao,
     totalExcluidos,
   });
@@ -750,215 +699,22 @@ exports.mercadoPagoWebhook = onRequest(
 );
 
 // ---------------------------------------------------------------------------
-// Exclusão por inatividade — NOVA FUNCIONALIDADE (correção 9).
-// ---------------------------------------------------------------------------
-// "Movimentação" de uma igreja é o registro mais recente dela em
-// `registros`: o maior valor entre `createdAt`, `data` e `reg` de cada
-// documento, convertido com `paraMs` (número, Date ou Timestamp do
-// Firestore). A leitura é uma varredura paginada (500 por página) e
-// não precisa de índice composto no Firestore — a varredura roda uma
-// vez por dia no servidor e a quantidade de registros por igreja é
-// pequena para este app. Se a igreja não tiver nenhum registro, a
-// data de criação dela conta como última atividade (carência de 21
-// dias para igrejas recém-criadas).
-
-// Data (ms) da última movimentação da igreja, ou 0 se ela não tiver
-// nenhum registro em `registros`.
-async function obterUltimaMovimentacaoMs(igrejaId) {
-  let ultima = 0;
-  let ultimoDoc = null;
-
-  for (;;) {
-    let consulta = db
-      .collection("registros")
-      .where("igrejaId", "==", String(igrejaId))
-      .limit(LIMITE_ESCRITAS_BATCH);
-    if (ultimoDoc) {
-      consulta = consulta.startAfter(ultimoDoc);
-    }
-
-    const snap = await consulta.get();
-    if (snap.empty) break;
-
-    for (const d of snap.docs) {
-      const dados = d.data() || {};
-      const candidato = Math.max(
-        paraMs(dados.createdAt),
-        paraMs(dados.data),
-        paraMs(dados.reg)
-      );
-      if (candidato > ultima) ultima = candidato;
-    }
-
-    ultimoDoc = snap.docs[snap.docs.length - 1];
-    if (snap.size < LIMITE_ESCRITAS_BATCH) break;
-  }
-
-  return ultima;
-}
-
-// Data (ms) de criação da igreja, a partir do documento em `igrejas`
-// (o app grava `createdAt` em milissegundos; os outros campos são
-// os mesmos que o app aceita ao ler a data de criação).
-function obterCriacaoIgrejaMs(dadosIgreja) {
-  const candidato =
-    dadosIgreja?.createdAt ??
-    dadosIgreja?.criadoEm ??
-    dadosIgreja?.dataCriacao ??
-    dadosIgreja?.reg ??
-    null;
-  return paraMs(candidato);
-}
-
-// Acesso vitalício — igual ao app (`src/domain/planoRegras.js`,
-// `isPlanoVitalicio`): as flags OU `relatorioExpiraEm`
-// explicitamente `null` (o app grava `null` quando a liberação é
-// vitalícia). Uma igreja vitalícia NUNCA é excluída por inatividade.
-function ehAcessoVitalicio(dadosIgreja) {
-  if (!dadosIgreja || typeof dadosIgreja !== "object") return false;
-  const temFlagVitalicio = Boolean(
-    dadosIgreja.acessoVitalicio ||
-      dadosIgreja.vitalicio ||
-      dadosIgreja.relatorioVitalicio
-  );
-  const expiraEmExplicitamenteNulo =
-    Object.prototype.hasOwnProperty.call(dadosIgreja, "relatorioExpiraEm") &&
-    dadosIgreja.relatorioExpiraEm === null;
-  return temFlagVitalicio || expiraEmExplicitamenteNulo;
-}
-
-// Fim do pagamento ativo (ms) da igreja, ou 0 quando não há nenhum.
-// Só PAGAMENTO protege contra a exclusão por inatividade — o período
-// grátis de 90 dias de relatórios NÃO protege: `relatorioExpiraEm`
-// no futuro só conta quando há marcador de pagamento
-// (`ultimoPagamentoRelatorioEm` ou `valorUltimoPagamentoRelatorio`),
-// igual ao `jaTevePagamento` do app. Premium ativo (`isPremium` +
-// `dataExpiracaoPremium` no futuro) também é pagamento.
-function fimPagamentoAtivoMs(dadosIgreja) {
-  if (!dadosIgreja || typeof dadosIgreja !== "object") return 0;
-  const jaTevePagamento = Boolean(
-    dadosIgreja.ultimoPagamentoRelatorioEm ||
-      dadosIgreja.valorUltimoPagamentoRelatorio
-  );
-  const relatorioPago = jaTevePagamento
-    ? paraMs(dadosIgreja.relatorioExpiraEm)
-    : 0;
-  const premium = dadosIgreja.isPremium
-    ? paraMs(dadosIgreja.dataExpiracaoPremium)
-    : 0;
-  return Math.max(relatorioPago, premium);
-}
-
-// Segunda fase da varredura diária: exclui igrejas sem nenhuma
-// movimentação há mais de DIAS_INATIVIDADE_EXCLUSAO dias. Igrejas
-// com exclusão já agendada (`exclusaoPrevistaEm`) são puladas —
-// elas seguem o caminho da fase 1 e não passam por aqui. Uma falha
-// numa igreja não impede as outras.
-async function excluirIgrejasInativas(agora) {
-  const limiteMs = DIAS_INATIVIDADE_EXCLUSAO * MS_POR_DIA;
-  let verificadas = 0;
-  let excluidas = 0;
-  let protegidas = 0;
-  let ultimoDoc = null;
-
-  for (;;) {
-    let consulta = db.collection("igrejas").limit(LIMITE_ESCRITAS_BATCH);
-    if (ultimoDoc) {
-      consulta = consulta.startAfter(ultimoDoc);
-    }
-
-    const snap = await consulta.get();
-    if (snap.empty) break;
-
-    for (const d of snap.docs) {
-      verificadas += 1;
-      const dados = d.data() || {};
-
-      // Exclusão já agendada: segue a fase 1, não a de inatividade.
-      if (paraMs(dados.exclusaoPrevistaEm) > 0) {
-        continue;
-      }
-
-      const ultimaMovimentacao = await obterUltimaMovimentacaoMs(d.id);
-      const ultimaAtividade =
-        ultimaMovimentacao > 0
-          ? ultimaMovimentacao
-          : obterCriacaoIgrejaMs(dados);
-      const diasSemMovimento =
-        ultimaAtividade > 0
-          ? Math.max(0, Math.floor((agora - ultimaAtividade) / MS_POR_DIA))
-          : 0;
-
-      if (ultimaAtividade <= 0 || agora - ultimaAtividade <= limiteMs) {
-        console.log(
-          `limpezaIgrejasExcluidas: igreja ${d.id} ativa ` +
-            `(${diasSemMovimento} dia(s) sem movimento) — mantida.`
-        );
-        continue;
-      }
-
-      // Acesso vitalício: nunca é excluído por inatividade.
-      if (ehAcessoVitalicio(dados)) {
-        console.log(
-          `limpezaIgrejasExcluidas: igreja ${d.id} vitalícia — nunca excluída.`
-        );
-        protegidas += 1;
-        continue;
-      }
-
-      // Pagamento com os dias contando: espera só até o fim do
-      // pagamento; a exclusão acontece na próxima varredura, pois
-      // a inatividade já passa de 21 dias. O período grátis de
-      // 90 dias NÃO protege (ver `fimPagamentoAtivoMs`).
-      const fimPagamentoMs = fimPagamentoAtivoMs(dados);
-      if (fimPagamentoMs > agora) {
-        console.log(
-          `limpezaIgrejasExcluidas: igreja ${d.id} com pagamento ativo até ` +
-            `${new Date(fimPagamentoMs).toISOString()} — exclusão adiada.`
-        );
-        protegidas += 1;
-        continue;
-      }
-
-      try {
-        await excluirIgrejaCompleta(d.id, {
-          solicitadoPor: "limpeza_inatividade",
-          motivo: "inatividade_21_dias",
-          ultimaMovimentacaoEm: ultimaMovimentacao > 0 ? ultimaMovimentacao : null,
-        });
-        excluidas += 1;
-      } catch (error) {
-        // Não interrompe a varredura: a igreja fica para a próxima
-        // execução diária.
-        console.error(`Erro ao excluir igreja inativa ${d.id} na limpeza:`, error);
-      }
-    }
-
-    ultimoDoc = snap.docs[snap.docs.length - 1];
-    if (snap.size < LIMITE_ESCRITAS_BATCH) break;
-  }
-
-  console.log(
-    `limpezaIgrejasExcluidas: inatividade — ${verificadas} igreja(s) verificada(s), ${excluidas} excluída(s) por inatividade, ${protegidas} protegida(s) (vitalícia/pagamento ativo).`
-  );
-}
-
-// ---------------------------------------------------------------------------
 // Exclusão de igreja — agendada + manual (correção 9).
 // ---------------------------------------------------------------------------
 // Varredura diária das exclusões de igreja.
-// Roda todo dia às 03:00 (horário de Brasília), em duas fases:
-//   Fase 1 — exclusões agendadas que venceram (correção 9).
-//   Fase 2 — igrejas sem movimentação há mais de
-//     DIAS_INATIVIDADE_EXCLUSAO dias (nova funcionalidade).
-// Uma falha numa igreja não impede as outras (cada uma tem seu
-// próprio try/catch). Nenhuma leitura do app dispara exclusão.
+// Roda todo dia às 03:00 (horário de Brasília) e exclui as igrejas
+// com exclusão agendada que venceu (correção 9). Não há mais
+// exclusão automática por inatividade — a regra foi retirada em
+// 28 Dez 2026 (era perigosa: uma igreja parada podia sumir sem
+// ninguém pedir). Uma falha numa igreja não impede as outras
+// (cada uma tem seu próprio try/catch). Nenhuma leitura do app
+// dispara exclusão.
 exports.limpezaIgrejasExcluidas = onSchedule(
   { schedule: "0 3 * * *", timeZone: "America/Sao_Paulo" },
   async () => {
     const agora = Date.now();
 
-    // Fase 1 — exclusões agendadas que venceram.
+    // Exclusões agendadas que venceram.
     const snap = await db
       .collection("igrejas")
       .where("exclusaoPrevistaEm", "<=", agora)
@@ -985,9 +741,6 @@ exports.limpezaIgrejasExcluidas = onSchedule(
         }
       }
     }
-
-    // Fase 2 — exclusão por inatividade.
-    await excluirIgrejasInativas(agora);
   }
 );
 
