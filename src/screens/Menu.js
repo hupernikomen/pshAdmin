@@ -3,6 +3,8 @@
  * Tela de Menu Lateral / Gaveta de Opções do App.
  * - Exibe informações da conta do usuário logado (foto, nome, papel na igreja).
  * - Organiza atalhos por hierarquia: financeiro/vendas, gestão da igreja/acessos e conta.
+ * - "Retirar Anúncios" (só quando a igreja ativa tem anúncios): abre o fluxo
+ *   de pagamento único (rota Paywall) para remover os anúncios da igreja.
  * - Gerencia o encerramento da sessão do usuário.
  * - A exclusão da igreja voltou para Configurações (decisão do Wilson,
  *   28 Dez 2026) — não há mais nada de exclusão aqui.
@@ -22,6 +24,7 @@ import { useAuth } from "../context/AuthContext";
 import { useAppAlert } from "../context/AlertContext";
 import AppText from "../componentes/AppText";
 import { useChurch } from "../context/ChurchContext";
+import { APP_CONFIG } from "../constants/appConfig";
 
 const ROLE_LABELS = {
   admin: "Administrador",
@@ -55,6 +58,14 @@ export default function MenuScreen() {
     : "";
 
   const churchId = getChurchId?.() || activeChurch?.id || null;
+
+  // O botão "Retirar Anúncios" só aparece quando a igreja ativa TEM
+  // anúncios (`isPremium` false/ausente — a mesma checagem que a tela de
+  // pagamento e o Histórico já usam). Igreja premium não vê nada aqui.
+  // O `!!activeChurch` evita abrir o fluxo sem igreja ativa, caso em que
+  // o Pix não teria a qual igreja atribuir o pagamento.
+  const showRemoveAds =
+    !!activeChurch && !APP_CONFIG.hasAdsRemoved(activeChurch);
 
   const principal = colors.brand || colors.primary || "#65C556";
   const text = colors.text;
@@ -254,6 +265,24 @@ export default function MenuScreen() {
                 <ChevronRight size={18} color={muted} strokeWidth={1.75} />
               </TouchableOpacity>
             </View>
+
+            {showRemoveAds && (
+              <View style={[styles.card, { backgroundColor: colors.soft }]}>
+                <TouchableOpacity
+                  style={styles.row}
+                  onPress={() => navigateFromMenu("Paywall")}
+                  activeOpacity={0.6}
+                >
+                  <AppText
+                    variant="medium"
+                    style={[styles.rowTitle, { color: text }]}
+                  >
+                    Retirar Anúncios
+                  </AppText>
+                  <ChevronRight size={18} color={muted} strokeWidth={1.75} />
+                </TouchableOpacity>
+              </View>
+            )}
 
             <View style={[styles.card, { backgroundColor: colors.soft }]}>
               <TouchableOpacity
