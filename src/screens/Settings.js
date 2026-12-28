@@ -11,21 +11,21 @@ import {
 import { useTheme, useFocusEffect, useNavigation } from "@react-navigation/native";
 import { useAuth } from "../context/AuthContext";
 import { useAppAlert } from "../context/AlertContext";
-import { useFinancial } from "../context/FinancialContext";
-import { useChurch } from "../context/ChurchContext";
-import { roundCurrency, parseNumber } from "../utils/financial";
+import { useFinanceiro } from "../context/FinanceiroContext";
+import { useIgreja } from "../context/IgrejaContext";
+import { arred, parseNumero } from "../utils/financeiro";
 import {
-  resolvePrivacy,
-  loadSettingsData,
-  saveInitialBalanceConfig,
-  savePixKeyConfig,
-  saveChurchPrivacy,
-} from "../services/settingsService";
-import { Shield } from "lucide-react-native";
+  resolverPrivacidade,
+  carregarDadosConfiguracoes,
+  salvarSaldoInicialConfig,
+  salvarChavePixConfig,
+  salvarPrivacidadeIgreja,
+} from "../services/configuracoesService";
+import Ionicons from "react-native-vector-icons/Ionicons";
 import AppText from "../componentes/AppText";
 import AppTextInput from "../componentes/AppTextInput";
 
-// ATENÇÃO (exclusão por inatividade, correção 9): o "30 dias" dos
+// ATENÇÃO (exclusão por inatividade, correção 9): o "21 dias" dos
 // avisos abaixo está em TEXTO DIRETO, sem ler nenhuma constante do
 // AppConfig — por decisão do Wilson, o prazo não tem controle no
 // appConfig porque nada lá o usaria. A ÚNICA fonte do prazo é
@@ -37,16 +37,16 @@ import AppTextInput from "../componentes/AppTextInput";
 // com setinha. Tocar na linha abre a edição inline do campo.
 // Definida fora do componente para não remontar o TextInput a cada
 // render (o que faria o teclado fechar enquanto o usuário digita).
-function EditableFieldRow({
+function LinhaCampoEditavel({
   label,
-  displayValue,
-  value,
+  valorExibicao,
+  valor,
   onChangeText,
   placeholder,
   placeholderTextColor,
-  editable,
-  editing,
-  onOpen,
+  editavel,
+  editando,
+  onAbrir,
   onBlur,
   onSubmitEditing,
   maxLength,
@@ -58,20 +58,20 @@ function EditableFieldRow({
   muted,
   textColor,
 }) {
-  if (editing) {
+  if (editando) {
     return (
-      <View style={styles.editingRow}>
+      <View style={styles.linhaEdicao}>
         <Pressable onPress={() => inputRef?.current?.focus?.()}>
           <AppText
             variant="regular"
-            style={[styles.fieldLabel, { color: textColor }]}
+            style={[styles.linhaRotulo, { color: textColor }]}
           >
             {label}
           </AppText>
         </Pressable>
         <AppTextInput
           ref={inputRef}
-          value={value}
+          value={valor}
           onChangeText={onChangeText}
           placeholder={placeholder}
           placeholderTextColor={placeholderTextColor}
@@ -83,8 +83,8 @@ function EditableFieldRow({
           onBlur={onBlur}
           onSubmitEditing={onSubmitEditing}
           rightElement={rightElement}
-          containerStyle={styles.inlineField}
-          inputStyle={styles.inlineFieldInput}
+          containerStyle={styles.campoInline}
+          inputStyle={styles.campoInlineInput}
         />
       </View>
     );
@@ -92,28 +92,28 @@ function EditableFieldRow({
 
   return (
     <TouchableOpacity
-      style={[styles.row, !editable && styles.disabledInput]}
-      onPress={onOpen}
-      disabled={!editable}
+      style={[styles.linha, !editavel && styles.inputDisabled]}
+      onPress={onAbrir}
+      disabled={!editavel}
       activeOpacity={0.7}
     >
       <AppText
         variant="regular"
-        style={[styles.fieldLabel, { color: textColor }]}
+        style={[styles.linhaRotulo, { color: textColor }]}
       >
         {label}
       </AppText>
       <AppText
         variant="regular"
-        style={[styles.rowValue, { color: muted }]}
+        style={[styles.linhaValor, { color: muted }]}
         numberOfLines={1}
       >
-        {displayValue}
+        {valorExibicao}
       </AppText>
-      {editable && (
+      {editavel && (
         <AppText
           variant="regular"
-          style={[styles.rowArrow, { color: muted }]}
+          style={[styles.linhaSeta, { color: muted }]}
         >
           ›
         </AppText>
@@ -122,196 +122,196 @@ function EditableFieldRow({
   );
 }
 
-export default function Settings() {
+export default function Configuracoes() {
   const { colors, dark } = useTheme();
   const navigation = useNavigation();
   const { uid } = useAuth();
   const { showAlert } = useAppAlert();
 
-  const { fetchMovementHistory, fetchFinancialSummary } = useFinancial();
+  const { HistoricoMovimentos, ResumoFinanceiro } = useFinanceiro();
 
   const {
-    activeChurch,
-    updateChurchName,
-    createChurch,
-    getChurchId,
-    canEditFinances,
-  } = useChurch();
+    igrejaAtiva,
+    atualizarNomeIgreja,
+    criarIgreja,
+    getIgrejaId,
+    podeEditarFinanceiro,
+  } = useIgreja();
 
-  const [name, setName] = useState("");
-  const [initialBalanceId, setInitialBalanceId] = useState(null);
-  const [balanceAmount, setBalanceAmount] = useState("");
-  const [pixKey, setPixKey] = useState("");
-  const [basePixConfig, setBasePixConfig] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [creating, setCreating] = useState(false);
-  const [editingField, setEditingField] = useState(null);
+  const [nome, setNome] = useState("");
+  const [saldoInicialId, setSaldoInicialId] = useState(null);
+  const [valorSaldo, setValorSaldo] = useState("");
+  const [chavePix, setChavePix] = useState("");
+  const [configPixBase, setConfigPixBase] = useState(null);
+  const [carregando, setCarregando] = useState(true);
+  const [criando, setCriando] = useState(false);
+  const [campoEditando, setCampoEditando] = useState(null);
 
-  const [churchPrivacy, setChurchPrivacy] = useState(() =>
-    resolvePrivacy(activeChurch?.privacidade)
+  const [privacidadeIgreja, setPrivacidadeIgreja] = useState(() =>
+    resolverPrivacidade(igrejaAtiva?.privacidade)
   );
 
-  const nameFieldRef = useRef(null);
-  const balanceFieldRef = useRef(null);
-  const pixFieldRef = useRef(null);
-  const switchingFieldRef = useRef(false);
-  const savedNameRef = useRef("");
-  const savedBalanceRef = useRef(null);
-  const balanceIdRef = useRef(null);
-  const savedPixKeyRef = useRef("");
-  const basePixConfigRef = useRef(null);
-  const currentNameRef = useRef("");
-  const currentAmountRef = useRef("");
-  const currentPixKeyRef = useRef("");
-  const savingRef = useRef(false);
-  const savingBalanceRef = useRef(false);
-  const privacyRef = useRef(churchPrivacy);
+  const campoNomeRef = useRef(null);
+  const campoSaldoRef = useRef(null);
+  const campoPixRef = useRef(null);
+  const trocandoCampoRef = useRef(false);
+  const nomeSalvoRef = useRef("");
+  const saldoSalvoRef = useRef(null);
+  const saldoIdRef = useRef(null);
+  const chavePixSalvaRef = useRef("");
+  const configPixBaseRef = useRef(null);
+  const nomeAtualRef = useRef("");
+  const valorAtualRef = useRef("");
+  const chavePixAtualRef = useRef("");
+  const salvandoRef = useRef(false);
+  const salvandoSaldoRef = useRef(false);
+  const privacidadeRef = useRef(privacidadeIgreja);
 
-  const noChurch = !activeChurch?.id;
-  const isAdmin = activeChurch?.papel === "admin";
+  const semIgreja = !igrejaAtiva?.id;
+  const isAdmin = igrejaAtiva?.papel === "admin";
 
-  const canManageFinances = canEditFinances
-    ? canEditFinances()
-    : activeChurch?.papel === "admin" || activeChurch?.papel === "tesoureiro";
+  const podeFinanceiro = podeEditarFinanceiro
+    ? podeEditarFinanceiro()
+    : igrejaAtiva?.papel === "admin" || igrejaAtiva?.papel === "tesoureiro";
 
-  const churchId = getChurchId?.() || activeChurch?.id || null;
+  const igrejaId = getIgrejaId?.() || igrejaAtiva?.id || null;
 
-  const deletionScheduledAt = Number(activeChurch?.exclusaoPrevistaEm) || 0;
-  const deletionScheduled = deletionScheduledAt > 0;
+  const exclusaoPrevistaEm = Number(igrejaAtiva?.exclusaoPrevistaEm) || 0;
+  const exclusaoAgendada = exclusaoPrevistaEm > 0;
 
-  const brand = colors.brand || colors.primary || "#65C556";
+  const principal = colors.principal || colors.primary || "#65C556";
   const placeholder = colors.muted || (dark ? "#666" : "#bbb");
   const muted = colors.muted || placeholder;
 
   useEffect(() => {
     navigation?.setOptions?.({
-      title: noChurch ? "Criação de Igreja" : "Configurações",
+      title: semIgreja ? "Criação de Igreja" : "Configurações",
     });
-  }, [navigation, noChurch]);
+  }, [navigation, semIgreja]);
 
   useEffect(() => {
-    currentNameRef.current = name;
-  }, [name]);
+    nomeAtualRef.current = nome;
+  }, [nome]);
 
   useEffect(() => {
-    currentAmountRef.current = balanceAmount;
-  }, [balanceAmount]);
+    valorAtualRef.current = valorSaldo;
+  }, [valorSaldo]);
 
   useEffect(() => {
-    currentPixKeyRef.current = pixKey;
-  }, [pixKey]);
+    chavePixAtualRef.current = chavePix;
+  }, [chavePix]);
 
   useEffect(() => {
-    balanceIdRef.current = initialBalanceId;
-  }, [initialBalanceId]);
+    saldoIdRef.current = saldoInicialId;
+  }, [saldoInicialId]);
 
   useEffect(() => {
-    basePixConfigRef.current = basePixConfig;
-  }, [basePixConfig]);
+    configPixBaseRef.current = configPixBase;
+  }, [configPixBase]);
 
   useEffect(() => {
-    privacyRef.current = churchPrivacy;
-  }, [churchPrivacy]);
+    privacidadeRef.current = privacidadeIgreja;
+  }, [privacidadeIgreja]);
 
   useEffect(() => {
-    const resolved = resolvePrivacy(activeChurch?.privacidade);
-    privacyRef.current = resolved;
-    setChurchPrivacy(resolved);
+    const resolvida = resolverPrivacidade(igrejaAtiva?.privacidade);
+    privacidadeRef.current = resolvida;
+    setPrivacidadeIgreja(resolvida);
   }, [
-    churchId,
-    activeChurch?.privacidade?.ocultarNomesDoadores,
-    activeChurch?.privacidade?.ocultarNomesApp,
-    activeChurch?.privacidade?.ocultarNomesLeitores,
+    igrejaId,
+    igrejaAtiva?.privacidade?.ocultarNomesDoadores,
+    igrejaAtiva?.privacidade?.ocultarNomesApp,
+    igrejaAtiva?.privacidade?.ocultarNomesLeitores,
   ]);
 
   useEffect(() => {
-    loadData();
-  }, [churchId, activeChurch?.nome, activeChurch?.exclusaoPrevistaEm]);
+    carregar();
+  }, [igrejaId, igrejaAtiva?.nome, igrejaAtiva?.exclusaoPrevistaEm]);
 
-  async function loadData() {
-    setLoading(true);
+  async function carregar() {
+    setCarregando(true);
     try {
-      const n = activeChurch?.nome || "";
-      setName(n);
-      savedNameRef.current = n;
-      currentNameRef.current = n;
+      const n = igrejaAtiva?.nome || "";
+      setNome(n);
+      nomeSalvoRef.current = n;
+      nomeAtualRef.current = n;
 
-      const data = await loadSettingsData(churchId);
-      setInitialBalanceId(data.initialBalanceId);
-      balanceIdRef.current = data.initialBalanceId;
-      setBalanceAmount(data.balanceValue);
-      currentAmountRef.current = data.balanceValue;
-      savedBalanceRef.current = data.savedBalance;
+      const dados = await carregarDadosConfiguracoes(igrejaId);
+      setSaldoInicialId(dados.saldoInicialId);
+      saldoIdRef.current = dados.saldoInicialId;
+      setValorSaldo(dados.valorSaldo);
+      valorAtualRef.current = dados.valorSaldo;
+      saldoSalvoRef.current = dados.saldoSalvo;
 
-      setBasePixConfig(data.basePixConfig);
-      basePixConfigRef.current = data.basePixConfig;
-      setPixKey(data.pixKey);
-      savedPixKeyRef.current = data.pixKey;
-      currentPixKeyRef.current = data.pixKey;
+      setConfigPixBase(dados.configPixBase);
+      configPixBaseRef.current = dados.configPixBase;
+      setChavePix(dados.chavePix);
+      chavePixSalvaRef.current = dados.chavePix;
+      chavePixAtualRef.current = dados.chavePix;
     } catch (e) {
       console.log("Erro carregar Configurações:", e);
     } finally {
-      setLoading(false);
+      setCarregando(false);
     }
   }
 
-  async function saveInitialBalanceToDatabase({
-    targetChurchId,
-    userId,
-    amountText,
+  async function salvarSaldoInicialNoBanco({
+    igrejaAlvoId,
+    usuarioId,
+    textoValor,
   }) {
-    if (!targetChurchId || !userId) return;
-    if (savingBalanceRef.current) return;
+    if (!igrejaAlvoId || !usuarioId) return;
+    if (salvandoSaldoRef.current) return;
 
-    const cleanText = String(amountText || "").trim();
-    if (!cleanText) return;
+    const textoLimpo = String(textoValor || "").trim();
+    if (!textoLimpo) return;
 
-    const amount = roundCurrency(parseNumber(cleanText));
-    if (!Number.isFinite(amount) || amount < 0) {
+    const valor = arred(parseNumero(textoLimpo));
+    if (!Number.isFinite(valor) || valor < 0) {
       throw new Error("Informe um saldo inicial válido.");
     }
 
     if (
-      savedBalanceRef.current != null &&
-      Math.abs(amount - savedBalanceRef.current) < 0.001
+      saldoSalvoRef.current != null &&
+      Math.abs(valor - saldoSalvoRef.current) < 0.001
     ) {
       return;
     }
 
-    savingBalanceRef.current = true;
+    salvandoSaldoRef.current = true;
     try {
-      const result = await saveInitialBalanceConfig({
-        targetChurchId,
-        userId,
-        amountText: cleanText,
-        currentBalanceId: balanceIdRef.current,
+      const res = await salvarSaldoInicialConfig({
+        igrejaAlvoId,
+        usuarioId,
+        textoValor: textoLimpo,
+        saldoIdAtual: saldoIdRef.current,
       });
-      setInitialBalanceId(result.initialBalanceId);
-      balanceIdRef.current = result.initialBalanceId;
-      savedBalanceRef.current = result.savedBalance;
+      setSaldoInicialId(res.saldoInicialId);
+      saldoIdRef.current = res.saldoInicialId;
+      saldoSalvoRef.current = res.valorSalvo;
     } finally {
-      savingBalanceRef.current = false;
+      salvandoSaldoRef.current = false;
     }
   }
 
-  async function handleCreateChurch() {
-    const cleanName = String(name || "").trim();
-    if (!cleanName) {
+  async function handleCriarIgreja() {
+    const limpo = String(nome || "").trim();
+    if (!limpo) {
       showAlert({ title: "Atenção", message: "Informe o nome da igreja." });
       return;
     }
-    if (!createChurch) {
+    if (!criarIgreja) {
       showAlert({
         title: "Erro",
         message: "Função de criar igreja indisponível.",
       });
       return;
     }
-    if (creating) return;
+    if (criando) return;
 
-    const balanceText = String(balanceAmount || "").trim();
-    const initialAmount = balanceText ? roundCurrency(parseNumber(balanceText)) : 0;
-    if (balanceText && (!Number.isFinite(initialAmount) || initialAmount < 0)) {
+    const textoSaldo = String(valorSaldo || "").trim();
+    const valorInicial = textoSaldo ? arred(parseNumero(textoSaldo)) : 0;
+    if (textoSaldo && (!Number.isFinite(valorInicial) || valorInicial < 0)) {
       showAlert({
         title: "Valor inválido",
         message: "Informe um saldo inicial válido (zero ou maior).",
@@ -320,22 +320,22 @@ export default function Settings() {
     }
 
     try {
-      setCreating(true);
-      const newChurchId = await createChurch(cleanName);
+      setCriando(true);
+      const novaIgrejaId = await criarIgreja(limpo);
 
-      if (balanceText && uid && newChurchId) {
+      if (textoSaldo && uid && novaIgrejaId) {
         try {
-          await saveInitialBalanceToDatabase({
-            targetChurchId: newChurchId,
-            userId: uid,
-            amountText: balanceText,
+          await salvarSaldoInicialNoBanco({
+            igrejaAlvoId: novaIgrejaId,
+            usuarioId: uid,
+            textoValor: textoSaldo,
           });
-          await Promise.all([fetchMovementHistory(), fetchFinancialSummary?.()]);
-        } catch (balanceError) {
+          await Promise.all([HistoricoMovimentos(), ResumoFinanceiro?.()]);
+        } catch (errSaldo) {
           showAlert({
             title: "Igreja criada com aviso",
             message:
-              balanceError?.message ||
+              errSaldo?.message ||
               "A igreja foi criada, mas não foi possível salvar o saldo inicial.",
           });
         }
@@ -346,55 +346,55 @@ export default function Settings() {
         message: e?.message || "Não foi possível criar a igreja.",
       });
     } finally {
-      setCreating(false);
+      setCriando(false);
     }
   }
 
-  async function persistName(newName) {
-    if (noChurch || !isAdmin) return;
-    const cleanName = String(newName || "").trim();
-    if (!cleanName) return;
-    if (cleanName === savedNameRef.current) return;
-    if (savingRef.current) return;
+  async function persistirNome(nomeNovo) {
+    if (semIgreja || !isAdmin) return;
+    const limpo = String(nomeNovo || "").trim();
+    if (!limpo) return;
+    if (limpo === nomeSalvoRef.current) return;
+    if (salvandoRef.current) return;
 
     try {
-      savingRef.current = true;
-      await updateChurchName(cleanName);
-      savedNameRef.current = cleanName;
+      salvandoRef.current = true;
+      await atualizarNomeIgreja(limpo);
+      nomeSalvoRef.current = limpo;
     } catch (e) {
       showAlert({
         title: "Erro",
         message: e?.message || "Não foi possível salvar o nome.",
       });
     } finally {
-      savingRef.current = false;
+      salvandoRef.current = false;
     }
   }
 
-  async function persistBalance(amountText) {
-    if (noChurch || !canManageFinances || !uid || !churchId) return;
+  async function persistirSaldo(textoValor) {
+    if (semIgreja || !podeFinanceiro || !uid || !igrejaId) return;
 
-    const amount = roundCurrency(parseNumber(amountText));
-    if (!Number.isFinite(amount) || amount < 0) return;
+    const valor = arred(parseNumero(textoValor));
+    if (!Number.isFinite(valor) || valor < 0) return;
 
-    if (!String(amountText || "").trim() && savedBalanceRef.current == null) {
+    if (!String(textoValor || "").trim() && saldoSalvoRef.current == null) {
       return;
     }
 
     if (
-      savedBalanceRef.current != null &&
-      Math.abs(amount - savedBalanceRef.current) < 0.001
+      saldoSalvoRef.current != null &&
+      Math.abs(valor - saldoSalvoRef.current) < 0.001
     ) {
       return;
     }
 
     try {
-      await saveInitialBalanceToDatabase({
-        targetChurchId: churchId,
-        userId: uid,
-        amountText,
+      await salvarSaldoInicialNoBanco({
+        igrejaAlvoId: igrejaId,
+        usuarioId: uid,
+        textoValor,
       });
-      await Promise.all([fetchMovementHistory(), fetchFinancialSummary?.()]);
+      await Promise.all([HistoricoMovimentos(), ResumoFinanceiro?.()]);
     } catch (e) {
       showAlert({
         title: "Erro",
@@ -403,26 +403,26 @@ export default function Settings() {
     }
   }
 
-  async function persistPixKey(keyText) {
-    if (noChurch || !canManageFinances || !churchId || deletionScheduled) return;
+  async function persistirChavePix(textoChave) {
+    if (semIgreja || !podeFinanceiro || !igrejaId || exclusaoAgendada) return;
 
-    const cleanKey = String(keyText || "").trim();
-    if (cleanKey === savedPixKeyRef.current) return;
-    if (savingRef.current) return;
+    const chaveLimpa = String(textoChave || "").trim();
+    if (chaveLimpa === chavePixSalvaRef.current) return;
+    if (salvandoRef.current) return;
 
     try {
-      savingRef.current = true;
-      const result = await savePixKeyConfig({
-        churchId,
-        churchName: activeChurch?.nome,
-        currentName: currentNameRef.current,
-        keyText: cleanKey,
-        basePixConfig: basePixConfigRef.current,
+      salvandoRef.current = true;
+      const res = await salvarChavePixConfig({
+        igrejaId,
+        nomeIgreja: igrejaAtiva?.nome,
+        nomeAtual: nomeAtualRef.current,
+        textoChave: chaveLimpa,
+        configPixBase: configPixBaseRef.current,
       });
-      if (result) {
-        savedPixKeyRef.current = result.pixKey;
-        basePixConfigRef.current = result.basePixConfig;
-        setBasePixConfig(result.basePixConfig);
+      if (res) {
+        chavePixSalvaRef.current = res.chavePix;
+        configPixBaseRef.current = res.configPixBase;
+        setConfigPixBase(res.configPixBase);
       }
     } catch (e) {
       showAlert({
@@ -430,30 +430,30 @@ export default function Settings() {
         message: e?.message || "Não foi possível salvar a chave Pix.",
       });
     } finally {
-      savingRef.current = false;
+      salvandoRef.current = false;
     }
   }
 
-  async function handleTogglePrivacy(field, newValue) {
-    if (noChurch || !canManageFinances || !churchId || deletionScheduled) {
+  async function handleTogglePrivacidade(campo, novoValor) {
+    if (semIgreja || !podeFinanceiro || !igrejaId || exclusaoAgendada) {
       return;
     }
 
-    const previous = privacyRef.current;
-    const updated = {
-      ...previous,
-      [field]: Boolean(newValue),
+    const anterior = privacidadeRef.current;
+    const atualizado = {
+      ...anterior,
+      [campo]: Boolean(novoValor),
     };
 
-    privacyRef.current = updated;
-    setChurchPrivacy(updated);
+    privacidadeRef.current = atualizado;
+    setPrivacidadeIgreja(atualizado);
 
     try {
-      await saveChurchPrivacy(churchId, updated);
+      await salvarPrivacidadeIgreja(igrejaId, atualizado);
     } catch (e) {
       console.log("Erro ao salvar privacidade da igreja:", e);
-      privacyRef.current = previous;
-      setChurchPrivacy(previous);
+      privacidadeRef.current = anterior;
+      setPrivacidadeIgreja(anterior);
       showAlert({
         title: "Erro",
         message:
@@ -465,55 +465,55 @@ export default function Settings() {
   useFocusEffect(
     useCallback(() => {
       return () => {
-        if (!noChurch) {
-          if (isAdmin) persistName(currentNameRef.current);
-          if (canManageFinances) {
-            persistBalance(currentAmountRef.current);
-            persistPixKey(currentPixKeyRef.current);
+        if (!semIgreja) {
+          if (isAdmin) persistirNome(nomeAtualRef.current);
+          if (podeFinanceiro) {
+            persistirSaldo(valorAtualRef.current);
+            persistirChavePix(chavePixAtualRef.current);
           }
         }
       };
-    }, [noChurch, isAdmin, canManageFinances, uid, churchId, deletionScheduled])
+    }, [semIgreja, isAdmin, podeFinanceiro, uid, igrejaId, exclusaoAgendada])
   );
 
-  if (loading) {
+  if (carregando) {
     return (
-      <View style={[styles.loadingContainer, { backgroundColor: colors.background }]}>
-        <ActivityIndicator color={brand} />
+      <View style={[styles.loadingBox, { backgroundColor: colors.background }]}>
+        <ActivityIndicator color={principal} />
       </View>
     );
   }
 
-  if (noChurch) {
+  if (semIgreja) {
     return (
       <ScrollView
         style={[styles.container, { backgroundColor: colors.background }]}
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
       >
-        <View style={[styles.card, { backgroundColor: colors.soft }]}>
-          <EditableFieldRow
+        <View style={[styles.card, { backgroundColor: colors.suave }]}>
+          <LinhaCampoEditavel
             label="Nome da igreja"
-            displayValue={name || "Ex.: Igreja Central"}
-            value={name}
-            onChangeText={setName}
+            valorExibicao={nome || "Ex.: Igreja Central"}
+            valor={nome}
+            onChangeText={setNome}
             placeholder="Ex.: Igreja Central"
             placeholderTextColor={placeholder}
-            editable
-            editing={editingField === "nome"}
-            onOpen={() => setEditingField("nome")}
+            editavel
+            editando={campoEditando === "nome"}
+            onAbrir={() => setCampoEditando("nome")}
             onBlur={() => {
-              if (switchingFieldRef.current) {
-                switchingFieldRef.current = false;
+              if (trocandoCampoRef.current) {
+                trocandoCampoRef.current = false;
                 return;
               }
-              setEditingField(null);
+              setCampoEditando(null);
             }}
             onSubmitEditing={() => {
-              switchingFieldRef.current = true;
-              setEditingField("saldo");
+              trocandoCampoRef.current = true;
+              setCampoEditando("saldo");
             }}
-            inputRef={nameFieldRef}
+            inputRef={campoNomeRef}
             maxLength={25}
             autoCapitalize="words"
             returnKeyType="next"
@@ -525,25 +525,25 @@ export default function Settings() {
             style={[styles.separator, { backgroundColor: colors.border }]}
           />
 
-          <EditableFieldRow
+          <LinhaCampoEditavel
             label="Saldo inicial"
-            displayValue={balanceAmount || "0,00"}
-            value={balanceAmount}
-            onChangeText={setBalanceAmount}
+            valorExibicao={valorSaldo || "0,00"}
+            valor={valorSaldo}
+            onChangeText={setValorSaldo}
             placeholder="0,00"
             placeholderTextColor={placeholder}
-            editable
-            editing={editingField === "saldo"}
-            onOpen={() => setEditingField("saldo")}
-            onBlur={() => setEditingField(null)}
-            onSubmitEditing={handleCreateChurch}
-            inputRef={balanceFieldRef}
+            editavel
+            editando={campoEditando === "saldo"}
+            onAbrir={() => setCampoEditando("saldo")}
+            onBlur={() => setCampoEditando(null)}
+            onSubmitEditing={handleCriarIgreja}
+            inputRef={campoSaldoRef}
             keyboardType="decimal-pad"
             returnKeyType="done"
             rightElement={
               <AppText
                 variant="regular"
-                style={[styles.prefix, { color: muted }]}
+                style={[styles.prefixo, { color: muted }]}
               >
                 R$
               </AppText>
@@ -555,35 +555,35 @@ export default function Settings() {
 
         <TouchableOpacity
           style={[
-            styles.createButton,
-            { backgroundColor: brand },
-            creating && { opacity: 0.7 },
+            styles.createBtn,
+            { backgroundColor: principal },
+            criando && { opacity: 0.7 },
           ]}
-          onPress={handleCreateChurch}
-          disabled={creating}
+          onPress={handleCriarIgreja}
+          disabled={criando}
           activeOpacity={0.85}
         >
-          {creating ? (
+          {criando ? (
             <ActivityIndicator color="#fff" />
           ) : (
-            <AppText variant="bold" style={styles.createButtonText}>
+            <AppText variant="bold" style={styles.createBtnText}>
               Criar igreja
             </AppText>
           )}
         </TouchableOpacity>
 
-        <View style={[styles.note, { backgroundColor: colors.soft }]}>
+        <View style={[styles.note, { backgroundColor: colors.suave }]}>
           <View style={styles.noteRow}>
             <View
-              style={[styles.noteIconContainer, { backgroundColor: colors.text }]}
+              style={[styles.noteIconBox, { backgroundColor: colors.text }]}
             >
-              <Shield
+              <Ionicons
+                name="shield-outline"
                 size={18}
                 color={colors.background}
-               strokeWidth={1.75}
               />
             </View>
-            <View style={styles.noteTextWrapper}>
+            <View style={styles.noteTextWrap}>
               <AppText
                 variant="bold"
                 style={[styles.noteTitle, { color: colors.text }]}
@@ -594,9 +594,10 @@ export default function Settings() {
                 variant="regular"
                 style={[styles.noteText, { color: muted }]}
               >
-                Igrejas sem nenhuma movimentação por 30 dias são excluídas
-                automaticamente, junto com todos os data. Faça ao menos um
+                Igrejas sem nenhuma movimentação por 21 dias são excluídas
+                automaticamente, junto com todos os dados. Faça ao menos um
                 lançamento de tempos em tempos para manter a igreja ativa.
+                Exceto igrejas com acesso vitalício ou com pagamento ativo.
               </AppText>
             </View>
           </View>
@@ -611,26 +612,26 @@ export default function Settings() {
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
     >
-      <View style={[styles.card, { backgroundColor: colors.soft }]}>
-        <EditableFieldRow
+      <View style={[styles.card, { backgroundColor: colors.suave }]}>
+        <LinhaCampoEditavel
           label="Nome da igreja"
-          displayValue={name || "—"}
-          value={name}
-          onChangeText={setName}
+          valorExibicao={nome || "—"}
+          valor={nome}
+          onChangeText={setNome}
           placeholder="—"
           placeholderTextColor={placeholder}
-          editable={isAdmin && !deletionScheduled}
-          editing={editingField === "nome"}
-          onOpen={() => setEditingField("nome")}
+          editavel={isAdmin && !exclusaoAgendada}
+          editando={campoEditando === "nome"}
+          onAbrir={() => setCampoEditando("nome")}
           onBlur={() => {
-            persistName(name);
-            setEditingField(null);
+            persistirNome(nome);
+            setCampoEditando(null);
           }}
           onSubmitEditing={() => {
-            persistName(name);
-            setEditingField(null);
+            persistirNome(nome);
+            setCampoEditando(null);
           }}
-          inputRef={nameFieldRef}
+          inputRef={campoNomeRef}
           maxLength={25}
           autoCapitalize="words"
           returnKeyType="done"
@@ -640,31 +641,31 @@ export default function Settings() {
 
         <View style={[styles.separator, { backgroundColor: colors.border }]} />
 
-        <EditableFieldRow
+        <LinhaCampoEditavel
           label="Saldo inicial"
-          displayValue={balanceAmount || "0,00"}
-          value={balanceAmount}
-          onChangeText={setBalanceAmount}
+          valorExibicao={valorSaldo || "0,00"}
+          valor={valorSaldo}
+          onChangeText={setValorSaldo}
           placeholder="0,00"
           placeholderTextColor={placeholder}
-          editable={canManageFinances && !deletionScheduled}
-          editing={editingField === "saldo"}
-          onOpen={() => setEditingField("saldo")}
+          editavel={podeFinanceiro && !exclusaoAgendada}
+          editando={campoEditando === "saldo"}
+          onAbrir={() => setCampoEditando("saldo")}
           onBlur={() => {
-            persistBalance(balanceAmount);
-            setEditingField(null);
+            persistirSaldo(valorSaldo);
+            setCampoEditando(null);
           }}
           onSubmitEditing={() => {
-            persistBalance(balanceAmount);
-            setEditingField(null);
+            persistirSaldo(valorSaldo);
+            setCampoEditando(null);
           }}
-          inputRef={balanceFieldRef}
+          inputRef={campoSaldoRef}
           keyboardType="decimal-pad"
           returnKeyType="done"
           rightElement={
             <AppText
               variant="regular"
-              style={[styles.prefix, { color: muted }]}
+              style={[styles.prefixo, { color: muted }]}
             >
               R$
             </AppText>
@@ -675,25 +676,25 @@ export default function Settings() {
 
         <View style={[styles.separator, { backgroundColor: colors.border }]} />
 
-        <EditableFieldRow
+        <LinhaCampoEditavel
           label="Chave Pix"
-          displayValue={pixKey || "Para uso em 'Caixa Venda'"}
-          value={pixKey}
-          onChangeText={setPixKey}
+          valorExibicao={chavePix || "Para uso em 'Caixa Venda'"}
+          valor={chavePix}
+          onChangeText={setChavePix}
           placeholder="Para uso em 'Caixa Venda'"
           placeholderTextColor={placeholder}
-          editable={canManageFinances && !deletionScheduled}
-          editing={editingField === "pix"}
-          onOpen={() => setEditingField("pix")}
+          editavel={podeFinanceiro && !exclusaoAgendada}
+          editando={campoEditando === "pix"}
+          onAbrir={() => setCampoEditando("pix")}
           onBlur={() => {
-            persistPixKey(pixKey);
-            setEditingField(null);
+            persistirChavePix(chavePix);
+            setCampoEditando(null);
           }}
           onSubmitEditing={() => {
-            persistPixKey(pixKey);
-            setEditingField(null);
+            persistirChavePix(chavePix);
+            setCampoEditando(null);
           }}
-          inputRef={pixFieldRef}
+          inputRef={campoPixRef}
           autoCapitalize="none"
           returnKeyType="done"
           muted={muted}
@@ -701,10 +702,10 @@ export default function Settings() {
         />
       </View>
 
-      {canManageFinances && (
-        <View style={[styles.card, { backgroundColor: colors.soft }]}>
-          <View style={styles.switchRow}>
-            <View style={styles.switchTextWrapper}>
+      {podeFinanceiro && (
+        <View style={[styles.card, { backgroundColor: colors.suave }]}>
+          <View style={styles.rowSwitch}>
+            <View style={styles.switchTextWrap}>
               <AppText
                 variant="light"
                 style={[styles.rowLabel, { color: colors.text }]}
@@ -713,18 +714,18 @@ export default function Settings() {
               </AppText>
             </View>
             <Switch
-              value={!!churchPrivacy.ocultarNomesDoadores}
+              value={!!privacidadeIgreja.ocultarNomesDoadores}
               onValueChange={(v) =>
-                handleTogglePrivacy("ocultarNomesDoadores", v)
+                handleTogglePrivacidade("ocultarNomesDoadores", v)
               }
-              disabled={deletionScheduled}
+              disabled={exclusaoAgendada}
               trackColor={{
                 false: dark ? "#555" : "#ccc",
                 true: dark ? "#555" : "#ccc",
               }}
               thumbColor={
-                churchPrivacy.ocultarNomesDoadores
-                  ? brand
+                privacidadeIgreja.ocultarNomesDoadores
+                  ? principal
                   : "#f4f3f4"
               }
             />
@@ -732,8 +733,8 @@ export default function Settings() {
 
           <View style={[styles.separator, { backgroundColor: colors.border }]} />
 
-          <View style={styles.switchRow}>
-            <View style={styles.switchTextWrapper}>
+          <View style={styles.rowSwitch}>
+            <View style={styles.switchTextWrap}>
               <AppText
                 variant="light"
                 style={[styles.rowLabel, { color: colors.text }]}
@@ -742,25 +743,25 @@ export default function Settings() {
               </AppText>
             </View>
             <Switch
-              value={!!churchPrivacy.ocultarNomesApp}
+              value={!!privacidadeIgreja.ocultarNomesApp}
               onValueChange={(v) =>
-                handleTogglePrivacy("ocultarNomesApp", v)
+                handleTogglePrivacidade("ocultarNomesApp", v)
               }
-              disabled={deletionScheduled}
+              disabled={exclusaoAgendada}
               trackColor={{
                 false: dark ? "#555" : "#ccc",
                 true: dark ? "#555" : "#ccc",
               }}
               thumbColor={
-                churchPrivacy.ocultarNomesApp ? brand : "#f4f3f4"
+                privacidadeIgreja.ocultarNomesApp ? principal : "#f4f3f4"
               }
             />
           </View>
 
           <View style={[styles.separator, { backgroundColor: colors.border }]} />
 
-          <View style={styles.switchRow}>
-            <View style={styles.switchTextWrapper}>
+          <View style={styles.rowSwitch}>
+            <View style={styles.switchTextWrap}>
               <AppText
                 variant="light"
                 style={[styles.rowLabel, { color: colors.text }]}
@@ -769,18 +770,18 @@ export default function Settings() {
               </AppText>
             </View>
             <Switch
-              value={!!churchPrivacy.ocultarNomesLeitores}
+              value={!!privacidadeIgreja.ocultarNomesLeitores}
               onValueChange={(v) =>
-                handleTogglePrivacy("ocultarNomesLeitores", v)
+                handleTogglePrivacidade("ocultarNomesLeitores", v)
               }
-              disabled={deletionScheduled}
+              disabled={exclusaoAgendada}
               trackColor={{
                 false: dark ? "#555" : "#ccc",
                 true: dark ? "#555" : "#ccc",
               }}
               thumbColor={
-                churchPrivacy.ocultarNomesLeitores
-                  ? brand
+                privacidadeIgreja.ocultarNomesLeitores
+                  ? principal
                   : "#f4f3f4"
               }
             />
@@ -789,21 +790,21 @@ export default function Settings() {
       )}
 
       <AppText variant="regular" style={[styles.hint, { color: muted }]}>
-        {canManageFinances
+        {podeFinanceiro
           ? "As alterações são salvas automaticamente."
           : "Perfil de Conselheiro Fiscal: Apenas visualização."}
       </AppText>
 
-      <View style={[styles.note, { backgroundColor: colors.soft }]}>
+      <View style={[styles.note, { backgroundColor: colors.suave }]}>
         <View style={styles.noteRow}>
-          <View style={[styles.noteIconContainer, { backgroundColor: colors.text }]}>
-            <Shield
+          <View style={[styles.noteIconBox, { backgroundColor: colors.text }]}>
+            <Ionicons
+              name="shield-outline"
               size={18}
               color={colors.background}
-             strokeWidth={1.75}
             />
           </View>
-          <View style={styles.noteTextWrapper}>
+          <View style={styles.noteTextWrap}>
             <AppText
               variant="bold"
               style={[styles.noteTitle, { color: colors.text }]}
@@ -814,9 +815,10 @@ export default function Settings() {
               variant="regular"
               style={[styles.noteText, { color: muted }]}
             >
-              Igrejas sem nenhuma movimentação por 30 dias são excluídas
-              automaticamente, junto com todos os data. Faça ao menos um
+              Igrejas sem nenhuma movimentação por 21 dias são excluídas
+              automaticamente, junto com todos os dados. Faça ao menos um
               lançamento de tempos em tempos para manter a igreja ativa.
+              Exceto igrejas com acesso vitalício ou com pagamento ativo.
             </AppText>
           </View>
         </View>
@@ -834,7 +836,7 @@ const styles = StyleSheet.create({
     paddingVertical: 24,
     paddingBottom: 48,
   },
-  loadingContainer: {
+  loadingBox: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
@@ -845,32 +847,32 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     marginBottom: 16,
   },
-  row: {
+  linha: {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
     paddingVertical: 13,
   },
-  editingRow: {
+  linhaEdicao: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
     paddingVertical: 13,
   },
-  fieldLabel: {
+  linhaRotulo: {
     fontSize: 15,
     flexShrink: 0,
   },
-  rowValue: {
+  linhaValor: {
     fontSize: 15,
     flex: 1,
     textAlign: "right",
   },
-  rowArrow: {
+  linhaSeta: {
     fontSize: 20,
     lineHeight: 20,
   },
-  inlineField: {
+  campoInline: {
     flex: 1,
     backgroundColor: "transparent",
     paddingHorizontal: 0,
@@ -881,21 +883,21 @@ const styles = StyleSheet.create({
     minHeight: 0,
     justifyContent: "center",
   },
-  inlineFieldInput: {
+  campoInlineInput: {
     flex: 1,
     textAlign: "right",
   },
   separator: {
     height: StyleSheet.hairlineWidth,
   },
-  switchRow: {
+  rowSwitch: {
     flexDirection: "row",
     alignItems: "center",
     minHeight: 56,
     paddingVertical: 12,
     gap: 12,
   },
-  switchTextWrapper: {
+  switchTextWrap: {
     flex: 1,
     paddingRight: 8,
   },
@@ -903,20 +905,20 @@ const styles = StyleSheet.create({
     fontSize: 14,
     flexShrink: 0,
   },
-  prefix: {
+  prefixo: {
     fontSize: 14,
   },
-  disabledInput: {
+  inputDisabled: {
     opacity: 0.55,
   },
-  createButton: {
+  createBtn: {
     marginTop: 24,
     height: 50,
     borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
   },
-  createButtonText: {
+  createBtnText: {
     color: "#fff",
     fontSize: 15,
   },
@@ -936,7 +938,7 @@ const styles = StyleSheet.create({
     gap: 12,
     alignItems: "flex-start",
   },
-  noteIconContainer: {
+  noteIconBox: {
     width: 34,
     height: 34,
     borderRadius: 9,
@@ -944,7 +946,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     flexShrink: 0,
   },
-  noteTextWrapper: {
+  noteTextWrap: {
     flex: 1,
   },
   noteTitle: {
