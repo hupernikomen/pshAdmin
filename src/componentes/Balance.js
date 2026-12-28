@@ -119,7 +119,7 @@ export default function Balance({
                     </View>
 
                     <FormattedValue
-                      valor={freeCash}
+                      value={freeCash}
                       variant="currency"
                       hiddenSize="large"
                       hiddenStyle={{ marginVertical: 6 }}
@@ -155,7 +155,7 @@ export default function Balance({
                      Livre + Caixinhas
                     </AppText>
                     <FormattedValue
-                      valor={currentBalance}
+                      value={currentBalance}
                       variant="currency"
                       hiddenSize="medium"
                       hiddenStyle={{ alignSelf: "flex-end" }}
@@ -173,7 +173,7 @@ export default function Balance({
                 <View style={styles.balanceTop}>
                   <View>
                     <FormattedValue
-                      valor={inCashBoxes}
+                      value={inCashBoxes}
                       variant="currency"
                       hiddenSize="large"
                       hiddenStyle={{ marginVertical: 6 }}
