@@ -59,8 +59,15 @@ export default function SwipeCard({
   const maxOpen = count * ACTION_WIDTH;
   const Icon = icon || Circle;
 
-  const translateX = useRef(new Animated.Value(0)).current;
-  const startX = useRef(0);
+  // Quanto o card está aberto (0 = fechado, maxOpen = aberto).
+  // O valor NÃO translada o card: ele vira `marginRight` do card,
+  // então o card estreita a partir da direita e a borda esquerda
+  // fica fixa no padding horizontal da lista — o texto, o valor e
+  // os selos nunca saem da tela. O `translateX` antigo deslizava o
+  // card inteiro para a esquerda (borda em x=14-maxOpen) e o início
+  // do texto sumia da tela quando havia ações.
+  const openAnim = useRef(new Animated.Value(0)).current;
+  const startOpen = useRef(0);
 
   // Animação do ícone no modo expandOnPress: 0 = ícone visível,
   // 1 = ícone escondido (sobe e some) e o texto vai para o início.
@@ -78,20 +85,21 @@ export default function SwipeCard({
     // Fechado pelo pai (ex.: outro card aberto): recolhe o texto
     // junto, para o card não ficar fechado com o ícone escondido.
     if (!open && expandOnPress) setExpanded(false);
-    Animated.spring(translateX, {
-      toValue: open && maxOpen > 0 ? -maxOpen : 0,
-      useNativeDriver: true,
+    Animated.spring(openAnim, {
+      toValue: open && maxOpen > 0 ? maxOpen : 0,
+      // marginRight é layout: sem native driver.
+      useNativeDriver: false,
       friction: 9,
       tension: 80,
     }).start();
-  }, [open, maxOpen, translateX, expandOnPress]);
+  }, [open, maxOpen, openAnim, expandOnPress]);
 
   function closeCard() {
     onOpenChange?.(false);
     if (expandOnPress) setExpanded(false);
-    Animated.spring(translateX, {
+    Animated.spring(openAnim, {
       toValue: 0,
-      useNativeDriver: true,
+      useNativeDriver: false,
       friction: 9,
       tension: 80,
     }).start();
@@ -103,9 +111,9 @@ export default function SwipeCard({
       return;
     }
     onOpenChange?.(true);
-    Animated.spring(translateX, {
-      toValue: -maxOpen,
-      useNativeDriver: true,
+    Animated.spring(openAnim, {
+      toValue: maxOpen,
+      useNativeDriver: false,
       friction: 9,
       tension: 80,
     }).start();
@@ -139,22 +147,24 @@ export default function SwipeCard({
       onMoveShouldSetPanResponder: (_, g) =>
         Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy),
       onPanResponderGrant: () => {
-        translateX.stopAnimation((v) => {
-          startX.current = v;
+        openAnim.stopAnimation((v) => {
+          startOpen.current = v;
         });
       },
       onPanResponderMove: (_, g) => {
         if (maxOpen <= 0) return;
-        let next = startX.current + g.dx;
-        if (next > 0) next = 0;
-        if (next < -maxOpen) next = -maxOpen;
-        translateX.setValue(next);
+        // Arrastar para a esquerda (dx negativo) abre: a borda
+        // direita do card acompanha o dedo; a esquerda fica fixa.
+        let next = startOpen.current - g.dx;
+        if (next < 0) next = 0;
+        if (next > maxOpen) next = maxOpen;
+        openAnim.setValue(next);
       },
       onPanResponderRelease: (_, g) => {
         if (maxOpen <= 0) return;
-        const current = startX.current + g.dx;
+        const current = startOpen.current - g.dx;
         const shouldOpen =
-          current < -OPEN_THRESHOLD || (open && current < -maxOpen / 2);
+          current > OPEN_THRESHOLD || (open && current > maxOpen / 2);
         if (shouldOpen) openCard();
         else closeCard();
       },
@@ -246,7 +256,10 @@ export default function SwipeCard({
       <Animated.View
         style={[
           styles.card,
-          { transform: [{ translateX }], backgroundColor: colors.card },
+          // O card estreita a partir da direita (`openAnim` vira
+          // margem direita): a borda esquerda não se move e o texto
+          // fica sempre à mostra, mesmo com ações abertas.
+          { marginRight: openAnim, backgroundColor: colors.card },
         ]}
         {...panResponder.panHandlers}
       >
