@@ -93,7 +93,7 @@ function historyMethodMeta(method, dark, palette) {
       label: "PIX",
       icon: QrCode,
       color: palette.pixColor,
-      tint: dark ? "#281D10" : "#FFFBEB",
+      tint: "#FFFBEB",
     };
   }
   if (method === "depois") {
@@ -101,14 +101,14 @@ function historyMethodMeta(method, dark, palette) {
       label: "Depois",
       icon: Clock,
       color: palette.negative,
-      tint: dark ? "#2A1515" : "#FEF2F2",
+      tint: "#FEF2F2",
     };
   }
   return {
     label: "Espécie",
     icon: Banknote,
     color: palette.income,
-    tint: dark ? "#11221c" : "#F0FDF4",
+    tint: "#F0FDF4",
   };
 }
 
@@ -138,8 +138,8 @@ function DropdownMenu({ options = [], disabled = false }) {
 
   const text = colors.text;
   const card = colors.card;
-  const negative = colors.negative || "#C62828";
-  const separator = colors.border || (dark ? "#3a3a3a" : "#ececec");
+  const negative = colors.negative;
+  const separator = colors.border;
 
   // Geometria do menuzinho, como no AppPicker: largura só para o
   // maior título (mín. 180, máx. 300), alinhado à esquerda do ícone.
@@ -293,19 +293,19 @@ export default function Sales(props = {}) {
   const [generatingGuestQr, setGeneratingGuestQr] = useState(false);
   const [guestQr, setGuestQr] = useState(null);
 
-  const brand = colors.brand || colors.primary || "#65C556";
+  const brand = colors.brand;
   const income = "#10B981";
   const negative = "#EF4444";
   const pixColor = "#F59E0B";
   const text = colors.text;
-  const muted = colors.muted || (dark ? "#9aa0a6" : "#888");
-  const cardBg = colors.card || (dark ? "#1e1e1e" : "#ffffff");
+  const muted = colors.muted;
+  const cardBg = colors.card;
   const bg = colors.background;
-  const softBg = colors.soft || (dark ? "#2a2c30" : "#f4f5f7");
-  const borderSubtle = colors.border || (dark ? "#3a3a3a" : "#ececec");
+  const softBg = colors.soft;
+  const borderSubtle = colors.border;
   const hiddenBg = colors.hidden || softBg;
-  const placeholder = dark ? "#656565ff" : "#b7babcff";
-  const payLaterInactiveBg = dark ? "#2b2e35" : "#f5f7f8";
+  const placeholder = "#b7babcff";
+  const payLaterInactiveBg = "#f5f7f8";
   const textOnColor = "#ffffff";
 
   useEffect(() => {
@@ -1455,7 +1455,7 @@ export default function Sales(props = {}) {
             style={[
               styles.blockedWarningCard,
               {
-                backgroundColor: dark ? "#2A1515" : "#FEF2F2",
+                backgroundColor: "#FEF2F2",
                 borderColor: negative,
               },
             ]}
@@ -2404,7 +2404,7 @@ export default function Sales(props = {}) {
               <View
                 style={[
                   styles.confirmCloseModalIconBadge,
-                  { backgroundColor: dark ? "#2A1515" : "#FEF2F2" },
+                  { backgroundColor: "#FEF2F2" },
                 ]}
               >
                 <Receipt size={20} color={negative} strokeWidth={1.75} />

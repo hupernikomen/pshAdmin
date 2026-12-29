@@ -71,7 +71,7 @@ export default function Receivables() {
   const { activeChurch, getChurchId, canEditFinances } = useChurch();
 
   const { showAlert } = useAppAlert();
-  const { colors, dark } = useTheme();
+  const { colors } = useTheme();
   const { uid, authReady } = useAuth();
   const [refreshing, setRefreshing] = useState(false);
   const [openId, setOpenId] = useState(null);
@@ -87,18 +87,18 @@ export default function Receivables() {
   const todayLimit = endOfDayTs();
   const churchId = getChurchId?.() || activeChurch?.id || null;
 
-  const principal = colors.brand || colors.primary;
+  const principal = colors.brand;
   const text = colors.text;
-  const muted = colors.muted || (dark ? "#9aa0a6" : "#888");
+  const muted = colors.muted;
   const card = colors.card;
   const bg = colors.background;
-  const surface = dark ? "#2a2a2a" : "#f4f5f7";
-  const border = colors.border || (dark ? "#333" : "#ececec");
-  const okGreen = dark ? "#81C784" : "#2E7D32";
-  const warnOrange = dark ? "#FFB74D" : "#EF6C00";
-  const danger = dark ? "#E57373" : "#C62828";
-  const tintOk = dark ? "#1B3D2F" : "#E8F5E9";
-  const tintWarn = dark ? "#3D2A14" : "#FFF3E0";
+  const surface = "#f4f5f7";
+  const border = colors.border;
+  const okGreen = "#2E7D32";
+  const warnOrange = "#EF6C00";
+  const danger = "#C62828";
+  const tintOk = "#E8F5E9";
+  const tintWarn = "#FFF3E0";
 
   const onRefresh = async () => {
     if (!uid) return;

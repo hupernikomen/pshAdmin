@@ -12,11 +12,11 @@ export default function PaywallScreen({ route }) {
   const { activeChurch } = useChurch();
   const { user } = useAuth();
   const navigation = useNavigation();
-  const { colors, dark } = useTheme();
+  const { colors } = useTheme();
 
-  const brand = colors.brand || colors.primary || "#65C556";
+  const brand = colors.brand;
   const text = colors.text;
-  const muted = colors.muted || (dark ? "#9aa0a6" : "#888");
+  const muted = colors.muted;
   const bg = colors.background;
 
   const [error, setError] = useState(null);

@@ -32,7 +32,7 @@ export function formatDate(d) {
   return d.toLocaleDateString("pt-BR");
 }
 
-export function alignDateList(list, oldDate, newDate) {
+function alignDateList(list, oldDate, newDate) {
   if (!Array.isArray(list) || list.length === 0) return list;
   if (list.length === 1) {
     return [{ ...list[0], data: newDate }];
@@ -178,7 +178,7 @@ export function recalculateInstallments(oldInstallments, newTotalAmount) {
   });
 }
 
-export function calculateAvailableFreeBalance(financeCtx) {
+function calculateAvailableFreeBalance(financeCtx) {
   // CORREÇÃO 29 — `financeiroCtx?.resumoFinanceiro` saiu da lista de
   // alvos: o estado foi removido do contexto porque nunca recebia
   // valor (sempre `[]`) e `Number([][chave])` é NaN para todas as

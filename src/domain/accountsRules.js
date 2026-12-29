@@ -171,7 +171,7 @@ export function calculateReceivableItemValue(item) {
   return recebido > 0 ? 0 : roundCurrency(Number(item.valor) || 0);
 }
 
-export function isFutureIncomeItem(item, todayLimit) {
+function isFutureIncomeItem(item, todayLimit) {
   // Correção 26: leitura de data com `toTs` (utils/dates.js),
   // que trata número, Date, Timestamp do Firestore e string
   // "DD/MM/AAAA". Antes era `Number(...)`: Timestamp virava NaN

@@ -36,7 +36,7 @@ const DEFAULT_EDIT_WINDOW_MS = 48 * MS_PER_HOUR;
 const DEFAULT_LATEST_EDITABLE = 3;
 
 // Prazo único de edição, em milissegundos. Fonte: appConfig.
-export function getEditLimitMs() {
+function getEditLimitMs() {
   return APP_CONFIG?.TEMPO_EDICAO_RG || DEFAULT_EDIT_WINDOW_MS;
 }
 
@@ -55,7 +55,7 @@ export function getLatestEditableCount() {
 
 // Converte número, Timestamp do Firestore, Date ou string em ms.
 // (Number() direto num Timestamp dá NaN — por isso existe este helper.)
-export function convertTimestampToMs(raw) {
+function convertTimestampToMs(raw) {
   if (!raw && raw !== 0) return 0;
   if (typeof raw === "number") return Number.isFinite(raw) ? raw : 0;
   if (typeof raw?.toMillis === "function") return raw.toMillis() || 0;

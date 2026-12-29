@@ -35,7 +35,7 @@ export function normalizeDueDay(day) {
   return Math.max(1, Math.min(31, n));
 }
 
-export function startOfDayMs(data = new Date()) {
+function startOfDayMs(data = new Date()) {
   const d = new Date(data);
   d.setHours(0, 0, 0, 0);
   return d.getTime();
@@ -141,7 +141,7 @@ function createDateInMonth(year, monthIndex, desiredDay) {
   return result;
 }
 
-export function calculateNextDueDate(
+function calculateNextDueDate(
   dueDay,
   reference = new Date(),
   expenseDoc = null,
@@ -172,7 +172,7 @@ export function calculateNextDueDate(
   return target;
 }
 
-export function calculateDaysUntilDue(dueDate, reference = new Date()) {
+function calculateDaysUntilDue(dueDate, reference = new Date()) {
   const todayMs = startOfDayMs(reference);
   const targetMs = startOfDayMs(dueDate);
   const msPerDay = 1000 * 60 * 60 * 24;

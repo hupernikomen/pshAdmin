@@ -1,11 +1,13 @@
 import { isTithe } from "./tithesService";
 import {
+  realizedIncomeUntil,
+  realizedExpenseUntil,
+} from "../domain/balanceRules";
+import {
   roundCurrency,
   itemDate,
   endOfDayTs,
   toTs,
-  realizedIncomeUntil,
-  realizedExpenseUntil,
 } from "../utils/financial";
 
 export function selectInitialBalance(list) {

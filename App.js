@@ -63,7 +63,7 @@ function AppNavigator() {
     return (
       <NavigationContainer theme={theme}>
         <StatusBar
-          barStyle={theme.dark ? "light-content" : "dark-content"}
+          barStyle="dark-content"
           backgroundColor="transparent"
           translucent
         />
@@ -82,7 +82,7 @@ function AppNavigator() {
     return (
       <NavigationContainer theme={theme}>
         <StatusBar
-          barStyle={theme.dark ? "light-content" : "dark-content"}
+          barStyle="dark-content"
           backgroundColor="transparent"
           translucent
         />
@@ -98,7 +98,7 @@ function AppNavigator() {
   return (
     <NavigationContainer theme={theme}>
       <StatusBar
-        barStyle={theme.dark ? "light-content" : "dark-content"}
+        barStyle="dark-content"
         backgroundColor="transparent"
         translucent
       />

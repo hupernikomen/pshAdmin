@@ -18,7 +18,7 @@ function formatAbsolutePtBr(value) {
  * - variant="currency" (padrão): "R$ 1.656,85" ou "-R$ 1.656,85"
  * - variant="sign": "+1.656,85" ou "-1.656,85"
  */
-export function formatValue(value, variant = "currency") {
+function formatValue(value, variant = "currency") {
   const num = Number(value) || 0;
   const absolute = formatAbsolutePtBr(num);
 

@@ -53,13 +53,13 @@ export default function SwipeCard({
   // e anima o ícone (sobe e some) — ver `expandAnim` abaixo.
   expandOnPress = false,
 }) {
-  const { colors, dark } = useTheme();
+  const { colors } = useTheme();
   const { hideValues } = usePreferences();
 
   const [expanded, setExpanded] = useState(false);
 
-  const muted = colors.muted || "#888";
-  const text = colors.text || "#1f2933";
+  const muted = colors.muted;
+  const text = colors.text;
 
   const count = Array.isArray(actions) ? actions.length : 0;
   const maxOpen = count * ACTION_WIDTH;
@@ -219,7 +219,7 @@ export default function SwipeCard({
     })
   ).current;
 
-  const backgroundContainer = dark ? "#292929" : "#eaeef2";
+  const backgroundContainer = "#eaeef2";
 
   function renderValue() {
     if (isValidElement(value)) return value;

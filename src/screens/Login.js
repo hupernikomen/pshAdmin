@@ -39,7 +39,7 @@ export default function Login({ onQrSessionCreated }) {
     signInWithQrSession,
   } = useAuth();
   const insets = useSafeAreaInsets();
-  const { colors, dark } = useTheme();
+  const { colors } = useTheme();
 
   const mountedRef = useRef(true);
   const emailInputRef = useRef(null);
@@ -52,14 +52,14 @@ export default function Login({ onQrSessionCreated }) {
     };
   }, []);
 
-  const principal = colors.brand || colors.primary || "#65C556";
-  const text = colors.text || (dark ? "#f3f4f6" : "#1f2933");
-  const muted = colors.muted || (dark ? "#9ca3af" : "#737373");
-  const line = colors.soft || (dark ? "#222422" : "#e9ebef");
-  const bg = colors.background || (dark ? "#121212" : "#f4f5f7");
-  const inputBg = colors.card || (dark ? "#1e1e1e" : "#ffffff");
-  const altBg = colors.card || (dark ? "#191a19" : "#ffffff");
-  const textOnPrimary = dark ? colors.background : "#ffffff";
+  const principal = colors.brand;
+  const text = colors.text;
+  const muted = colors.muted;
+  const line = colors.soft;
+  const bg = colors.background;
+  const inputBg = colors.card;
+  const altBg = colors.card;
+  const textOnPrimary = "#ffffff";
 
   const [mode, setMode] = useState("entrar"); // "entrar" | "cadastrar"
   const [name, setName] = useState("");
@@ -211,7 +211,7 @@ export default function Login({ onQrSessionCreated }) {
 
   return (
     <View style={[styles.root, { backgroundColor: bg }]}>
-      <StatusBar barStyle={dark ? "light-content" : "dark-content"} />
+      <StatusBar barStyle="dark-content" />
 
       <KeyboardAvoidingView
         style={styles.flex}

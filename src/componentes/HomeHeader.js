@@ -115,7 +115,7 @@ export default function HomeHeader({
   onPressAvatar,
   paddingTop,
 }) {
-  const { colors, dark } = useTheme();
+  const { colors } = useTheme();
   const { hideValues, toggleHideValues } = usePreferences();
   const { financeData } = useFinancial();
   const navigation = useNavigation();
@@ -176,8 +176,8 @@ export default function HomeHeader({
     outputRange: [showLastRecord ? 5 : -5, 0],
   });
 
-  const avatarBorder = colors.brand || colors.primary || "#65C556";
-  const iconColor = dark ? colors.text : colors.card;
+  const avatarBorder = colors.brand;
+  const iconColor = colors.card;
 
   function handleToggleEye() {
     if (!hasValueToggle) return;
