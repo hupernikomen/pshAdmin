@@ -1,6 +1,6 @@
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
 import { useTheme } from "@react-navigation/native";
-import { Check, ChevronLeft, ChevronRight } from "lucide-react-native";
+import { CheckCheck, ChevronLeft, ChevronRight } from "lucide-react-native";
 // CORREÇÃO 27 — SHORT_MONTHS vivia copiado aqui e em utils/reportPdf.js;
 // agora vem de constants/meses.js.
 import { SHORT_MONTHS } from "../constants/months";
@@ -88,7 +88,7 @@ export default function MonthYearPicker({
                 {label}
               </Text>
               {approved && (
-                <Check
+                <CheckCheck
                   size={12}
                   color={active ? "#fff" : brand}
                   strokeWidth={2.5}
