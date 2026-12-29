@@ -31,7 +31,6 @@ import SwipeCard from "../componentes/SwipeCard";
 import HomeHeader from "../componentes/HomeHeader";
 import TopSplash from "../componentes/TopSplash";
 import AppText from "../componentes/AppText";
-import { useAppTheme } from "../context/ThemeContext";
 import { endOfDayTs, toTs } from "../utils/financial";
 import {
   roundCurrency,
@@ -158,7 +157,6 @@ export default function Home() {
     canEditFinances,
   } = useChurch();
 
-  const { isDark, toggleLightDark } = useAppTheme();
   const { user } = useAuth();
   const { showAlert } = useAppAlert();
   const { colors, dark } = useTheme();
@@ -788,8 +786,6 @@ export default function Home() {
     },
     principal,
     text: colors.text,
-    isDark,
-    toggleLightDark,
     onPressAvatar: () => navigation.navigate("Menu"),
     paddingTop: Math.max(insets.top, 8) + 10,
   };

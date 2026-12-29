@@ -1,5 +1,7 @@
-import { DefaultTheme, DarkTheme } from "@react-navigation/native";
+import { DefaultTheme } from "@react-navigation/native";
 
+// O app é sempre claro: não há mais tema escuro. Quem tinha o celular
+// no escuro (ou a preferência "escuro" salva) passa a ver o tema claro.
 export const AppLightTheme = {
   ...DefaultTheme,
   dark: false,
@@ -14,24 +16,6 @@ export const AppLightTheme = {
     negative: "#DC2626",
     muted: "#848994ff",
     income: "#16A34A",
-  },
-};
-
-export const AppDarkTheme = {
-  ...DarkTheme,
-  dark: true,
-  colors: {
-    ...DarkTheme.colors,
-    background: "#131313",
-    card: "#1c1c1c",
-    text: "#d6d6d6ff",
-    border: "#8c8c8cff",
-    soft: "#6b6b6b7a",
-    brand: "#487de0ff",
-    negative: "#EF5350",
-    muted: "#6e7072ff",
-    hidden: "#333333ff",
-    income: "#81C784",
   },
 };
 
