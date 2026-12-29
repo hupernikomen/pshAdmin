@@ -1,6 +1,6 @@
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
 import { useTheme } from "@react-navigation/native";
-import { CheckCheck, ChevronLeft, ChevronRight } from "lucide-react-native";
+import { CheckCheck, ChevronLeft, ChevronRight, Clock } from "lucide-react-native";
 // CORREÇÃO 27 — SHORT_MONTHS vivia copiado aqui e em utils/reportPdf.js;
 // agora vem de constants/meses.js.
 import { SHORT_MONTHS } from "../constants/months";
@@ -23,14 +23,24 @@ export default function MonthYearPicker({
   selectedMonths = [],
   onToggleMonth,
   // Meses com relatório aprovado pelo Conselho Fiscal (chaves
-  // "AAAA-MM"): o chip do mês aprovado mostra um ✓. Só vale no modo
-  // de vários meses — a tela de Relatórios é a única que usa
-  // `multiple` (e a única que tem aprovações).
+  // "AAAA-MM"): o chip do mês aprovado fica verde, com ✓. Um mês
+  // aprovado não entra de novo na seleção (não volta para análise).
+  // Só vale no modo de vários meses — a tela de Relatórios é a única
+  // que usa `multiple` (e a única que tem aprovações).
   approvedMonths = [],
+  // Meses com pedido de aprovação pendente (chaves "AAAA-MM"): o chip
+  // fica âmbar (aguardando parecer). Só vale no modo de vários meses.
+  pendingMonths = [],
 }) {
   const { colors } = useTheme();
   const text = colors.text;
+  const muted = colors.muted || text;
   const brand = colors.brand || colors.primary;
+  // Cores do ciclo de aprovação no calendário: verde = aprovado,
+  // âmbar = pedido pendente. A seleção comum (para ver/gerar o
+  // relatório) continua na cor da marca.
+  const approvedGreen = colors.income || "#16A34A";
+  const pendingAmber = "#D97706";
 
   return (
     <View style={style}>
@@ -62,42 +72,79 @@ export default function MonthYearPicker({
           const active = multiple
             ? selectedMonths.includes(monthKeyStr)
             : month === idx;
-          // Mês com relatório aprovado: tick no chip. Só no modo de
-          // vários meses; no modo de mês único o array vem vazio.
+          // Mês com relatório aprovado: chip verde, com ✓. O estado
+          // do parecer vale mais que a seleção comum — um mês aprovado
+          // ou pendente mostra a cor do parecer, não a da seleção.
           const approved =
             multiple && (approvedMonths || []).includes(monthKeyStr);
+          const pending =
+            multiple && (pendingMonths || []).includes(monthKeyStr);
+          const chipColor = approved
+            ? approvedGreen
+            : pending
+              ? pendingAmber
+              : active
+                ? brand
+                : null;
           return (
             <TouchableOpacity
               key={label}
               style={[
                 styles.monthChip,
-                active && { backgroundColor: brand },
+                chipColor && { backgroundColor: chipColor },
               ]}
               onPress={() =>
                 multiple ? onToggleMonth?.(year, idx) : onChangeMonth?.(idx)
               }
-              activeOpacity={0.7}
+              activeOpacity={approved && !active ? 1 : 0.7}
             >
               <Text
                 style={[
                   styles.monthText,
                   { color: text },
-                  active && { color: "#fff" },
+                  chipColor && { color: "#fff" },
                 ]}
               >
                 {label}
               </Text>
               {approved && (
-                <CheckCheck
-                  size={12}
-                  color={active ? "#fff" : brand}
-                  strokeWidth={2.5}
-                />
+                <CheckCheck size={12} color="#fff" strokeWidth={2.5} />
+              )}
+              {pending && !approved && (
+                <Clock size={12} color="#fff" strokeWidth={2.5} />
               )}
             </TouchableOpacity>
           );
         })}
       </View>
+
+      {/* Legenda do ciclo de aprovação (só no modo de vários meses). */}
+      {multiple && (
+        <View style={styles.legendRow}>
+          <View style={styles.legendItem}>
+            <View style={[styles.legendDot, { backgroundColor: brand }]} />
+            <Text style={[styles.legendText, { color: muted }]}>
+              Selecionado
+            </Text>
+          </View>
+          <View style={styles.legendItem}>
+            <View
+              style={[styles.legendDot, { backgroundColor: pendingAmber }]}
+            />
+            <Text style={[styles.legendText, { color: muted }]}>
+              Aguardando parecer
+            </Text>
+          </View>
+          <View style={styles.legendItem}>
+            <View
+              style={[styles.legendDot, { backgroundColor: approvedGreen }]}
+            />
+            <Text style={[styles.legendText, { color: muted }]}>
+              Aprovado
+            </Text>
+          </View>
+        </View>
+      )}
     </View>
   );
 }
@@ -140,5 +187,25 @@ const styles = StyleSheet.create({
   monthText: {
     fontSize: 12,
     fontFamily: "Roboto-Medium",
+  },
+  legendRow: {
+    flexDirection: "row",
+    justifyContent: "center",
+    gap: 14,
+    marginTop: 12,
+  },
+  legendItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+  },
+  legendDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  legendText: {
+    fontSize: 11,
+    fontFamily: "Roboto-Regular",
   },
 });

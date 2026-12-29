@@ -52,7 +52,6 @@ import {
   abrirPdfAprovacao,
   cancelarPedido,
   formatarMesesAprovacao,
-  mesmoConjuntoDeMeses,
   ouvirAprovacoes,
   pedirAprovacao,
   responderAprovacao,
@@ -126,6 +125,10 @@ export default function Reports() {
   const hair = dark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)";
   const text = colors.text;
   const danger = "#D32F2F";
+  // Cores do ciclo de aprovação (as mesmas do calendário): verde =
+  // aprovado, âmbar = pedido pendente.
+  const approvedGreen = colors.income || "#16A34A";
+  const pendingAmber = "#D97706";
 
   const churchId = activeChurch?.id || null;
   const hasActiveShare = shares.length > 0;
@@ -245,18 +248,30 @@ export default function Reports() {
     return set;
   }, [approvals]);
 
-  // Pedido pendente para exatamente os meses selecionados (mesmo
-  // conjunto — um pendente de só um deles não bloqueia o pedido).
-  const pendingForSelected = useMemo(() => {
-    if (selectedMonths.length === 0) return null;
-    return (
-      (approvals || []).find(
-        (a) =>
-          a.status === STATUS_APROVACAO.PENDENTE &&
-          mesmoConjuntoDeMeses(a.meses, selectedMonths)
-      ) || null
-    );
-  }, [approvals, selectedMonths]);
+  // Meses com pedido de aprovação pendente (para o chip âmbar no
+  // calendário).
+  const pendingMonths = useMemo(() => {
+    const set = new Set();
+    (approvals || []).forEach((a) => {
+      if (a.status === STATUS_APROVACAO.PENDENTE) {
+        (a.meses || []).forEach((m) => set.add(m));
+      }
+    });
+    return set;
+  }, [approvals]);
+
+  // A seleção contém algum mês já aprovado ou com pedido pendente?
+  // O pedido de aprovação tem que ser só de meses novos: um mês
+  // aprovado não volta para análise, e um mês pendente já aguarda
+  // parecer — pedir de novo criaria um segundo pedido para o mesmo mês.
+  const hasApprovedSelected = useMemo(
+    () => selectedMonths.some((m) => approvedMonths.has(m)),
+    [selectedMonths, approvedMonths]
+  );
+  const hasPendingSelected = useMemo(
+    () => selectedMonths.some((m) => pendingMonths.has(m)),
+    [selectedMonths, pendingMonths]
+  );
 
   const allSelectedApproved = useMemo(() => {
     if (selectedMonths.length === 0) return false;
@@ -277,19 +292,22 @@ export default function Reports() {
   // nada para aquele papel, o card some.
   const visibleApprovals = isFiscal ? pendingApprovals : approvals;
 
-  // Botão "Pedir aprovação": habilitado só com meses selecionados,
-  // sem pedido pendente para exatamente esses meses e sem todos os
-  // meses selecionados já aprovados.
+  // Botão "Pedir aprovação": habilitado só com meses selecionados e
+  // sem nenhum mês já aprovado ou pendente na seleção. Textos curtos
+  // para caberem no botão sem vazar.
   const requestButtonLabel = allSelectedApproved
     ? "Meses já aprovados ✓"
-    : pendingForSelected
-      ? "Pedido já enviado — aguardando parecer"
-      : "Pedir aprovação do Conselho Fiscal";
+    : hasApprovedSelected
+      ? "Alguns meses já aprovados"
+      : hasPendingSelected
+        ? "Aguardando parecer"
+        : "Pedir aprovação do Conselho Fiscal";
   const requestButtonDisabled =
     generating ||
     selectedMonths.length === 0 ||
     allSelectedApproved ||
-    !!pendingForSelected;
+    hasApprovedSelected ||
+    hasPendingSelected;
 
   // Botão pequeno de ação dentro de uma linha de aprovação
   // (Visualizar, Aprovar, Não aprovar, Cancelar pedido, Corrigir e
@@ -333,11 +351,13 @@ export default function Reports() {
   function onToggleMonth(year, monthIndex) {
     const key = monthKey(new Date(year, monthIndex, 1));
     if (!key) return;
-    setSelectedMonths((prev) =>
-      prev.includes(key)
-        ? prev.filter((c) => c !== key)
-        : [...prev, key].sort()
-    );
+    setSelectedMonths((prev) => {
+      // Sair da seleção continua permitido; entrar, não: um mês já
+      // aprovado não volta para análise.
+      if (prev.includes(key)) return prev.filter((c) => c !== key);
+      if (approvedMonths.has(key)) return prev;
+      return [...prev, key].sort();
+    });
   }
 
   const selectionSummary = useMemo(() => {
@@ -551,19 +571,27 @@ export default function Reports() {
       });
       return;
     }
-    if (pendingForSelected) {
-      showAlert({
-        title: "Pedido já enviado",
-        message:
-          "Já há um pedido pendente para esses meses. Aguarde o parecer do Conselho Fiscal.",
-      });
-      return;
-    }
     if (allSelectedApproved) {
       showAlert({
         title: "Meses já aprovados",
         message:
           "Todos os meses selecionados já foram aprovados pelo Conselho Fiscal.",
+      });
+      return;
+    }
+    if (hasApprovedSelected) {
+      showAlert({
+        title: "Meses já aprovados",
+        message:
+          "Alguns meses selecionados já foram aprovados. Escolha outros meses para pedir a aprovação.",
+      });
+      return;
+    }
+    if (hasPendingSelected) {
+      showAlert({
+        title: "Pedido já enviado",
+        message:
+          "Alguns meses selecionados já têm um pedido pendente. Aguarde o parecer do Conselho Fiscal.",
       });
       return;
     }
@@ -754,25 +782,6 @@ export default function Reports() {
     }
   }
 
-  // Mensagem do relatório aprovado (a que o tesoureiro vê no card):
-  // "Relatório dos meses X a Y aprovado pelo Conselheiro Fiscal
-  // [nome] em [data]".
-  function approvedMessage(aprovacao) {
-    const months = [...(aprovacao?.meses || [])].sort();
-    const nome = aprovacao?.aprovadoPorNome || "o Conselheiro Fiscal";
-    const data = aprovacao?.aprovadoEm
-      ? new Date(aprovacao.aprovadoEm).toLocaleDateString("pt-BR")
-      : "";
-    const quando = data ? ` em ${data}` : "";
-    if (months.length === 1) {
-      return `Relatório do mês ${formatMonthKey(months[0])} aprovado pelo Conselheiro Fiscal ${nome}${quando}.`;
-    }
-    if (months.length > 1) {
-      return `Relatório dos meses ${formatMonthKey(months[0])} a ${formatMonthKey(months[months.length - 1])} aprovado pelo Conselheiro Fiscal ${nome}${quando}.`;
-    }
-    return `Relatório aprovado pelo Conselheiro Fiscal ${nome}${quando}.`;
-  }
-
   function requestDeleteShare(share) {
     const monthsText = (share.meses || [])
       .map(formatMonthKey)
@@ -842,6 +851,7 @@ export default function Reports() {
             selectedMonths={selectedMonths}
             onToggleMonth={onToggleMonth}
             approvedMonths={[...approvedMonths]}
+            pendingMonths={[...pendingMonths]}
           />
 
           <View style={[styles.activeFilter, { borderTopColor: hair }]}>
@@ -949,24 +959,71 @@ export default function Reports() {
                 a.status === STATUS_APROVACAO.REPROVADO;
               const isApproved =
                 a.status === STATUS_APROVACAO.APROVADO;
+              // Pílula de status + uma só linha de meta por pedido
+              // (quem pediu/respondeu e quando). O texto longo do
+              // parecer saiu da linha — era ele que tumultuava o card.
+              const statusColor = isApproved
+                ? approvedGreen
+                : isRejected
+                  ? danger
+                  : pendingAmber;
+              const statusLabel = isApproved
+                ? "Aprovado"
+                : isRejected
+                  ? "Não aprovado"
+                  : "Pendente";
+              const approvalMetaLine = isApproved
+                ? `Aprovado por ${a.aprovadoPorNome || "o Conselheiro Fiscal"} · ${formatDateTime(a.aprovadoEm)}`
+                : isRejected
+                  ? `Não aprovado por ${a.reprovadoPorNome || "o Conselheiro Fiscal"} · ${formatDateTime(a.reprovadoEm)}`
+                  : `Pedido por ${a.criadoPorNome || "Tesoureiro"} · ${formatDateTime(a.criadoEm)}`;
               return (
                 <View
                   key={a.aprovacaoId}
                   style={[styles.approvalRow, { borderTopColor: hair }]}
                 >
-                  <AppText
-                    variant="medium"
-                    style={[styles.approvalMonths, { color: text }]}
-                  >
-                    {formatarMesesAprovacao(a.meses)}
-                  </AppText>
+                  <View style={styles.approvalHeader}>
+                    <AppText
+                      variant="medium"
+                      style={[
+                        styles.approvalMonths,
+                        { color: text, flexShrink: 1 },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {formatarMesesAprovacao(a.meses)}
+                    </AppText>
+                    <View
+                      style={[
+                        styles.statusPill,
+                        { backgroundColor: statusColor + "1A" },
+                      ]}
+                    >
+                      <AppText
+                        variant="medium"
+                        style={[
+                          styles.statusPillText,
+                          { color: statusColor },
+                        ]}
+                      >
+                        {statusLabel}
+                      </AppText>
+                    </View>
+                  </View>
                   <AppText
                     variant="regular"
                     style={[styles.approvalMeta, { color: muted }]}
                   >
-                    Pedido por {a.criadoPorNome || "Tesoureiro"} ·{" "}
-                    {formatDateTime(a.criadoEm)}
+                    {approvalMetaLine}
                   </AppText>
+                  {isRejected && (
+                    <AppText
+                      variant="regular"
+                      style={[styles.approvalMeta, { color: danger }]}
+                    >
+                      Motivo: {a.motivoReprovacao}
+                    </AppText>
+                  )}
 
                   {/* Fiscal, pedido pendente: Visualizar / Aprovar /
                       Não aprovar — só estes três botões. */}
@@ -1008,17 +1065,10 @@ export default function Reports() {
                     </View>
                   )}
 
-                  {/* Tesoureiro/admin, pedido pendente: status + o
-                      PDF guardado + cancelar o pedido. */}
+                  {/* Tesoureiro/admin, pedido pendente: o PDF
+                      guardado + cancelar o pedido. */}
                   {isPending && !isFiscal && (
-                    <>
-                      <AppText
-                        variant="regular"
-                        style={[styles.approvalStatus, { color: muted }]}
-                      >
-                        Aguardando parecer do Conselho Fiscal
-                      </AppText>
-                      <View style={styles.approvalButtons}>
+                    <View style={styles.approvalButtons}>
                         <ApprovalButton
                           icon={
                             <FileText
@@ -1044,29 +1094,14 @@ export default function Reports() {
                           onPress={() => requestCancelApproval(a)}
                           accessibilityLabel="Cancelar pedido de aprovação"
                         />
-                      </View>
-                    </>
+                    </View>
                   )}
 
-                  {/* Pedido reprovado: o motivo + corrigir e reenviar
-                      (pedido novo, com PDF novo). */}
+                  {/* Pedido reprovado: corrigir e reenviar (pedido
+                      novo, com PDF novo). O motivo está na linha
+                      acima, em vermelho. */}
                   {isRejected && (
-                    <>
-                      <AppText
-                        variant="regular"
-                        style={[styles.approvalStatus, { color: danger }]}
-                      >
-                        Não aprovado — {a.motivoReprovacao}
-                      </AppText>
-                      <AppText
-                        variant="regular"
-                        style={[styles.approvalMeta, { color: muted }]}
-                      >
-                        Parecer de{" "}
-                        {a.reprovadoPorNome || "o Conselheiro Fiscal"} ·{" "}
-                        {formatDateTime(a.reprovadoEm)}
-                      </AppText>
-                      <View style={styles.approvalButtons}>
+                    <View style={styles.approvalButtons}>
                         <ApprovalButton
                           icon={
                             <FileText
@@ -1092,21 +1127,13 @@ export default function Reports() {
                           onPress={() => onResendApproval(a)}
                           accessibilityLabel="Corrigir e reenviar pedido"
                         />
-                      </View>
-                    </>
+                    </View>
                   )}
 
-                  {/* Pedido aprovado: a mensagem do parecer + o PDF
-                      guardado (o documento aprovado). */}
+                  {/* Pedido aprovado: o PDF guardado (o documento
+                      aprovado). */}
                   {isApproved && (
-                    <>
-                      <AppText
-                        variant="regular"
-                        style={[styles.approvalStatus, { color: brand }]}
-                      >
-                        {approvedMessage(a)}
-                      </AppText>
-                      <View style={styles.approvalButtons}>
+                    <View style={styles.approvalButtons}>
                         <ApprovalButton
                           icon={
                             <FileText
@@ -1119,8 +1146,7 @@ export default function Reports() {
                           onPress={() => onViewApprovalPdf(a)}
                           accessibilityLabel="Visualizar relatório aprovado"
                         />
-                      </View>
-                    </>
+                    </View>
                   )}
                 </View>
               );
@@ -1480,24 +1506,35 @@ const styles = StyleSheet.create({
   requestButtonText: {
     color: "#fff",
     fontSize: 14,
+    flexShrink: 1,
   },
-  // Card "Aprovações": uma linha por pedido.
+  // Card "Aprovações": uma linha por pedido — meses + pílula de
+  // status, uma linha de meta, botões. Sem texto longo de parecer.
   approvalRow: {
     marginTop: 12,
     paddingTop: 12,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
+  approvalHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
   approvalMonths: {
     fontSize: 15,
+  },
+  statusPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
+  },
+  statusPillText: {
+    fontSize: 11,
   },
   approvalMeta: {
     fontSize: 12,
     marginTop: 2,
-  },
-  approvalStatus: {
-    fontSize: 13,
-    lineHeight: 18,
-    marginTop: 8,
   },
   approvalButtons: {
     flexDirection: "row",
