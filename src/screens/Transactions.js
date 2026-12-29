@@ -769,11 +769,13 @@ export default function History() {
         }
         renderItem={({ item }) => {
           // Marcador de anúncio (derivado em `rowsWithAds`): só o
-          // banner, sem SwipeCard. O AdBanner já retorna null quando
-          // o ID não foi configurado ou o anúncio falha.
+          // banner. O formato de card vive dentro do AdBanner; a
+          // margem maior aqui afasta o anúncio dos movimentos para
+          // não confundir com um lançamento. O AdBanner já retorna
+          // null quando o ID não foi configurado ou o anúncio falha.
           if (item.__ad) {
             return (
-              <View style={{ marginVertical: 4 }}>
+              <View style={{ marginVertical: 14 }}>
                 <AdBanner />
               </View>
             );
