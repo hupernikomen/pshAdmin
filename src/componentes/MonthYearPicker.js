@@ -192,7 +192,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "center",
     gap: 14,
-    marginTop: 12,
+    marginTop: 28,
   },
   legendItem: {
     flexDirection: "row",
@@ -202,7 +202,7 @@ const styles = StyleSheet.create({
   legendDot: {
     width: 8,
     height: 8,
-    borderRadius: 4,
+    borderRadius: 2,
   },
   legendText: {
     fontSize: 11,

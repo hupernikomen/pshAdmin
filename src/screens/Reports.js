@@ -859,37 +859,10 @@ export default function Reports() {
             pendingMonths={[...pendingMonths]}
           />
 
-          <View style={[styles.activeFilter, { borderTopColor: hair }]}>
-            <Calendar size={14} color={muted} strokeWidth={1.75} />
-            <AppText
-              variant="regular"
-              style={[styles.activeFilterText, { color: muted }]}
-              numberOfLines={1}
-            >
-              {selectionSummary}
-            </AppText>
-            <AppText
-              variant="medium"
-              style={[styles.filterCount, { color: muted }]}
-            >
-              {selectedRecordsTotal} reg.
-            </AppText>
-          </View>
-
-          <AppText
-            variant="regular"
-            style={[styles.multiMonthHint, { color: muted }]}
-          >
-            Você pode selecionar mais de um mês para o relatório.
-          </AppText>
+          
         </View>
 
-        {/* Ações do relatório em card próprio, abaixo do calendário.
-            Link / QR Code / Visualizar ficam exatamente como estavam
-            (só ícones); abaixo deles, separado por divisor, o botão
-            de pedir a aprovação — só para tesoureiro e admin. O
-            fiscal não vê este botão: o lugar dele é o card
-            "Aprovações", abaixo. */}
+
         <View style={[styles.block, { backgroundColor: card }]}>
           <ReportActions
             generating={generating}
