@@ -32,7 +32,19 @@
  * mais precisa de teste no celular do Wilson: o token só existe
  * num aparelho real com o app instalado a partir desta versão.
  */
-import messaging from "@react-native-firebase/messaging";
+// API modular do @react-native-firebase/messaging v27: não existe mais
+// export default — `import messaging from ...` devolve `undefined` e
+// `messaging()` quebra a abertura do app ("undefined is not a function").
+// Usa-se `getMessaging()` + as funções nomeadas.
+import {
+  AuthorizationStatus,
+  getMessaging,
+  getToken,
+  onMessage,
+  onTokenRefresh,
+  requestPermission,
+  setBackgroundMessageHandler,
+} from "@react-native-firebase/messaging";
 import notifee, { AndroidImportance } from "@notifee/react-native";
 import { arrayUnion, doc, serverTimestamp, setDoc } from "firebase/firestore";
 import { auth, db } from "../firebaseConnection";
@@ -70,14 +82,23 @@ export async function showApprovalPushNotification({ title, body, data }) {
 // chamado no topo do JS (`index.js`), antes do `AppRegistry` — o
 // FCM exige o registro fora de qualquer componente.
 export function registerBackgroundPushHandler() {
-  messaging().setBackgroundMessageHandler(async (remoteMessage) => {
-    const notification = remoteMessage?.notification || {};
-    await showApprovalPushNotification({
-      title: notification.title || "Tig",
-      body: notification.body || "",
-      data: remoteMessage?.data || {},
+  try {
+    setBackgroundMessageHandler(getMessaging(), async (remoteMessage) => {
+      const notification = remoteMessage?.notification || {};
+      await showApprovalPushNotification({
+        title: notification.title || "Tig",
+        body: notification.body || "",
+        data: remoteMessage?.data || {},
+      });
     });
-  });
+  } catch (e) {
+    // O push nunca pode travar a abertura do app: sem ele, só não há
+    // notificação entre celulares — o fluxo de aprovação segue normal.
+    console.log(
+      "Push: não foi possível registrar o handler de segundo plano:",
+      e
+    );
+  }
 }
 
 // Grava o token FCM do aparelho no documento do usuário
@@ -105,16 +126,17 @@ async function savePushToken(token) {
 // se o token falhar — só registra no console e segue sem push.
 export async function setupPushNotifications() {
   try {
-    const status = await messaging().requestPermission();
+    const messaging = getMessaging();
+    const status = await requestPermission(messaging);
     const enabled =
-      status === messaging.AuthorizationStatus.AUTHORIZED ||
-      status === messaging.AuthorizationStatus.PROVISIONAL;
+      status === AuthorizationStatus.AUTHORIZED ||
+      status === AuthorizationStatus.PROVISIONAL;
     if (!enabled) {
       console.log("Push: permissão de notificação negada pelo usuário.");
       return false;
     }
 
-    const token = await messaging().getToken();
+    const token = await getToken(messaging);
     if (token) {
       try {
         await savePushToken(token);
@@ -125,7 +147,7 @@ export async function setupPushNotifications() {
 
     // O token pode mudar (reinstalação, limpeza de dados): quando
     // mudar, grava o novo sem esperar o próximo login.
-    messaging().onTokenRefresh(async (newToken) => {
+    onTokenRefresh(messaging, async (newToken) => {
       try {
         await savePushToken(newToken);
       } catch (e) {
@@ -135,7 +157,7 @@ export async function setupPushNotifications() {
 
     // Mensagem com o app aberto: o FCM não mostra nada sozinho —
     // a exibição é pelo Notifee, igual ao segundo plano.
-    messaging().onMessage(async (remoteMessage) => {
+    onMessage(messaging, async (remoteMessage) => {
       const notification = remoteMessage?.notification || {};
       await showApprovalPushNotification({
         title: notification.title || "Tig",
