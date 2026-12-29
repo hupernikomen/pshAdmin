@@ -138,6 +138,10 @@
 const crypto = require("crypto");
 const { onRequest } = require("firebase-functions/v2/https");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
+const {
+  onDocumentCreated,
+  onDocumentUpdated,
+} = require("firebase-functions/v2/firestore");
 const { defineSecret } = require("firebase-functions/params");
 const admin = require("firebase-admin");
 
@@ -794,6 +798,708 @@ exports.excluirIgreja = onRequest(async (req, res) => {
     return res.status(500).json({ erro: "Não foi possível excluir a igreja." });
   }
 });
+
+// ---------------------------------------------------------------------------
+// APROVAÇÃO DE RELATÓRIO PELO CONSELHO FISCAL (29 Dez 2026).
+// ---------------------------------------------------------------------------
+// Na assembleia, o tesoureiro lê o relatório financeiro e o Conselho
+// Fiscal dá o parecer — aprovando ou não. No app, o fluxo é:
+//   1. O tesoureiro (ou o admin) seleciona os meses na tela de
+//      Relatórios e pede a aprovação. O app gera o PDF daqueles
+//      meses, sobe uma cópia para o Storage
+//      (`relatorios/aprovacao-{aprovacaoId}.pdf`) e chama
+//      `pedirAprovacaoRelatorio` — o PDF fica guardado para sempre,
+//      é o documento aprovado, congelado no momento do pedido.
+//   2. O fiscal vê o pedido pendente e responde por
+//      `responderAprovacaoRelatorio` (aprova ou não aprova, com
+//      motivo). Basta 1 fiscal aprovar.
+//   3. Se reprovado, o tesoureiro corrige e reenvia — cada reenvio
+//      é um pedido NOVO, com PDF novo; o reprovado fica no
+//      histórico, com o motivo.
+//   4. Os avisos por push são enviados pelos triggers abaixo, que
+//      leem os pedidos em `aprovacoesRelatorio`: pedido novo avisa
+//      os fiscais da igreja; o parecer avisa quem pediu e os admins
+//      da igreja. O escopo é SEMPRE a igreja do pedido (a busca é
+//      `membros where igrejaId == X`) — ninguém de outra igreja é
+//      notificado.
+//
+// POR QUE O PAPEL É VERIFICADO AQUI (e não nas regras): os
+// documentos de membro têm IDs automáticos (`addDoc`), então as
+// regras do Firestore não conseguem procurar "o membro deste
+// usuário nesta igreja" — o mesmo motivo pelo qual `excluirIgreja`
+// valida o papel aqui (ver `chamadorEhAdminDaIgreja`). As regras
+// de `aprovacoesRelatorio` negam `create` e `update` a clientes
+// (`allow create, update: if false`) — só o servidor escreve o
+// status. O cancelamento de um pedido pendente é a única escrita
+// direta do app (só quem criou, por regra).
+//
+// Documento `aprovacoesRelatorio/{aprovacaoId}`:
+//   { igrejaId, meses: ["AAAA-MM", ...], arquivoPath,
+//     criadoPor, criadoPorNome, criadoEm,
+//     status: "pendente" | "aprovado" | "reprovado",
+//     aprovadoPor, aprovadoPorNome, aprovadoEm,
+//     reprovadoPor, reprovadoPorNome, reprovadoEm, motivoReprovacao }
+
+// Verifica se o chamador é `tesoureiro` ou `admin` da igreja
+// (membro em `membros` com o uid dele e um desses papéis) —
+// análogo ao `chamadorEhAdminDaIgreja` da exclusão. Usado pelo
+// pedido de aprovação: o fiscal não pede aprovação do próprio
+// relatório. (O nome de quem pede vem de outra leitura do mesmo
+// documento — ver `nomeDoMembro`.)
+async function chamadorEhTesoureiroOuAdmin(uid, igrejaId) {
+  if (!uid || !igrejaId) return false;
+  const snap = await db
+    .collection("membros")
+    .where("igrejaId", "==", String(igrejaId))
+    .where("uid", "==", String(uid))
+    .limit(1)
+    .get();
+  if (snap.empty) return false;
+  const papel = snap.docs[0].data()?.papel;
+  return papel === "tesoureiro" || papel === "admin";
+}
+
+// Verifica se o chamador é Conselheiro Fiscal da igreja (membro em
+// `membros` com o uid dele e papel "fiscal" — "leitura" é o valor
+// legado das versões ≤1.5.7, que ainda existe em membros antigos).
+// Usado pela resposta ao pedido.
+async function chamadorEhFiscalDaIgreja(uid, igrejaId) {
+  if (!uid || !igrejaId) return false;
+  const snap = await db
+    .collection("membros")
+    .where("igrejaId", "==", String(igrejaId))
+    .where("uid", "==", String(uid))
+    .limit(1)
+    .get();
+  if (snap.empty) return false;
+  const papel = snap.docs[0].data()?.papel;
+  return papel === "fiscal" || papel === "leitura";
+}
+
+// Nome de exibição de um membro: o nome gravado no documento do
+// membro, ou o prefixo do e-mail. O token do Firebase também traz
+// o e-mail (`decodificado.email`) como último recurso.
+function nomeDoMembro(dadosMembro, email) {
+  const nome = String(
+    dadosMembro?.nome ||
+      dadosMembro?.displayName ||
+      dadosMembro?.usuarioNome ||
+      ""
+  ).trim();
+  if (nome) return nome;
+  const emailLimpo = String(email || "").trim();
+  if (emailLimpo.includes("@")) return emailLimpo.split("@")[0];
+  return "";
+}
+
+// Meses "AAAA-MM" -> "MM/AAAA" (ex.: "10/2026, 11/2026"). Valores
+// fora do formato são ignorados (nunca quebram a notificação).
+function formatarMesesTexto(meses) {
+  if (!Array.isArray(meses)) return "";
+  return meses
+    .filter((m) => typeof m === "string" && /^\d{4}-\d{2}$/.test(m))
+    .sort()
+    .map((m) => `${m.slice(5, 7)}/${m.slice(0, 4)}`)
+    .join(", ");
+}
+
+function mesesAprovacaoValidos(meses) {
+  return (
+    Array.isArray(meses) &&
+    meses.length >= 1 &&
+    meses.length <= 12 &&
+    meses.every((m) => typeof m === "string" && /^\d{4}-\d{2}$/.test(m))
+  );
+}
+
+// Autentica o chamador pelo ID token do Firebase (mesmo padrão do
+// `excluirIgreja`). Devolve o uid, ou responde 401 e devolve null.
+async function autenticarChamadorAprovacao(req, res) {
+  const authHeader = String(req.headers.authorization || "");
+  const token = authHeader.startsWith("Bearer ")
+    ? authHeader.slice("Bearer ".length).trim()
+    : "";
+  if (!token) {
+    res.status(401).json({ erro: "Não autenticado." });
+    return null;
+  }
+
+  try {
+    const decodificado = await admin.auth().verifyIdToken(token);
+    if (!decodificado?.uid) {
+      res.status(401).json({ erro: "Não autenticado." });
+      return null;
+    }
+    return decodificado;
+  } catch (error) {
+    console.warn(
+      "aprovação de relatório: token inválido.",
+      error?.message || error
+    );
+    res.status(401).json({ erro: "Não autenticado." });
+    return null;
+  }
+}
+
+// POST / — cria um pedido de aprovação de relatório.
+// Corpo: { aprovacaoId, igrejaId, meses, arquivoPath, criadoPorNome }.
+// Header: Authorization: Bearer <ID token do Firebase do usuário>.
+// Só `tesoureiro` ou `admin` da igreja conseguem pedir; qualquer
+// outra pessoa recebe 403 e nada é criado. O PDF já foi enviado
+// pelo app para `relatorios/aprovacao-{aprovacaoId}.pdf` — a função
+// confere que o arquivo existe antes de criar o pedido.
+exports.pedirAprovacaoRelatorio = onRequest(async (req, res) => {
+  res.set("Access-Control-Allow-Origin", "*");
+  res.set("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  res.set("Access-Control-Allow-Methods", "POST, OPTIONS");
+  if (req.method === "OPTIONS") {
+    return res.status(204).send("");
+  }
+
+  if (req.method !== "POST") {
+    return res.status(405).json({ erro: "Use POST." });
+  }
+
+  const aprovacaoId = String(req.body?.aprovacaoId || "").trim();
+  const igrejaId = String(req.body?.igrejaId || "").trim();
+  const meses = req.body?.meses;
+  const arquivoPath = String(req.body?.arquivoPath || "").trim();
+  const criadoPorNomeCorpo = String(req.body?.criadoPorNome || "").trim();
+
+  if (!aprovacaoId || !/^[A-Za-z0-9_-]+$/.test(aprovacaoId)) {
+    return res.status(400).json({ erro: "Pedido não identificado." });
+  }
+  if (!igrejaId) {
+    return res.status(400).json({ erro: "Igreja não identificada." });
+  }
+  if (!mesesAprovacaoValidos(meses)) {
+    return res.status(400).json({ erro: "Selecione ao menos um mês." });
+  }
+  if (arquivoPath !== `relatorios/aprovacao-${aprovacaoId}.pdf`) {
+    return res.status(400).json({ erro: "Arquivo do relatório inválido." });
+  }
+
+  // 1. Autentica o chamador pelo ID token do Firebase.
+  const decodificado = await autenticarChamadorAprovacao(req, res);
+  if (!decodificado) return undefined;
+  const uid = decodificado.uid;
+
+  try {
+    // 2. Só tesoureiro ou admin da igreja podem pedir.
+    const podePedir = await chamadorEhTesoureiroOuAdmin(uid, igrejaId);
+    if (!podePedir) {
+      console.warn(
+        `pedirAprovacaoRelatorio: usuário ${uid} não é tesoureiro nem admin da igreja ${igrejaId}.`
+      );
+      return res.status(403).json({
+        erro: "Apenas o tesoureiro ou o administrador podem pedir a aprovação.",
+      });
+    }
+    // O nome de quem pede vem do documento do membro (o helper
+    // acima só devolve o booleano).
+    const membroSnap = await db
+      .collection("membros")
+      .where("igrejaId", "==", igrejaId)
+      .where("uid", "==", uid)
+      .limit(1)
+      .get();
+    const nomeMembro = membroSnap.empty
+      ? ""
+      : nomeDoMembro(membroSnap.docs[0].data(), decodificado.email);
+
+    const docRef = db.collection("aprovacoesRelatorio").doc(aprovacaoId);
+
+    // 3. Idempotência: se o pedido já existe (o app repetiu a
+    //    chamada por falha de rede), devolve o existente sem criar
+    //    outro — desde que seja do mesmo solicitante.
+    const existenteSnap = await docRef.get();
+    if (existenteSnap.exists) {
+      const existente = existenteSnap.data() || {};
+      if (existente.criadoPor !== uid) {
+        return res
+          .status(409)
+          .json({ erro: "Já existe um pedido com este identificador." });
+      }
+      return res.status(200).json({
+        ok: true,
+        aprovacaoId,
+        criadoPor: existente.criadoPor || uid,
+        criadoPorNome: existente.criadoPorNome || "",
+        criadoEm: existente.criadoEm || 0,
+        status: existente.status || "pendente",
+      });
+    }
+
+    // 4. Não pode haver outro pedido pendente para exatamente os
+    //    mesmos meses (o app já bloqueia na tela — isto é a defesa
+    //    em profundidade, para chamadas diretas à função). A busca
+    //    é só por `igrejaId` e o `status` é filtrado aqui — uma
+    //    query composta (`igrejaId` + `status`) exigiria índice
+    //    composto no console (o app evita isso em todo lugar).
+    const mesesOrdenados = [...meses].sort();
+    const daIgrejaSnap = await db
+      .collection("aprovacoesRelatorio")
+      .where("igrejaId", "==", igrejaId)
+      .get();
+    const duplicado = daIgrejaSnap.docs.some((d) => {
+      const dados = d.data() || {};
+      if (dados.status !== "pendente") return false;
+      const outros = Array.isArray(dados.meses)
+        ? [...dados.meses].sort()
+        : [];
+      return (
+        outros.length === mesesOrdenados.length &&
+        outros.every((m, i) => m === mesesOrdenados[i])
+      );
+    });
+    if (duplicado) {
+      return res.status(409).json({
+        erro: "Já existe um pedido pendente para esses meses.",
+      });
+    }
+
+    // 5. O PDF tem que existir no Storage antes do pedido nascer —
+    //    sem ele, o fiscal não teria o que visualizar.
+    const arquivo = admin
+      .storage()
+      .bucket()
+      .file(arquivoPath);
+    const [existe] = await arquivo.exists();
+    if (!existe) {
+      return res.status(400).json({
+        erro: "O PDF do relatório não foi encontrado. Gere o relatório novamente.",
+      });
+    }
+
+    const agora = Date.now();
+    await docRef.set({
+      igrejaId,
+      meses: mesesOrdenados,
+      arquivoPath,
+      criadoPor: uid,
+      criadoPorNome: nomeMembro || criadoPorNomeCorpo || "",
+      criadoEm: agora,
+      status: "pendente",
+      aprovadoPor: null,
+      aprovadoPorNome: "",
+      aprovadoEm: null,
+      reprovadoPor: null,
+      reprovadoPorNome: "",
+      reprovadoEm: null,
+      motivoReprovacao: "",
+    });
+
+    console.log(
+      `Pedido de aprovação ${aprovacaoId} criado para a igreja ${igrejaId} (${formatarMesesTexto(mesesOrdenados)}).`
+    );
+
+    return res.status(200).json({
+      ok: true,
+      aprovacaoId,
+      criadoPor: uid,
+      criadoPorNome: nomeMembro || criadoPorNomeCorpo || "",
+      criadoEm: agora,
+      status: "pendente",
+    });
+  } catch (error) {
+    console.error(
+      `Erro ao criar pedido de aprovação ${aprovacaoId}:`,
+      error
+    );
+    return res
+      .status(500)
+      .json({ erro: "Não foi possível enviar o pedido de aprovação." });
+  }
+});
+
+// POST / — registra o parecer do Conselho Fiscal num pedido.
+// Corpo: { aprovacaoId, decisao: "aprovado" | "reprovado", motivo }.
+// Header: Authorization: Bearer <ID token do Firebase do usuário>.
+// Só um Conselheiro Fiscal da igreja consegue responder; o pedido
+// tem que estar pendente; quem responde não pode ser quem pediu. O
+// motivo é obrigatório quando a decisão é "reprovado" — é o que o
+// tesoureiro vai ver para corrigir o relatório.
+exports.responderAprovacaoRelatorio = onRequest(async (req, res) => {
+  res.set("Access-Control-Allow-Origin", "*");
+  res.set("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  res.set("Access-Control-Allow-Methods", "POST, OPTIONS");
+  if (req.method === "OPTIONS") {
+    return res.status(204).send("");
+  }
+
+  if (req.method !== "POST") {
+    return res.status(405).json({ erro: "Use POST." });
+  }
+
+  const aprovacaoId = String(req.body?.aprovacaoId || "").trim();
+  const decisao = String(req.body?.decisao || "").trim();
+  const motivo = String(req.body?.motivo || "").trim();
+
+  if (!aprovacaoId) {
+    return res.status(400).json({ erro: "Pedido não identificado." });
+  }
+  if (decisao !== "aprovado" && decisao !== "reprovado") {
+    return res
+      .status(400)
+      .json({ erro: "Decisão inválida: escolha aprovar ou não aprovar." });
+  }
+  if (decisao === "reprovado" && !motivo) {
+    return res.status(400).json({
+      erro: "Informe o motivo para o tesoureiro corrigir o relatório.",
+    });
+  }
+
+  // 1. Autentica o chamador pelo ID token do Firebase.
+  const decodificado = await autenticarChamadorAprovacao(req, res);
+  if (!decodificado) return undefined;
+  const uid = decodificado.uid;
+
+  try {
+    const docRef = db.collection("aprovacoesRelatorio").doc(aprovacaoId);
+
+    // 2. A leitura do pedido, a checagem do papel e a gravação do
+    //    parecer acontecem numa transação: dois fiscais respondendo
+    //    ao mesmo tempo não conseguem aprovar o pedido duas vezes.
+    const resultado = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(docRef);
+      if (!snap.exists) {
+        return { erro: "Pedido não encontrado.", status: 404 };
+      }
+      const pedido = snap.data() || {};
+
+      if (pedido.status !== "pendente") {
+        return { erro: "Este pedido já foi respondido.", status: 409 };
+      }
+
+      if (pedido.criadoPor === uid) {
+        return {
+          erro: "Você não pode responder ao próprio pedido.",
+          status: 403,
+        };
+      }
+
+      // O papel de fiscal é verificado aqui (as regras não
+      // conseguem — ver o cabeçalho desta seção).
+      const ehFiscal = await chamadorEhFiscalDaIgreja(
+        uid,
+        String(pedido.igrejaId)
+      );
+      if (!ehFiscal) {
+        return {
+          erro: "Apenas o Conselheiro Fiscal pode dar o parecer.",
+          status: 403,
+        };
+      }
+      // O nome do fiscal vem do documento do membro (o helper
+      // acima só devolve o booleano).
+      const membroSnap = await db
+        .collection("membros")
+        .where("igrejaId", "==", String(pedido.igrejaId))
+        .where("uid", "==", uid)
+        .limit(1)
+        .get();
+      const nomeFiscal = membroSnap.empty
+        ? ""
+        : nomeDoMembro(membroSnap.docs[0].data(), decodificado.email);
+
+      const agora = Date.now();
+      const atualizacao =
+        decisao === "aprovado"
+          ? {
+              status: "aprovado",
+              aprovadoPor: uid,
+              aprovadoPorNome: nomeFiscal,
+              aprovadoEm: agora,
+            }
+          : {
+              status: "reprovado",
+              reprovadoPor: uid,
+              reprovadoPorNome: nomeFiscal,
+              reprovadoEm: agora,
+              motivoReprovacao: motivo,
+            };
+      tx.update(docRef, atualizacao);
+
+      return { ok: true, nomeFiscal, atualizacao };
+    });
+
+    if (!resultado.ok) {
+      console.warn(
+        `responderAprovacaoRelatorio: pedido ${aprovacaoId} recusado (${resultado.status}): ${resultado.erro}`
+      );
+      return res
+        .status(resultado.status || 400)
+        .json({ erro: resultado.erro });
+    }
+
+    const atualizadoSnap = await docRef.get();
+    const atualizado = atualizadoSnap.data() || {};
+    console.log(
+      `Pedido de aprovação ${aprovacaoId} ${decisao} por ${uid} (${resultado.nomeFiscal}).`
+    );
+
+    return res.status(200).json({
+      ok: true,
+      aprovacao: {
+        aprovacaoId,
+        igrejaId: atualizado.igrejaId || null,
+        meses: Array.isArray(atualizado.meses) ? atualizado.meses : [],
+        arquivoPath: atualizado.arquivoPath || null,
+        criadoPor: atualizado.criadoPor || null,
+        criadoPorNome: atualizado.criadoPorNome || "",
+        criadoEm: atualizado.criadoEm || 0,
+        status: atualizado.status || decisao,
+        aprovadoPor: atualizado.aprovadoPor || null,
+        aprovadoPorNome: atualizado.aprovadoPorNome || "",
+        aprovadoEm: atualizado.aprovadoEm || 0,
+        reprovadoPor: atualizado.reprovadoPor || null,
+        reprovadoPorNome: atualizado.reprovadoPorNome || "",
+        reprovadoEm: atualizado.reprovadoEm || 0,
+        motivoReprovacao: atualizado.motivoReprovacao || "",
+      },
+    });
+  } catch (error) {
+    console.error(
+      `Erro ao responder pedido de aprovação ${aprovacaoId}:`,
+      error
+    );
+    return res
+      .status(500)
+      .json({ erro: "Não foi possível registrar o parecer." });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Push da aprovação de relatório (FCM).
+// ---------------------------------------------------------------------------
+// O app registra o token FCM de cada aparelho em
+// `usuarios/{uid}.fcmTokens` (ver `src/services/pushNotifications.js`).
+// Estes triggers leem os pedidos em `aprovacoesRelatorio` e enviam
+// o aviso SÓ para os membros daquela igreja:
+//   - pedido criado (pendente) → todos os fiscais da igreja;
+//   - parecer (aprovado/reprovado) → quem pediu + os admins da
+//     igreja, exceto quem deu o parecer.
+// A busca é sempre `membros where igrejaId == <a igreja do pedido>`
+// — nenhum membro de outra igreja entra na lista, por construção.
+// Tokens inválidos (aparelho desinstalado, token expirado) são
+// removidos do documento do usuário, para a lista não acumular
+// tokens mortos.
+
+// Lista os membros de uma igreja com um dos papéis informados.
+// Devolve [{ uid, email, nome }] sem repetir uid (um usuário pode
+// ter mais de um documento de membro na mesma igreja).
+async function buscarMembrosPorPapel(igrejaId, papeis) {
+  const snap = await db
+    .collection("membros")
+    .where("igrejaId", "==", String(igrejaId))
+    .get();
+  const porUid = new Map();
+  snap.forEach((d) => {
+    const dados = d.data() || {};
+    const papel = dados.papel === "leitura" ? "fiscal" : dados.papel;
+    if (!papeis.includes(papel)) return;
+    const uid = String(dados.uid || "");
+    if (!uid || porUid.has(uid)) return;
+    porUid.set(uid, {
+      uid,
+      email: String(dados.email || ""),
+      nome: nomeDoMembro(dados, dados.email),
+    });
+  });
+  return Array.from(porUid.values());
+}
+
+// Lê os tokens FCM dos usuários informados (`usuarios/{uid}`).
+// Devolve [{ uid, token }] — um usuário pode ter vários aparelhos.
+async function buscarTokensDeUsuarios(uids) {
+  const pares = [];
+  for (const uid of uids) {
+    try {
+      const snap = await db.collection("usuarios").doc(String(uid)).get();
+      if (!snap.exists) continue;
+      const tokens = snap.data()?.fcmTokens;
+      if (!Array.isArray(tokens)) continue;
+      tokens.forEach((t) => {
+        if (typeof t === "string" && t.length > 0) {
+          pares.push({ uid: String(uid), token: t });
+        }
+      });
+    } catch (e) {
+      console.log(`Push: não foi possível ler tokens de ${uid}:`, e);
+    }
+  }
+  return pares;
+}
+
+// Envia a notificação para os tokens informados e remove do
+// documento do usuário os tokens que o FCM diz que não existem
+// mais (aparelho desinstalado ou token expirado).
+async function enviarPushAprovacao({ paresToken, title, body, data }) {
+  if (!paresToken || paresToken.length === 0) {
+    console.log("Push aprovação: ninguém com token para avisar.");
+    return;
+  }
+
+  const messages = paresToken.map(({ token }) => ({
+    token,
+    notification: { title, body },
+    data: {
+      tipo: "aprovacao_relatorio",
+      aprovacaoId: String(data?.aprovacaoId || ""),
+      igrejaId: String(data?.igrejaId || ""),
+      status: String(data?.status || ""),
+    },
+  }));
+
+  let resposta;
+  try {
+    resposta = await admin.messaging().sendEach(messages);
+  } catch (e) {
+    console.error("Push aprovação: erro ao enviar:", e);
+    return;
+  }
+
+  const invalidos = [];
+  (resposta?.responses || []).forEach((r, i) => {
+    if (r.success) return;
+    const codigo = r.error?.code || "";
+    if (
+      codigo === "messaging/invalid-registration-token" ||
+      codigo === "messaging/registration-token-not-registered"
+    ) {
+      invalidos.push(paresToken[i]);
+    } else {
+      console.log(
+        `Push aprovação: falha ao enviar para ${paresToken[i]?.uid}:`,
+        codigo,
+        r.error?.message || ""
+      );
+    }
+  });
+
+  // Remove os tokens mortos (um por usuário, sem apagar os válidos
+  // dos outros aparelhos do mesmo usuário).
+  for (const { uid, token } of invalidos) {
+    try {
+      await db
+        .collection("usuarios")
+        .doc(uid)
+        .update({
+          fcmTokens: admin.firestore.FieldValue.arrayRemove(token),
+        });
+      console.log(`Push aprovação: token inválido removido de ${uid}.`);
+    } catch (e) {
+      console.log(`Push aprovação: não foi possível remover token de ${uid}:`, e);
+    }
+  }
+
+  console.log(
+    `Push aprovação: ${resposta?.successCount || 0}/${messages.length} enviado(s).`
+  );
+}
+
+// Pedido criado → avisa os fiscais da igreja.
+exports.notificarPedidoAprovacao = onDocumentCreated(
+  "aprovacoesRelatorio/{aprovacaoId}",
+  async (event) => {
+    try {
+      const snap = event.data;
+      if (!snap) return;
+      const pedido = snap.data() || {};
+      if (pedido.status !== "pendente") return;
+
+      const igrejaId = String(pedido.igrejaId || "");
+      if (!igrejaId) return;
+      const aprovacaoId = String(event.params?.aprovacaoId || snap.id || "");
+
+      const fiscais = await buscarMembrosPorPapel(igrejaId, ["fiscal"]);
+      if (fiscais.length === 0) {
+        console.log(
+          `Push aprovação: pedido ${aprovacaoId} sem fiscal na igreja ${igrejaId} — ninguém para avisar.`
+        );
+        return;
+      }
+
+      const paresToken = await buscarTokensDeUsuarios(
+        fiscais.map((f) => f.uid)
+      );
+
+      await enviarPushAprovacao({
+        paresToken,
+        title: "Novo pedido de aprovação",
+        body: `Relatório de ${formatarMesesTexto(pedido.meses)} aguardando parecer do Conselho Fiscal.`,
+        data: { aprovacaoId, igrejaId, status: "pendente" },
+      });
+    } catch (e) {
+      // O trigger nunca pode quebrar o pedido: o pedido já foi
+      // criado; se o push falhar, só registra e segue (a tela mostra
+      // o pedido em tempo real mesmo sem a notificação).
+      console.error("Push aprovação (pedido criado):", e);
+    }
+  }
+);
+
+// Parecer dado → avisa quem pediu e os admins da igreja (exceto
+// quem deu o parecer).
+exports.notificarRespostaAprovacao = onDocumentUpdated(
+  "aprovacoesRelatorio/{aprovacaoId}",
+  async (event) => {
+    try {
+      const antes = event.data?.before?.data() || {};
+      const depois = event.data?.after?.data() || {};
+      if (antes.status === depois.status) return;
+      if (depois.status !== "aprovado" && depois.status !== "reprovado") {
+        return;
+      }
+
+      const igrejaId = String(depois.igrejaId || "");
+      if (!igrejaId) return;
+      const aprovacaoId = String(
+        event.params?.aprovacaoId || event.data?.after?.id || ""
+      );
+      const mesesTexto = formatarMesesTexto(depois.meses);
+
+      const responsavelUid =
+        depois.status === "aprovado"
+          ? String(depois.aprovadoPor || "")
+          : String(depois.reprovadoPor || "");
+      const nomeFiscal =
+        depois.status === "aprovado"
+          ? String(depois.aprovadoPorNome || "o Conselheiro Fiscal")
+          : String(depois.reprovadoPorNome || "o Conselheiro Fiscal");
+
+      const title =
+        depois.status === "aprovado"
+          ? "Relatório aprovado"
+          : "Relatório não aprovado";
+      const body =
+        depois.status === "aprovado"
+          ? `${nomeFiscal} aprovou o relatório de ${mesesTexto}.`
+          : `${nomeFiscal}: ${String(depois.motivoReprovacao || "")}.`;
+
+      // Quem pediu + admins da igreja, sem repetir e sem quem deu o
+      // parecer (o fiscal já sabe o que respondeu).
+      const admins = await buscarMembrosPorPapel(igrejaId, ["admin"]);
+      const uids = new Set(admins.map((a) => a.uid));
+      if (depois.criadoPor) uids.add(String(depois.criadoPor));
+      uids.delete(responsavelUid);
+      if (uids.size === 0) return;
+
+      const paresToken = await buscarTokensDeUsuarios(Array.from(uids));
+
+      await enviarPushAprovacao({
+        paresToken,
+        title,
+        body,
+        data: { aprovacaoId, igrejaId, status: depois.status },
+      });
+    } catch (e) {
+      // Mesmo que acima: o parecer já foi gravado; se o push
+      // falhar, só registra e segue.
+      console.error("Push aprovação (parecer):", e);
+    }
+  }
+);
 
 // COMPARTILHAMENTO DE RELATÓRIO POR QR — visualização pública
 // -----------------------------------------------------------

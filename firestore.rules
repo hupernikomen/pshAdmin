@@ -310,6 +310,31 @@ service cloud.firestore {
           || resource.data.criadoPor == request.auth.uid);
     }
 
+    // APROVAÇÃO DE RELATÓRIO PELO CONSELHO FISCAL (29 Dez 2026) —
+    // NOVO: pedidos de aprovação (`aprovacoesRelatorio`). O documento
+    // é criado e atualizado SÓ pelo servidor (funções
+    // `pedirAprovacaoRelatorio` e `responderAprovacaoRelatorio`, em
+    // `functions/index.js`): as regras não conseguem provar o papel
+    // de fiscal — os documentos de membro têm IDs automáticos, então
+    // não há como procurar "o membro deste usuário nesta igreja".
+    // Por isso `create` e `update` são negados a clientes, igual ao
+    // `update: if false` das partilhas. Leitura para autenticados
+    // (a tela de Relatórios escuta os pedidos em tempo real).
+    // Exclusão: só quem criou o pedido (cancelamento de um pedido
+    // pendente — o arquivo no Storage é apagado junto pelo app) ou
+    // o criador da igreja. O PDF aprovado (`relatorios/*.pdf`) fica
+    // guardado para sempre e nunca é apagado por esta regra — só o
+    // cancelamento do pedido apaga o arquivo dele.
+    match /aprovacoesRelatorio/{aprovacaoId} {
+      allow get, list: if isAuthenticated();
+
+      allow create, update: if false;
+
+      allow delete: if isAuthenticated()
+        && (isCriadorDaIgreja(resource.data.igrejaId)
+          || resource.data.criadoPor == request.auth.uid);
+    }
+
     // Validação do QR Code na tela de login / entrada convidado
     match /acessosQr/{qrId} {
       allow get: if true;
@@ -469,11 +494,29 @@ service cloud.firestore {
     // para o prefixo do e-mail (o erro é engolido pelo try/catch, sem
     // quebrar o app, mas a informação some). O perfil aqui só tem
     // nome/e-mail, que os membros já veem na lista de `membros`.
-    // Nenhuma escrita no app: criar/atualizar/apagar negado — ninguém
-    // forja o perfil de outro usuário.
+    //
+    // APROVAÇÃO DE RELATÓRIO (29 Dez 2026) — exceção estreita: o
+    // próprio usuário pode criar/atualizar o PRÓPRIO documento, e
+    // só os campos `fcmTokens` (tokens de push do aparelho, com
+    // `arrayUnion`) e `atualizadoEm`. É assim que o app registra o
+    // token FCM (`src/services/pushNotifications.js`) para o
+    // servidor enviar os avisos da aprovação. Nenhum outro campo
+    // pode ser escrito pelo app — ninguém forja o perfil de outro
+    // usuário nem o token de outra pessoa (o `uid` do documento
+    // tem que ser o do token de autenticação).
     match /usuarios/{userId} {
       allow get, list: if isAuthenticated();
-      allow create, update, delete: if false;
+
+      allow create: if isAuthenticated()
+        && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly(['fcmTokens', 'atualizadoEm'])
+        && request.resource.data.fcmTokens is list;
+
+      allow update: if isAuthenticated()
+        && request.auth.uid == userId
+        && soMudaCampos(['fcmTokens', 'atualizadoEm']);
+
+      allow delete: if false;
     }
 
     // CORREÇÃO 10 — o catch-all do console foi REMOVIDO:
