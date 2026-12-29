@@ -107,7 +107,7 @@ function expenseValueInMonth(item, targetYear, targetMonth) {
 }
 
 export default function ExpenseProjection() {
-  const { colors, dark } = useTheme();
+  const { colors } = useTheme();
   const navigation = useNavigation();
   const { uid } = useAuth();
   const { showAlert } = useAppAlert();
@@ -129,14 +129,14 @@ export default function ExpenseProjection() {
 
   const { activeChurch, getChurchId, canEditFinances } = useChurch();
 
-  const brand = colors.brand || colors.primary;
+  const brand = colors.brand;
   const text = colors.text;
-  const muted = colors.muted || (dark ? "#9aa0a6" : "#888");
+  const muted = colors.muted;
   const card = colors.card;
   const bg = colors.background;
-  const surface = dark ? "#2a2a2a" : colors.neutral || "#f4f5f7";
-  const separator = colors.border || (dark ? "#333" : "#ececec");
-  const danger = colors.negative || "#C62828";
+  const surface = colors.neutral || "#f4f5f7";
+  const separator = colors.border;
+  const danger = colors.negative;
   const canEdit = !!canEditFinances?.();
 
   const today = useMemo(() => new Date(), []);
@@ -543,20 +543,14 @@ export default function ExpenseProjection() {
 
     const badgeColor =
       analysis.status === "saudavel"
-        ? dark
-          ? "#81C784"
-          : "#2E7D32"
+        ? "#2E7D32"
         : analysis.status === "apertado"
-        ? dark
-          ? "#FFB74D"
-          : "#EF6C00"
+        ? "#EF6C00"
         : danger;
 
     const balanceColor =
       analysis.estimatedEndOfMonthBalance < 0
         ? danger
-        : dark
-        ? "#81C784"
         : "#2E7D32";
 
     return (
@@ -619,7 +613,7 @@ export default function ExpenseProjection() {
                 variant="medium"
                 style={[
                   styles.detailValue,
-                  { color: dark ? "#81C784" : "#2E7D32" },
+                  { color: "#2E7D32" },
                 ]}
               >
                 + {formatCurrency(analysis.remainingAverageIncome)}
@@ -834,8 +828,8 @@ export default function ExpenseProjection() {
           return (
             <SwipeCard
               icon={Calendar}
-              iconColor={dark ? "#FFB74D" : "#EF6C00"}
-              tint={dark ? "#3D2E1A" : "#FFF3E0"}
+              iconColor="#EF6C00"
+              tint="#FFF3E0"
               title={item.descricao || "Gasto previsto"}
               subtitle={subtitle}
               value={formatCurrency(monthAmount || Number(item.valor) || 0)}

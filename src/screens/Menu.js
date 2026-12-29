@@ -33,7 +33,7 @@ const ROLE_LABELS = {
 };
 
 export default function MenuScreen() {
-  const { colors, dark } = useTheme();
+  const { colors } = useTheme();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const { user, logout } = useAuth();
@@ -67,12 +67,12 @@ export default function MenuScreen() {
   const showRemoveAds =
     !!activeChurch && !APP_CONFIG.hasAdsRemoved(activeChurch);
 
-  const principal = colors.brand || colors.primary || "#65C556";
+  const principal = colors.brand;
   const text = colors.text;
-  const muted = colors.muted || (dark ? "#9aa0a6" : "#888");
-  const placeholder = colors.muted || (dark ? "#666" : "#bbb");
+  const muted = colors.muted;
+  const placeholder = colors.muted;
   const bg = colors.background;
-  const border = colors.border || (dark ? "#333" : "#ececec");
+  const border = colors.border;
 
   useEffect(() => {
     navigation.setOptions({

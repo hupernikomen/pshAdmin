@@ -58,8 +58,7 @@ export const STATUS_APROVACAO = {
   REPROVADO: "reprovado",
 };
 
-// Formata a chave "AAAA-MM" como "MM/AAAA" para exibição (mesmo
-// formato do `formatMonthKey` da tela de Relatórios).
+// Formata a chave "AAAA-MM" como "MM/AAAA" para exibição.
 export function formatarMesAprovacao(key) {
   if (typeof key !== "string" || key.length !== 7) return key || "";
   return `${key.slice(5, 7)}/${key.slice(0, 4)}`;
@@ -69,15 +68,6 @@ export function formatarMesAprovacao(key) {
 export function formatarMesesAprovacao(meses) {
   if (!Array.isArray(meses) || meses.length === 0) return "";
   return [...meses].sort().map(formatarMesAprovacao).join(", ");
-}
-
-// Verdadeiro quando os dois arrays têm exatamente os mesmos meses
-// (mesma quantidade, mesmos valores — a ordem não importa).
-export function mesmoConjuntoDeMeses(a, b) {
-  if (!Array.isArray(a) || !Array.isArray(b)) return false;
-  if (a.length !== b.length) return false;
-  const conjuntoB = new Set(b);
-  return a.every((m) => conjuntoB.has(m));
 }
 
 // Meses "AAAA-MM" válidos (1 a 12, formato exato). O servidor valida
@@ -100,7 +90,7 @@ function paraMs(valor) {
 
 // Normaliza um documento de `aprovacoesRelatorio` para o formato
 // usado pela tela (timestamps sempre em ms, campos sempre presentes).
-export function normalizarAprovacao(docSnap) {
+function normalizarAprovacao(docSnap) {
   const data = docSnap.data() || {};
   return {
     aprovacaoId: docSnap.id,

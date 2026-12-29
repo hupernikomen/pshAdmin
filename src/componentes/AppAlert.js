@@ -4,15 +4,15 @@ import { useAppAlert } from "../context/AlertContext";
 
 export default function AppAlert() {
   const { config, hideAlert } = useAppAlert();
-  const { colors, dark } = useTheme();
+  const { colors } = useTheme();
 
   if (!config) return null;
 
-  const brand = colors.brand || colors.primary || "#65C556";
-  const text = colors.text || "#1f2933";
-  const muted = colors.muted || "#888";
-  const card = colors.card || (dark ? "#1e1e1e" : "#fff");
-  const line = colors.border || "#ececec";
+  const brand = colors.brand;
+  const text = colors.text;
+  const muted = colors.muted;
+  const card = colors.card;
+  const line = colors.border;
 
   const buttons = config.buttons || [{ text: "OK" }];
   const vertical = buttons.length > 2;

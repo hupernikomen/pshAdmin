@@ -36,7 +36,7 @@ export default function PixPaymentScreen({ route }) {
 
   const { activeChurch } = useChurch();
   const { showAlert } = useAppAlert();
-  const { colors, dark } = useTheme();
+  const { colors } = useTheme();
   const navigation = useNavigation();
 
   const [paymentStatus, setPaymentStatus] = useState(
@@ -59,8 +59,8 @@ export default function PixPaymentScreen({ route }) {
     };
   }, []);
 
-  const principal = colors.brand || colors.primary || "#65C556";
-  const muted = colors.muted || (dark ? "#9aa0a6" : "#888");
+  const principal = colors.brand;
+  const muted = colors.muted;
   const card = colors.card;
   const bg = colors.background;
 

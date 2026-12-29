@@ -61,19 +61,19 @@ export default function Tithes() {
       ? churchPrivacy.ocultarNomesLeitores
       : !!prefHideNamesFromFiscal;
 
-  const { colors, dark } = useTheme();
+  const { colors } = useTheme();
   const now = new Date();
   const [month, setMonth] = useState(now.getMonth());
   const [year, setYear] = useState(now.getFullYear());
   const [refreshing, setRefreshing] = useState(false);
 
-  const principal = colors.brand || colors.primary;
+  const principal = colors.brand;
   const text = colors.text;
-  const muted = colors.muted || (dark ? "#9aa0a6" : "#888");
+  const muted = colors.muted;
   const card = colors.card;
   const bg = colors.background;
-  const tint = dark ? "#1A2A3D" : "#E3F2FD";
-  const iconColor = dark ? "#64B5F6" : "#1565C0";
+  const tint = "#E3F2FD";
+  const iconColor = "#1565C0";
 
   const isFiscal = activeChurch?.papel === "fiscal";
 
@@ -139,7 +139,7 @@ export default function Tithes() {
                 styles.totalWrap,
                 {
                   borderTopColor:
-                    colors.border || (dark ? "#333" : "#ececec"),
+                    colors.border,
                 },
               ]}
             >

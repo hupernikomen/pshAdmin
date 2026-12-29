@@ -21,7 +21,7 @@
  * com outra ordem de operações).
  */
 
-export function removeAccents(v) {
+function removeAccents(v) {
   return String(v ?? "")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "");

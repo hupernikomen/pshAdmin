@@ -3,7 +3,7 @@ import notifee, { TriggerType, RepeatFrequency } from '@notifee/react-native';
 import { NOTIFICATIONS_CONFIG } from '../constants/notificationsConfig';
 
 // Solicitar permissão de notificação
-export async function requestNotificationPermission() {
+async function requestNotificationPermission() {
   try {
     const settings = await notifee.requestPermission();
     return settings.authorizationStatus >= 1;

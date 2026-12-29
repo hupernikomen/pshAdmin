@@ -8,13 +8,13 @@
 import {
   realizedIncomeUntil,
   realizedExpenseUntil,
-} from "../utils/financial";
+} from "../domain/balanceRules";
 
-export function startOfMonthTs(month, year) {
+function startOfMonthTs(month, year) {
   return new Date(year, month, 1, 0, 0, 0, 0).getTime();
 }
 
-export function endOfMonthTs(month, year) {
+function endOfMonthTs(month, year) {
   return new Date(year, month + 1, 0, 23, 59, 59, 999).getTime();
 }
 

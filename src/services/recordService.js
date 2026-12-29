@@ -140,7 +140,7 @@ export async function saveImageToStorage(uri, churchId) {
 // CORREÇÃO 31 — movida de src/screens/Registro.js: é pura (só
 // calcula o próximo vencimento a partir do dia e da data-base) e era
 // usada só por `settleLinkedSource`, que também veio para cá.
-export function calculateNextFixedDueDate(dueDay, baseDateTimestamp = Date.now()) {
+function calculateNextFixedDueDate(dueDay, baseDateTimestamp = Date.now()) {
   const day = Math.max(1, Math.min(31, Number(dueDay) || 10));
   const base = new Date(Number(baseDateTimestamp) || Date.now());
   const nextMonth = new Date(base.getFullYear(), base.getMonth() + 1, 1);

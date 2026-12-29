@@ -31,12 +31,12 @@ export default function SwitchChurch() {
   const { userChurches, activeChurch, selectChurch } = useChurch();
 
   const navigation = useNavigation();
-  const { colors, dark } = useTheme();
+  const { colors } = useTheme();
   const insets = useSafeAreaInsets();
 
-  const brand = colors.brand || colors.primary;
+  const brand = colors.brand;
   const text = colors.text;
-  const muted = colors.muted || (dark ? "#9aa0a6" : "#888");
+  const muted = colors.muted;
   const card = colors.card;
   const bg = colors.background;
 
@@ -75,7 +75,7 @@ export default function SwitchChurch() {
                 styles.itemCard,
                 {
                   backgroundColor: card,
-                  borderColor: active ? brand : dark ? "#262626" : "#E5E7EB",
+                  borderColor: active ? brand : "#E5E7EB",
                 },
               ]}
               onPress={() => handleSelect(item.igrejaId || item.id)}

@@ -64,7 +64,7 @@ const AppPicker = forwardRef(function AppPicker(
   },
   ref
 ) {
-  const { colors, dark } = useTheme();
+  const { colors } = useTheme();
   const [open, setOpen] = useState(false);
   // Posição do campo na tela, medida na hora de abrir: é ela que
   // anchor a telinha flutuante.
@@ -104,12 +104,12 @@ const AppPicker = forwardRef(function AppPicker(
     [openModal, closeModal]
   );
 
-  const brand = colors.brand || colors.primary;
+  const brand = colors.brand;
   const text = colors.text;
-  const muted = colors.muted || (dark ? "#9aa0a6" : "#adb0b6ff");
+  const muted = colors.muted;
   const card = colors.card;
-  const defaultPlaceholder = dark ? "#656565ff" : "#b7babcff";
-  const separator = dark ? "#3a3a3a" : "#ececec";
+  const defaultPlaceholder = "#b7babcff";
+  const separator = "#ececec";
 
   const selectedOption = useMemo(
     () => options.find((opt) => opt.value === value) || null,

@@ -101,7 +101,7 @@ function formatValueForInput(rawValue) {
 }
 
 export default function NewRecord() {
-  const { colors, dark } = useTheme();
+  const { colors } = useTheme();
   const navigation = useNavigation();
   const route = useRoute();
   const scrollViewRef = useRef(null);
@@ -130,13 +130,13 @@ export default function NewRecord() {
   const { showAlert } = useAppAlert();
   const { uid } = useAuth();
 
-  const brand = colors.brand || colors.primary;
+  const brand = colors.brand;
   const text = colors.text;
-  const muted = colors.muted || (dark ? "#9aa0a6" : "#adb0b6ff");
+  const muted = colors.muted;
   const card = colors.card;
   const bg = colors.background;
-  const placeholder = dark ? "#656565ff" : "#b7babcff";
-  const danger = colors.negative || "#C62828";
+  const placeholder = "#b7babcff";
+  const danger = colors.negative;
 
   const [movementType, setMovementType] = useState(null);
   const [type, setType] = useState(null);
