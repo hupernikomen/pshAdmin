@@ -43,7 +43,7 @@ export const ADS_CONFIG = {
   // Posicionamento no Histórico: primeiro anúncio após este item
   // (3º item da lista) e depois a cada AD_INTERVAL itens.
   FIRST_AD_AFTER_ITEM: 3,
-  AD_INTERVAL: 7,
+  AD_INTERVAL: 9,
 };
 
 // Verdadeiro só quando o Wilson já preencheu um ID de banner real.

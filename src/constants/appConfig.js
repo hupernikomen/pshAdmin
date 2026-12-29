@@ -61,8 +61,8 @@ export const PAYMENT_BACKEND_URL = "https://mercadopagopagamentos-3k7ecdoztq-uc.
 // configurado no servidor." — o resto do app continua normal.
 // As URLs seguem o mesmo formato das outras funções do projeto
 // (ex.: `https://excluirigreja-3k7ecdoztq-uc.a.run.app`).
-export const REPORT_APPROVAL_REQUEST_BACKEND_URL = "";
-export const REPORT_APPROVAL_RESPOND_BACKEND_URL = "";
+export const REPORT_APPROVAL_REQUEST_BACKEND_URL = "https://us-central1-psh-admin-8c0f7.cloudfunctions.net/pedirAprovacaoRelatorio";
+export const REPORT_APPROVAL_RESPOND_BACKEND_URL = "https://us-central1-psh-admin-8c0f7.cloudfunctions.net/responderAprovacaoRelatorio";
 
 export const APP_CONFIG = {
   // Preço do pagamento único para remover os anúncios para sempre
