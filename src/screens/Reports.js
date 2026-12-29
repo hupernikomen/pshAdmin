@@ -286,11 +286,16 @@ export default function Reports() {
     [approvals]
   );
 
-  // O que o card "Aprovações" mostra para cada papel: o fiscal só vê
-  // os pendentes (é o que ele precisa responder); tesoureiro e admin
-  // veem todos os pedidos, com o status de cada um. Quando não há
-  // nada para aquele papel, o card some.
-  const visibleApprovals = isFiscal ? pendingApprovals : approvals;
+  // O que o card "Aprovações" mostra: só o que ainda precisa de
+  // ação — pendentes (aguardando parecer) e reprovados (para corrigir
+  // e reenviar). Os aprovados não aparecem aqui: o relatório já foi
+  // aprovado e o PDF fica guardado; depois eles ganham um lugar
+  // próprio. O fiscal só vê os pendentes.
+  const visibleApprovals = isFiscal
+    ? pendingApprovals
+    : (approvals || []).filter(
+        (a) => a.status !== STATUS_APROVACAO.APROVADO
+      );
 
   // Botão "Pedir aprovação": habilitado só com meses selecionados e
   // sem nenhum mês já aprovado ou pendente na seleção. Textos curtos
