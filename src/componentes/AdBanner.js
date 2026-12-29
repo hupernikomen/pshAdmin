@@ -22,6 +22,7 @@
 //   nesse caso o pedido é refeito uma única vez com a nova largura.
 import { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
+import { useTheme } from "@react-navigation/native";
 import {
   BannerAd,
   BannerAdSize,
@@ -43,10 +44,24 @@ const AD_MIN_HEIGHT = 50;
 const AD_MAX_HEIGHT = 250;
 
 export default function AdBanner() {
+  const { colors } = useTheme();
   const [failed, setFailed] = useState(false);
   // Largura real da linha, em dp, medida no primeiro layout.
   // 0 = ainda não medida.
   const [measuredWidth, setMeasuredWidth] = useState(0);
+
+  // O anúncio vive num card com o mesmo formato dos cards de
+  // movimento (SwipeCard): fundo do tema, cantos 21, respiro
+  // interno. A largura do anúncio é medida NA VIEW INTERNA (depois
+  // do padding do card), para o AdMob pedir exatamente a largura
+  // que o anúncio tem — o card nunca corta o anúncio.
+  const cardStyle = {
+    backgroundColor: colors.card || "#ffffff",
+    borderRadius: 21,
+    paddingHorizontal: 12,
+    paddingVertical: 14,
+    overflow: "hidden",
+  };
 
   // Inicia o SDK do AdMob SÓ quando há um ID real configurado.
   // A inicialização automática na abertura do app está desligada no
@@ -72,29 +87,34 @@ export default function AdBanner() {
 
   if (!isAdUnitConfigured() || failed) return null;
 
-  // Sem largura medida ainda: só o espaço reservado, sem BannerAd.
+  // Sem largura medida ainda: o card já aparece com o espaço
+  // reservado, sem BannerAd.
   if (measuredWidth <= 0) {
     return (
-      <View
-        onLayout={handleLayout}
-        style={{ minHeight: AD_MIN_HEIGHT }}
-      />
+      <View style={cardStyle}>
+        <View
+          onLayout={handleLayout}
+          style={{ minHeight: AD_MIN_HEIGHT }}
+        />
+      </View>
     );
   }
 
   return (
-    <View
-      onLayout={handleLayout}
-      style={{ minHeight: AD_MIN_HEIGHT }}
-    >
-      <BannerAd
-        unitId={ADS_CONFIG.BANNER_UNIT_ID}
-        size={BannerAdSize.INLINE_ADAPTIVE_BANNER}
-        width={measuredWidth}
-        maxHeight={AD_MAX_HEIGHT}
-        requestOptions={{ requestNonPersonalizedAdsOnly: true }}
-        onAdFailedToLoad={() => setFailed(true)}
-      />
+    <View style={cardStyle}>
+      <View
+        onLayout={handleLayout}
+        style={{ minHeight: AD_MIN_HEIGHT }}
+      >
+        <BannerAd
+          unitId={ADS_CONFIG.BANNER_UNIT_ID}
+          size={BannerAdSize.INLINE_ADAPTIVE_BANNER}
+          width={measuredWidth}
+          maxHeight={AD_MAX_HEIGHT}
+          requestOptions={{ requestNonPersonalizedAdsOnly: true }}
+          onAdFailedToLoad={() => setFailed(true)}
+        />
+      </View>
     </View>
   );
 }
