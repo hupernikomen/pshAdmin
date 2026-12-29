@@ -1,64 +1,42 @@
 import { View, TouchableOpacity, StyleSheet } from "react-native";
 import { useTheme } from "@react-navigation/native";
-import { FileText, LinkInterlocked, QrCode } from "lucide-react-native";
+import { FileText, QrCode } from "lucide-react-native";
 import AppText from "./AppText";
 
-// Barra de ações do relatório (Link / QR Code / Visualizar) — isolada
-// da tela de Reports para reaproveitar em outros lugares se preciso.
-// Mesmo comportamento de antes: Link e QR Code criam uma partilha
-// (guarda de 1 link ativo, explicada pelo alerta ao tocar) e ficam
-// apagados quando já há um link ativo; o Visualizar gera o PDF e abre
-// direto, sem criar partilha e sem consumir a vaga do 1 link.
+// Barra de ações do relatório (QR Code / Visualizar) — isolada da
+// tela de Reports para reaproveitar em outros lugares se preciso.
+// Mesmo comportamento de antes: o QR Code cria uma partilha (guarda
+// de 1 link ativo, explicada pelo alerta ao tocar) e fica apagado
+// quando já há um link ativo; o Visualizar gera o PDF e abre direto,
+// sem criar partilha e sem consumir a vaga do 1 link.
+// O botão Link foi removido (29 Dez 2026, a pedido do Wilson): o
+// link continua existindo — é o mesmo URL do QR Code — e continua
+// copiável no modal do QR e na lista de exibições ativas.
 export default function ReportActions({
   generating = false,
   hasActiveShare = false,
   statusMessage = "",
-  onShareLink,
   onShareQr,
   onPreview,
 }) {
   const { colors } = useTheme();
   const card = colors.card;
   const hair = colors.border;
-  const brand = colors.brand || colors.primary;
   const text = colors.text;
 
   return (
     <>
-      {/* Barra agrupada: Link, QR Code e Visualizar — mesma fileira,
-          3 células iguais, ícone acima do rótulo. Link e QR Code
-          ficam apagados quando já há um link ativo (ainda clicáveis,
-          para o alerta explicar a guarda de 1 link); o Visualizar
-          não cria partilha e fica sempre normal. */}
+      {/* Barra agrupada: QR Code e Visualizar — mesma fileira, 2
+          células iguais, ícone acima do rótulo. O QR Code fica
+          apagado quando já há um link ativo (ainda clicável, para o
+          alerta explicar a guarda de 1 link); o Visualizar não cria
+          partilha e fica sempre normal. */}
       <View
         style={[
           styles.actionsBar,
           { backgroundColor: card, borderColor: hair },
         ]}
       >
-        <TouchableOpacity
-          style={[
-            styles.actionCell,
-            (generating || hasActiveShare) && { opacity: 0.45 },
-          ]}
-          onPress={onShareLink}
-          disabled={generating}
-          activeOpacity={0.7}
-          accessibilityLabel="Compartilhar por link"
-        >
-          <LinkInterlocked size={22} color={brand} strokeWidth={1.75} />
-          {/* <AppText
-            variant="medium"
-            style={[styles.actionLabel, { color: brand }]}
-          >
-            Link
-          </AppText> */}
-        </TouchableOpacity>
-
-        <View
-          style={[styles.actionsDivider, { backgroundColor: hair }]}
-        />
-
         <TouchableOpacity
           style={[
             styles.actionCell,
@@ -116,7 +94,7 @@ export default function ReportActions({
 }
 
 const styles = StyleSheet.create({
-  // Barra agrupada de ações (Link / QR Code / Visualizar): um cartão
+  // Barra agrupada de ações (QR Code / Visualizar): um cartão
   // dentro do bloco, 3 células iguais, ícone acima do rótulo, divisores
   // finos entre as células. O fundo é o mesmo `card` do bloco — a borda
   // fina (cor do tema) é o que delimita o grupo.

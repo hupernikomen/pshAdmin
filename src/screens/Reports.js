@@ -523,11 +523,6 @@ export default function Reports() {
     }
   }
 
-  async function onShareLink() {
-    const newShare = await generateShare();
-    if (newShare) copyLink(newShare.url);
-  }
-
   async function onShareQr() {
     const newShare = await generateShare();
     if (newShare) setQrModal({ url: newShare.url, meses: newShare.meses || [] });
@@ -872,7 +867,6 @@ export default function Reports() {
                 ? "Já há um link ativo. Exclua-o abaixo para gerar outro."
                 : ""
             }
-            onShareLink={onShareLink}
             onShareQr={onShareQr}
             onPreview={onPreview}
           />
@@ -1467,7 +1461,7 @@ const styles = StyleSheet.create({
     marginTop: 10,
   },
   // Botão "Pedir aprovação do Conselho Fiscal": largura total, abaixo
-  // da barra Link / QR Code / Visualizar, separado por divisor. Só
+  // da barra QR Code / Visualizar, separado por divisor. Só
   // tesoureiro e admin veem.
   requestDivider: {
     height: StyleSheet.hairlineWidth,
