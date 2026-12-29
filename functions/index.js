@@ -320,6 +320,37 @@ async function chamadorEhAdminDaIgreja(uid, igrejaId) {
   return snap.docs[0].data()?.papel === "admin";
 }
 
+// Extrai e valida o ID token do Firebase do header Authorization.
+// Devolve o uid do chamador, ou null quando não há token ou ele é inválido.
+// Mesmo padrão do `excluirIgreja` (abaixo).
+async function autenticarChamador(req) {
+  const authHeader = String(req.headers.authorization || "");
+  const token = authHeader.startsWith("Bearer ")
+    ? authHeader.slice("Bearer ".length).trim()
+    : "";
+  if (!token) return null;
+  try {
+    const decodificado = await admin.auth().verifyIdToken(token);
+    return decodificado?.uid || null;
+  } catch (error) {
+    console.warn("autenticarChamador: token inválido.", error?.message || error);
+    return null;
+  }
+}
+
+// Verdadeiro quando o usuário é membro da igreja (qualquer papel).
+// Mesma consulta do `chamadorEhAdminDaIgreja`, sem exigir o papel admin.
+async function chamadorEhMembroDaIgreja(uid, igrejaId) {
+  if (!uid || !igrejaId) return false;
+  const snap = await db
+    .collection("membros")
+    .where("igrejaId", "==", String(igrejaId))
+    .where("uid", "==", String(uid))
+    .limit(1)
+    .get();
+  return !snap.empty;
+}
+
 // Valida a assinatura do Mercado Pago.
 // O header vem como: x-signature: ts=...,v1=<hmac hex>
 // O manifesto assinado é: id:{data.id};request-id:{x-request-id};ts:{ts};
@@ -373,7 +404,7 @@ exports.mercadoPagoPagamentos = onRequest(
   async (req, res) => {
     // CORS simples para a chamada não falhar se um dia vier do navegador.
     res.set("Access-Control-Allow-Origin", "*");
-    res.set("Access-Control-Allow-Headers", "Content-Type");
+    res.set("Access-Control-Allow-Headers", "Content-Type, Authorization");
     res.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
     if (req.method === "OPTIONS") {
       return res.status(204).send("");
@@ -392,14 +423,22 @@ exports.mercadoPagoPagamentos = onRequest(
       .replace(/\/+$/, "");
 
     if (req.method === "POST" && caminho === "/criar-pix") {
-      return criarPagamentoPix(req, res, token);
+      const uid = await autenticarChamador(req);
+      if (!uid) {
+        return res.status(401).json({ erro: "Não autenticado." });
+      }
+      return criarPagamentoPix(req, res, token, uid);
     }
 
     if (req.method === "GET" && caminho.startsWith("/status-pix/")) {
       const paymentId = decodeURIComponent(
         caminho.replace("/status-pix/", "")
       );
-      return consultarStatusPix(res, token, paymentId);
+      const uid = await autenticarChamador(req);
+      if (!uid) {
+        return res.status(401).json({ erro: "Não autenticado." });
+      }
+      return consultarStatusPix(res, token, paymentId, uid);
     }
 
     return res.status(404).json({ erro: "Rota não encontrada." });
@@ -410,7 +449,7 @@ exports.mercadoPagoPagamentos = onRequest(
 // Corpo aceito (o que o app envia): transaction_amount, description, email,
 // external_reference (id da igreja) e metadata { igreja_id, plano }.
 // O valor e os dias são definidos pelo SERVIDOR; o que vem do app é ignorado.
-async function criarPagamentoPix(req, res, token) {
+async function criarPagamentoPix(req, res, token, uid) {
   const corpo = req.body || {};
   const plano = corpo?.metadata?.plano || corpo?.plano || "REMOVER_ANUNCIOS";
   const igrejaId =
@@ -436,6 +475,16 @@ async function criarPagamentoPix(req, res, token) {
 
   if (!igrejaId) {
     return res.status(400).json({ erro: "Igreja não identificada." });
+  }
+
+  // Só um membro da igreja pode criar o Pix para ela. Sem isso, qualquer
+  // pessoa com a URL pública do endpoint gerava Pix em massa, para
+  // qualquer igreja (a URL está no repositório, em appConfig.js).
+  if (!(await chamadorEhMembroDaIgreja(uid, igrejaId))) {
+    console.warn(
+      `criar-pix: usuário ${uid} não é membro da igreja ${igrejaId}.`
+    );
+    return res.status(403).json({ erro: "Você não é membro desta igreja." });
   }
 
   if (
@@ -510,7 +559,7 @@ async function criarPagamentoPix(req, res, token) {
 
 // GET /status-pix/:paymentId — consulta o status real do pagamento.
 // Resposta: { status, aprovado } — o formato que o app já espera.
-async function consultarStatusPix(res, token, paymentId) {
+async function consultarStatusPix(res, token, paymentId, uid) {
   if (!paymentId) {
     return res.status(200).json({ status: "not_found", aprovado: false });
   }
@@ -535,6 +584,16 @@ async function consultarStatusPix(res, token, paymentId) {
     if (!response.ok) {
       console.error("Erro ao consultar pagamento no Mercado Pago:", data);
       return res.status(200).json({ status: "error", aprovado: false });
+    }
+
+    // Só um membro da igreja do pagamento pode consultar o status.
+    // A igreja é o external_reference que o /criar-pix gravou no pagamento.
+    const igrejaId = String(data.external_reference || "").trim();
+    if (!igrejaId || !(await chamadorEhMembroDaIgreja(uid, igrejaId))) {
+      console.warn(
+        `status-pix: usuário ${uid} não é membro da igreja do pagamento ${paymentId}.`
+      );
+      return res.status(403).json({ status: "forbidden", aprovado: false });
     }
 
     return res.status(200).json({
