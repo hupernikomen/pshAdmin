@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   View,
   ScrollView,
@@ -7,11 +7,20 @@ import {
   Modal,
   StyleSheet,
   ActivityIndicator,
+  TextInput,
 } from "react-native";
 
 import { useTheme, useFocusEffect } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Calendar, Copy, Trash } from "lucide-react-native";
+import {
+  Calendar,
+  Check,
+  Copy,
+  FileText,
+  Send,
+  Trash,
+  X,
+} from "lucide-react-native";
 import QRCode from "react-native-qrcode-svg";
 import { useAuth } from "../context/AuthContext";
 import { useAppAlert } from "../context/AlertContext";
@@ -39,12 +48,36 @@ import {
   listShares,
   deleteShare,
 } from "../services/sharedReportService";
+import {
+  abrirPdfAprovacao,
+  cancelarPedido,
+  formatarMesesAprovacao,
+  mesmoConjuntoDeMeses,
+  ouvirAprovacoes,
+  pedirAprovacao,
+  responderAprovacao,
+  STATUS_APROVACAO,
+} from "../services/aprovacaoRelatorioService";
+import { fetchChurchMembers } from "../services/membersService";
 import { MONTHS } from "../constants/months";
 
 // Formata a chave "AAAA-MM" como "MM/AAAA" para exibição.
 function formatMonthKey(key) {
   if (typeof key !== "string" || key.length !== 7) return key || "";
   return `${key.slice(5, 7)}/${key.slice(0, 4)}`;
+}
+
+// Formata um timestamp em ms como "DD/MM/AAAA HH:MM" (mesmo formato
+// usado na lista de exibições ativas).
+function formatDateTime(ms) {
+  if (!ms) return "agora mesmo";
+  return new Date(ms).toLocaleString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 function ReportHeader({ title = "Relatórios", paddingTop, text }) {
@@ -60,7 +93,7 @@ function ReportHeader({ title = "Relatórios", paddingTop, text }) {
 export default function Reports() {
   const { financeData, cashBoxes, financesReady, currencyFormatter } =
     useFinancial();
-  const { activeChurch } = useChurch();
+  const { activeChurch, canEditFinances } = useChurch();
   const { hideDonorNames } = usePreferences();
 
   const { showAlert } = useAppAlert();
@@ -78,6 +111,13 @@ export default function Reports() {
   const [shares, setShares] = useState([]);
   const [loadingList, setLoadingList] = useState(false);
   const [qrModal, setQrModal] = useState(null);
+  // Aprovação pelo Conselho Fiscal: pedidos da igreja ativa (tempo
+  // real), se a igreja tem fiscal, e o pedido que o fiscal está
+  // reprovando (modal do motivo).
+  const [approvals, setApprovals] = useState([]);
+  const [hasFiscal, setHasFiscal] = useState(false);
+  const [rejecting, setRejecting] = useState(null);
+  const [rejectReason, setRejectReason] = useState("");
 
   const brand = colors.brand || colors.primary || "#65C556";
   const muted = colors.muted || (dark ? "#8e959e" : "#9aa0a6");
@@ -89,6 +129,15 @@ export default function Reports() {
 
   const churchId = activeChurch?.id || null;
   const hasActiveShare = shares.length > 0;
+
+  // Papel de quem está olhando a tela. O fiscal só vê e responde os
+  // pedidos; quem pede a aprovação é o tesoureiro ou o admin (o
+  // mesmo `canEditFinances` que libera a edição financeira).
+  const isFiscal = activeChurch?.papel === "fiscal";
+  const canRequestApproval = canEditFinances
+    ? canEditFinances()
+    : activeChurch?.papel === "admin" ||
+      activeChurch?.papel === "tesoureiro";
 
   const hideDonorsInReport = useMemo(() => {
     const churchFlag = activeChurch?.privacidade?.ocultarNomesDoadores;
@@ -151,11 +200,135 @@ export default function Reports() {
     }
   }, [churchId]);
 
+  // A igreja tem Conselheiro Fiscal cadastrado? Sem fiscal, ninguém
+  // pode aprovar — o pedido avisa disso antes de enviar.
+  const loadFiscalPresence = useCallback(async () => {
+    if (!churchId) {
+      setHasFiscal(false);
+      return;
+    }
+    try {
+      const members = await fetchChurchMembers(churchId);
+      setHasFiscal(members.some((m) => m?.papel === "fiscal"));
+    } catch (e) {
+      console.log("Erro ao verificar fiscal da igreja:", e);
+      setHasFiscal(false);
+    }
+  }, [churchId]);
+
   useFocusEffect(
     useCallback(() => {
       loadShares();
-    }, [loadShares])
+      loadFiscalPresence();
+    }, [loadShares, loadFiscalPresence])
   );
+
+  // Escuta os pedidos de aprovação da igreja ativa em tempo real: o
+  // tesoureiro vê o parecer assim que o fiscal responde, e o fiscal
+  // vê o pedido novo assim que ele chega — sem fechar e abrir a tela.
+  useEffect(() => {
+    if (!churchId) {
+      setApprovals([]);
+      return undefined;
+    }
+    return ouvirAprovacoes(churchId, setApprovals);
+  }, [churchId]);
+
+  // Meses com relatório aprovado (para o tick ✓ no calendário).
+  const approvedMonths = useMemo(() => {
+    const set = new Set();
+    (approvals || []).forEach((a) => {
+      if (a.status === STATUS_APROVACAO.APROVADO) {
+        (a.meses || []).forEach((m) => set.add(m));
+      }
+    });
+    return set;
+  }, [approvals]);
+
+  // Pedido pendente para exatamente os meses selecionados (mesmo
+  // conjunto — um pendente de só um deles não bloqueia o pedido).
+  const pendingForSelected = useMemo(() => {
+    if (selectedMonths.length === 0) return null;
+    return (
+      (approvals || []).find(
+        (a) =>
+          a.status === STATUS_APROVACAO.PENDENTE &&
+          mesmoConjuntoDeMeses(a.meses, selectedMonths)
+      ) || null
+    );
+  }, [approvals, selectedMonths]);
+
+  const allSelectedApproved = useMemo(() => {
+    if (selectedMonths.length === 0) return false;
+    return selectedMonths.every((m) => approvedMonths.has(m));
+  }, [selectedMonths, approvedMonths]);
+
+  const pendingApprovals = useMemo(
+    () =>
+      (approvals || []).filter(
+        (a) => a.status === STATUS_APROVACAO.PENDENTE
+      ),
+    [approvals]
+  );
+
+  // O que o card "Aprovações" mostra para cada papel: o fiscal só vê
+  // os pendentes (é o que ele precisa responder); tesoureiro e admin
+  // veem todos os pedidos, com o status de cada um. Quando não há
+  // nada para aquele papel, o card some.
+  const visibleApprovals = isFiscal ? pendingApprovals : approvals;
+
+  // Botão "Pedir aprovação": habilitado só com meses selecionados,
+  // sem pedido pendente para exatamente esses meses e sem todos os
+  // meses selecionados já aprovados.
+  const requestButtonLabel = allSelectedApproved
+    ? "Meses já aprovados ✓"
+    : pendingForSelected
+      ? "Pedido já enviado — aguardando parecer"
+      : "Pedir aprovação do Conselho Fiscal";
+  const requestButtonDisabled =
+    generating ||
+    selectedMonths.length === 0 ||
+    allSelectedApproved ||
+    !!pendingForSelected;
+
+  // Botão pequeno de ação dentro de uma linha de aprovação
+  // (Visualizar, Aprovar, Não aprovar, Cancelar pedido, Corrigir e
+  // reenviar): um só componente para os quatro estados da linha não
+  // divergirem. `primary` é o botão cheio (marca); sem ele, é o
+  // fantasma (borda fina); `danger` pinta o texto de vermelho.
+  function ApprovalButton({
+    icon,
+    label,
+    onPress,
+    primary,
+    danger: isDanger,
+    accessibilityLabel,
+  }) {
+    return (
+      <TouchableOpacity
+        style={[
+          styles.approvalButton,
+          primary
+            ? { backgroundColor: brand, borderColor: brand }
+            : { borderColor: hair },
+        ]}
+        onPress={onPress}
+        activeOpacity={primary ? 0.85 : 0.7}
+        accessibilityLabel={accessibilityLabel}
+      >
+        {icon}
+        <AppText
+          variant={primary ? "bold" : "medium"}
+          style={[
+            styles.approvalButtonText,
+            { color: primary ? "#fff" : isDanger ? danger : text },
+          ]}
+        >
+          {label}
+        </AppText>
+      </TouchableOpacity>
+    );
+  }
 
   function onToggleMonth(year, monthIndex) {
     const key = monthKey(new Date(year, monthIndex, 1));
@@ -218,12 +391,15 @@ export default function Reports() {
     }
   }
 
-  // Gera o PDF mesclado dos meses selecionados com o mesmo cálculo
-  // usado pela partilha e pela visualização: um PDF por mês, na mesma
-  // ordem, com os mesmos parâmetros. Não cria partilha nem toca no
-  // Firestore/Storage — só devolve os bytes.
-  async function generateSelectedMonthsPdf() {
-    const sortedMonths = [...selectedMonths].sort();
+  // Gera o PDF mesclado dos meses informados (ou dos selecionados,
+  // quando nenhum é passado) com o mesmo cálculo usado pela partilha
+  // e pela visualização: um PDF por mês, na mesma ordem, com os
+  // mesmos parâmetros. Não cria partilha nem toca no Firestore/
+  // Storage — só devolve os bytes. O reenvio depois de uma
+  // reprovação passa os meses do pedido antigo, para o PDF novo
+  // refletir os dados corrigidos.
+  async function generateSelectedMonthsPdf(months = selectedMonths) {
+    const sortedMonths = [...months].sort();
     const pdfs = [];
     for (const key of sortedMonths) {
       const monthData = buildMonthData(key);
@@ -332,6 +508,271 @@ export default function Reports() {
     if (newShare) setQrModal({ url: newShare.url, meses: newShare.meses || [] });
   }
 
+  // --- Aprovação pelo Conselho Fiscal ---
+
+  // Envia o pedido de fato: gera o PDF dos meses selecionados e pede
+  // a aprovação ao servidor (que grava o pedido pendente e avisa os
+  // fiscais por push).
+  async function sendApprovalRequest() {
+    setGenerating(true);
+    try {
+      const { finalPdf, sortedMonths } =
+        await generateSelectedMonthsPdf();
+      await pedirAprovacao({
+        churchId,
+        months: sortedMonths,
+        pdfBytes: finalPdf,
+        criadoPorNome: user?.displayName || user?.email || "Tesoureiro",
+      });
+      showAlert({
+        title: "Pedido enviado",
+        message:
+          "O Conselho Fiscal foi avisado e vai dar o parecer sobre o relatório.",
+        buttons: [{ text: "OK" }],
+      });
+    } catch (e) {
+      console.error("ERRO pedir aprovação:", e);
+      showAlert({
+        title: "Não foi possível pedir a aprovação",
+        message:
+          e?.message ||
+          "O pedido não foi enviado. Tente novamente; se o problema continuar, feche e abra o aplicativo e tente de novo.",
+      });
+    } finally {
+      setGenerating(false);
+    }
+  }
+
+  function onRequestApproval() {
+    if (selectedMonths.length === 0) {
+      showAlert({
+        title: "Selecione um mês",
+        message: "Escolha ao menos um mês para pedir a aprovação.",
+      });
+      return;
+    }
+    if (pendingForSelected) {
+      showAlert({
+        title: "Pedido já enviado",
+        message:
+          "Já há um pedido pendente para esses meses. Aguarde o parecer do Conselho Fiscal.",
+      });
+      return;
+    }
+    if (allSelectedApproved) {
+      showAlert({
+        title: "Meses já aprovados",
+        message:
+          "Todos os meses selecionados já foram aprovados pelo Conselho Fiscal.",
+      });
+      return;
+    }
+    // Sem fiscal cadastrado, ninguém pode aprovar: avisa e deixa o
+    // tesoureiro decidir — um fiscal pode ser cadastrado depois e o
+    // pedido pendente passa a valer.
+    if (!hasFiscal) {
+      showAlert({
+        title: "Sem Conselheiro Fiscal",
+        message:
+          "Esta igreja não tem Conselheiro Fiscal cadastrado — ninguém poderá aprovar. Cadastre um fiscal em Membros ou envie mesmo assim.",
+        buttons: [
+          { text: "Cancelar", style: "cancel" },
+          {
+            text: "Enviar mesmo assim",
+            onPress: () => sendApprovalRequest(),
+          },
+        ],
+      });
+      return;
+    }
+    sendApprovalRequest();
+  }
+
+  // Visualizar do fiscal: abre o PDF GUARDADO do pedido (o documento
+  // congelado no momento do pedido) — nunca regenera a partir dos
+  // dados atuais. Vive dentro da linha do pedido, com os meses e
+  // quem pediu, para não se confundir com o Visualizar normal.
+  async function onViewApprovalPdf(aprovacao) {
+    setGenerating(true);
+    try {
+      await abrirPdfAprovacao(aprovacao, user?.uid);
+    } catch (e) {
+      console.error("ERRO visualizar PDF aprovado:", e);
+      showAlert({
+        title: "Não foi possível abrir o relatório",
+        message:
+          e?.message ||
+          "O PDF guardado não foi aberto. Tente novamente; se o problema continuar, feche e abra o aplicativo e tente de novo.",
+      });
+    } finally {
+      setGenerating(false);
+    }
+  }
+
+  function requestApprove(aprovacao) {
+    const monthsText = formatarMesesAprovacao(aprovacao?.meses || []);
+    showAlert({
+      title: "Aprovar relatório",
+      message: `Aprovar o relatório de ${monthsText || "meses selecionados"}? O tesoureiro vai ser avisado.`,
+      buttons: [
+        { text: "Cancelar", style: "cancel" },
+        {
+          text: "Aprovar",
+          onPress: () => approveConfirmed(aprovacao),
+        },
+      ],
+    });
+  }
+
+  async function approveConfirmed(aprovacao) {
+    setGenerating(true);
+    try {
+      await responderAprovacao({
+        aprovacaoId: aprovacao.aprovacaoId,
+        decisao: STATUS_APROVACAO.APROVADO,
+      });
+      showAlert({
+        title: "Relatório aprovado",
+        message: "O tesoureiro foi avisado da aprovação.",
+        buttons: [{ text: "OK" }],
+      });
+    } catch (e) {
+      console.error("ERRO aprovar relatório:", e);
+      showAlert({
+        title: "Não foi possível aprovar",
+        message:
+          e?.message ||
+          "O parecer não foi registrado. Tente novamente.",
+      });
+    } finally {
+      setGenerating(false);
+    }
+  }
+
+  // "Não aprovar" abre o modal do motivo (o tesoureiro precisa saber
+  // o que corrigir). O envio em si é `rejectConfirmed`.
+  async function rejectConfirmed() {
+    if (!rejecting) return;
+    const motivo = String(rejectReason || "").trim();
+    if (!motivo) {
+      showAlert({
+        title: "Informe o motivo",
+        message:
+          "O tesoureiro precisa saber o que corrigir no relatório.",
+      });
+      return;
+    }
+    const alvo = rejecting;
+    setRejecting(null);
+    setRejectReason("");
+    setGenerating(true);
+    try {
+      await responderAprovacao({
+        aprovacaoId: alvo.aprovacaoId,
+        decisao: STATUS_APROVACAO.REPROVADO,
+        motivo,
+      });
+      showAlert({
+        title: "Parecer enviado",
+        message:
+          "O tesoureiro foi avisado do motivo para corrigir o relatório.",
+        buttons: [{ text: "OK" }],
+      });
+    } catch (e) {
+      console.error("ERRO não aprovar relatório:", e);
+      showAlert({
+        title: "Não foi possível enviar o parecer",
+        message:
+          e?.message ||
+          "O parecer não foi registrado. Tente novamente.",
+      });
+    } finally {
+      setGenerating(false);
+    }
+  }
+
+  // Reenvio depois de uma reprovação: pedido NOVO, para os mesmos
+  // meses, com PDF NOVO (gerado dos dados atuais, já corrigidos).
+  // O pedido reprovado fica no histórico, com o motivo.
+  async function onResendApproval(aprovacao) {
+    const months = [...(aprovacao?.meses || [])].sort();
+    if (months.length === 0) return;
+    setSelectedMonths(months);
+    setGenerating(true);
+    try {
+      const { finalPdf } = await generateSelectedMonthsPdf(months);
+      await pedirAprovacao({
+        churchId,
+        months,
+        pdfBytes: finalPdf,
+        criadoPorNome: user?.displayName || user?.email || "Tesoureiro",
+      });
+      showAlert({
+        title: "Pedido enviado novamente",
+        message: "O Conselho Fiscal foi avisado do novo pedido.",
+        buttons: [{ text: "OK" }],
+      });
+    } catch (e) {
+      console.error("ERRO reenviar aprovação:", e);
+      showAlert({
+        title: "Não foi possível reenviar",
+        message:
+          e?.message ||
+          "O pedido não foi enviado. Tente novamente; se o problema continuar, feche e abra o aplicativo e tente de novo.",
+      });
+    } finally {
+      setGenerating(false);
+    }
+  }
+
+  function requestCancelApproval(aprovacao) {
+    const monthsText = formatarMesesAprovacao(aprovacao?.meses || []);
+    showAlert({
+      title: "Cancelar pedido",
+      message: `O pedido de aprovação de ${monthsText || "meses selecionados"} será cancelado. O fiscal não vai mais vê-lo.`,
+      buttons: [
+        { text: "Voltar", style: "cancel" },
+        {
+          text: "Cancelar pedido",
+          style: "destructive",
+          onPress: () => cancelApprovalConfirmed(aprovacao),
+        },
+      ],
+    });
+  }
+
+  async function cancelApprovalConfirmed(aprovacao) {
+    try {
+      await cancelarPedido(aprovacao);
+    } catch (e) {
+      console.error("ERRO cancelar pedido:", e);
+      showAlert({
+        title: "Não foi possível cancelar",
+        message:
+          e?.message || "O pedido não foi cancelado. Tente novamente.",
+      });
+    }
+  }
+
+  // Mensagem do relatório aprovado (a que o tesoureiro vê no card):
+  // "Relatório dos meses X a Y aprovado pelo Conselheiro Fiscal
+  // [nome] em [data]".
+  function approvedMessage(aprovacao) {
+    const months = [...(aprovacao?.meses || [])].sort();
+    const nome = aprovacao?.aprovadoPorNome || "o Conselheiro Fiscal";
+    const data = aprovacao?.aprovadoEm
+      ? new Date(aprovacao.aprovadoEm).toLocaleDateString("pt-BR")
+      : "";
+    const quando = data ? ` em ${data}` : "";
+    if (months.length === 1) {
+      return `Relatório do mês ${formatMonthKey(months[0])} aprovado pelo Conselheiro Fiscal ${nome}${quando}.`;
+    }
+    if (months.length > 1) {
+      return `Relatório dos meses ${formatMonthKey(months[0])} a ${formatMonthKey(months[months.length - 1])} aprovado pelo Conselheiro Fiscal ${nome}${quando}.`;
+    }
+    return `Relatório aprovado pelo Conselheiro Fiscal ${nome}${quando}.`;
+  }
+
   function requestDeleteShare(share) {
     const monthsText = (share.meses || [])
       .map(formatMonthKey)
@@ -400,6 +841,7 @@ export default function Reports() {
             onChangeYear={setCalendarYear}
             selectedMonths={selectedMonths}
             onToggleMonth={onToggleMonth}
+            approvedMonths={[...approvedMonths]}
           />
 
           <View style={[styles.activeFilter, { borderTopColor: hair }]}>
@@ -427,7 +869,12 @@ export default function Reports() {
           </AppText>
         </View>
 
-        {/* Ações do relatório em card próprio, abaixo do calendário */}
+        {/* Ações do relatório em card próprio, abaixo do calendário.
+            Link / QR Code / Visualizar ficam exatamente como estavam
+            (só ícones); abaixo deles, separado por divisor, o botão
+            de pedir a aprovação — só para tesoureiro e admin. O
+            fiscal não vê este botão: o lugar dele é o card
+            "Aprovações", abaixo. */}
         <View style={[styles.block, { backgroundColor: card }]}>
           <ReportActions
             generating={generating}
@@ -441,7 +888,245 @@ export default function Reports() {
             onShareQr={onShareQr}
             onPreview={onPreview}
           />
+
+          {canRequestApproval && (
+            <>
+              <View
+                style={[styles.requestDivider, { backgroundColor: hair }]}
+              />
+              <TouchableOpacity
+                style={[
+                  styles.requestButton,
+                  { backgroundColor: brand },
+                  requestButtonDisabled && { opacity: 0.45 },
+                ]}
+                onPress={onRequestApproval}
+                disabled={requestButtonDisabled}
+                activeOpacity={0.85}
+                accessibilityLabel="Pedir aprovação do Conselho Fiscal"
+              >
+                <Send size={18} color="#fff" strokeWidth={1.75} />
+                <AppText
+                  variant="bold"
+                  style={styles.requestButtonText}
+                  numberOfLines={1}
+                >
+                  {requestButtonLabel}
+                </AppText>
+              </TouchableOpacity>
+            </>
+          )}
         </View>
+
+        {/* Aprovações — o parecer do Conselho Fiscal. O fiscal vê só
+            os pedidos pendentes (com Visualizar / Aprovar / Não
+            aprovar); tesoureiro e admin veem todos, com o status de
+            cada um. O card some quando não há nada para aquele papel. */}
+        {visibleApprovals.length > 0 && (
+          <View style={[styles.block, { backgroundColor: card }]}>
+            <View style={styles.sectionHeader}>
+              <AppText
+                variant="medium"
+                style={[styles.sectionTitle, { color: text }]}
+              >
+                Aprovações
+              </AppText>
+              {isFiscal && pendingApprovals.length > 0 && (
+                <AppText
+                  variant="regular"
+                  style={[styles.activeLabel, { color: brand }]}
+                >
+                  {pendingApprovals.length} pendente
+                  {pendingApprovals.length > 1 ? "s" : ""}
+                </AppText>
+              )}
+            </View>
+
+            {visibleApprovals.map((a) => {
+              const isPending =
+                a.status === STATUS_APROVACAO.PENDENTE;
+              const isRejected =
+                a.status === STATUS_APROVACAO.REPROVADO;
+              const isApproved =
+                a.status === STATUS_APROVACAO.APROVADO;
+              return (
+                <View
+                  key={a.aprovacaoId}
+                  style={[styles.approvalRow, { borderTopColor: hair }]}
+                >
+                  <AppText
+                    variant="medium"
+                    style={[styles.approvalMonths, { color: text }]}
+                  >
+                    {formatarMesesAprovacao(a.meses)}
+                  </AppText>
+                  <AppText
+                    variant="regular"
+                    style={[styles.approvalMeta, { color: muted }]}
+                  >
+                    Pedido por {a.criadoPorNome || "Tesoureiro"} ·{" "}
+                    {formatDateTime(a.criadoEm)}
+                  </AppText>
+
+                  {/* Fiscal, pedido pendente: Visualizar / Aprovar /
+                      Não aprovar — só estes três botões. */}
+                  {isPending && isFiscal && (
+                    <View style={styles.approvalButtons}>
+                      <ApprovalButton
+                        icon={
+                          <FileText
+                            size={16}
+                            color={text}
+                            strokeWidth={1.75}
+                          />
+                        }
+                        label="Visualizar"
+                        onPress={() => onViewApprovalPdf(a)}
+                        accessibilityLabel="Visualizar relatório guardado"
+                      />
+                      <ApprovalButton
+                        icon={
+                          <Check size={16} color="#fff" strokeWidth={2} />
+                        }
+                        label="Aprovar"
+                        primary
+                        onPress={() => requestApprove(a)}
+                        accessibilityLabel="Aprovar relatório"
+                      />
+                      <ApprovalButton
+                        icon={
+                          <X size={16} color={danger} strokeWidth={1.75} />
+                        }
+                        label="Não aprovar"
+                        danger
+                        onPress={() => {
+                          setRejecting(a);
+                          setRejectReason("");
+                        }}
+                        accessibilityLabel="Não aprovar relatório"
+                      />
+                    </View>
+                  )}
+
+                  {/* Tesoureiro/admin, pedido pendente: status + o
+                      PDF guardado + cancelar o pedido. */}
+                  {isPending && !isFiscal && (
+                    <>
+                      <AppText
+                        variant="regular"
+                        style={[styles.approvalStatus, { color: muted }]}
+                      >
+                        Aguardando parecer do Conselho Fiscal
+                      </AppText>
+                      <View style={styles.approvalButtons}>
+                        <ApprovalButton
+                          icon={
+                            <FileText
+                              size={16}
+                              color={text}
+                              strokeWidth={1.75}
+                            />
+                          }
+                          label="Visualizar"
+                          onPress={() => onViewApprovalPdf(a)}
+                          accessibilityLabel="Visualizar relatório guardado"
+                        />
+                        <ApprovalButton
+                          icon={
+                            <Trash
+                              size={16}
+                              color={danger}
+                              strokeWidth={1.75}
+                            />
+                          }
+                          label="Cancelar pedido"
+                          danger
+                          onPress={() => requestCancelApproval(a)}
+                          accessibilityLabel="Cancelar pedido de aprovação"
+                        />
+                      </View>
+                    </>
+                  )}
+
+                  {/* Pedido reprovado: o motivo + corrigir e reenviar
+                      (pedido novo, com PDF novo). */}
+                  {isRejected && (
+                    <>
+                      <AppText
+                        variant="regular"
+                        style={[styles.approvalStatus, { color: danger }]}
+                      >
+                        Não aprovado — {a.motivoReprovacao}
+                      </AppText>
+                      <AppText
+                        variant="regular"
+                        style={[styles.approvalMeta, { color: muted }]}
+                      >
+                        Parecer de{" "}
+                        {a.reprovadoPorNome || "o Conselheiro Fiscal"} ·{" "}
+                        {formatDateTime(a.reprovadoEm)}
+                      </AppText>
+                      <View style={styles.approvalButtons}>
+                        <ApprovalButton
+                          icon={
+                            <FileText
+                              size={16}
+                              color={text}
+                              strokeWidth={1.75}
+                            />
+                          }
+                          label="Visualizar"
+                          onPress={() => onViewApprovalPdf(a)}
+                          accessibilityLabel="Visualizar relatório guardado"
+                        />
+                        <ApprovalButton
+                          icon={
+                            <Send
+                              size={16}
+                              color="#fff"
+                              strokeWidth={1.75}
+                            />
+                          }
+                          label="Corrigir e reenviar"
+                          primary
+                          onPress={() => onResendApproval(a)}
+                          accessibilityLabel="Corrigir e reenviar pedido"
+                        />
+                      </View>
+                    </>
+                  )}
+
+                  {/* Pedido aprovado: a mensagem do parecer + o PDF
+                      guardado (o documento aprovado). */}
+                  {isApproved && (
+                    <>
+                      <AppText
+                        variant="regular"
+                        style={[styles.approvalStatus, { color: brand }]}
+                      >
+                        {approvedMessage(a)}
+                      </AppText>
+                      <View style={styles.approvalButtons}>
+                        <ApprovalButton
+                          icon={
+                            <FileText
+                              size={16}
+                              color={text}
+                              strokeWidth={1.75}
+                            />
+                          }
+                          label="Visualizar"
+                          onPress={() => onViewApprovalPdf(a)}
+                          accessibilityLabel="Visualizar relatório aprovado"
+                        />
+                      </View>
+                    </>
+                  )}
+                </View>
+              );
+            })}
+          </View>
+        )}
 
         {/* Exibições ativas — linha limpa. A lista aparece para todos os
             papéis (inclusive fiscal, que também pode criar partilhas): a
@@ -609,6 +1294,80 @@ export default function Reports() {
           </Pressable>
         </Pressable>
       </Modal>
+
+      {/* Modal "Não aprovar": o motivo da reprovação — é o que o
+          tesoureiro vai ver para corrigir o relatório. */}
+      <Modal
+        visible={rejecting !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setRejecting(null)}
+      >
+        <Pressable
+          style={styles.modalOverlay}
+          onPress={() => setRejecting(null)}
+        >
+          <Pressable
+            style={[styles.modalCard, { backgroundColor: card }]}
+            onPress={() => {}}
+          >
+            <AppText
+              variant="bold"
+              style={[styles.modalTitle, { color: text }]}
+            >
+              Não aprovar relatório
+            </AppText>
+            <AppText
+              variant="regular"
+              style={[styles.rejectMonths, { color: muted }]}
+            >
+              {formatarMesesAprovacao(rejecting?.meses || [])}
+            </AppText>
+            <AppText
+              variant="regular"
+              style={[styles.rejectHint, { color: muted }]}
+            >
+              Informe o motivo para o tesoureiro corrigir o relatório:
+            </AppText>
+            <TextInput
+              style={[styles.rejectInput, { color: text, borderColor: hair }]}
+              placeholder="Ex.: falta o lançamento da oferta de domingo"
+              placeholderTextColor={muted}
+              value={rejectReason}
+              onChangeText={setRejectReason}
+              multiline
+              numberOfLines={3}
+              textAlignVertical="top"
+            />
+            <View style={styles.modalButtons}>
+              <TouchableOpacity
+                style={[styles.modalGhostButton, { borderColor: hair }]}
+                onPress={() => setRejecting(null)}
+                activeOpacity={0.7}
+              >
+                <AppText
+                  variant="medium"
+                  style={[styles.modalGhostButtonText, { color: muted }]}
+                >
+                  Cancelar
+                </AppText>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.modalConfirmButton,
+                  { backgroundColor: brand },
+                ]}
+                onPress={rejectConfirmed}
+                activeOpacity={0.85}
+              >
+                <AppText variant="bold" style={styles.modalConfirmButtonText}>
+                  Enviar parecer
+                </AppText>
+              </TouchableOpacity>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </View>
   );
 }
@@ -702,6 +1461,83 @@ const styles = StyleSheet.create({
   emptyText: {
     fontSize: 13,
     marginTop: 10,
+  },
+  // Botão "Pedir aprovação do Conselho Fiscal": largura total, abaixo
+  // da barra Link / QR Code / Visualizar, separado por divisor. Só
+  // tesoureiro e admin veem.
+  requestDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginVertical: 12,
+  },
+  requestButton: {
+    height: 46,
+    borderRadius: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
+  requestButtonText: {
+    color: "#fff",
+    fontSize: 14,
+  },
+  // Card "Aprovações": uma linha por pedido.
+  approvalRow: {
+    marginTop: 12,
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  approvalMonths: {
+    fontSize: 15,
+  },
+  approvalMeta: {
+    fontSize: 12,
+    marginTop: 2,
+  },
+  approvalStatus: {
+    fontSize: 13,
+    lineHeight: 18,
+    marginTop: 8,
+  },
+  approvalButtons: {
+    flexDirection: "row",
+    gap: 8,
+    marginTop: 10,
+  },
+  // Um só estilo para os botões da linha (fantasma e cheio só mudam
+  // borda/fundo e cor do texto, no componente `ApprovalButton`).
+  approvalButton: {
+    flex: 1,
+    height: 40,
+    borderRadius: 10,
+    borderWidth: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 5,
+  },
+  approvalButtonText: {
+    fontSize: 13,
+  },
+  // Modal "Não aprovar".
+  rejectMonths: {
+    fontSize: 13,
+    textAlign: "center",
+    marginTop: 4,
+  },
+  rejectHint: {
+    fontSize: 13,
+    lineHeight: 18,
+    marginTop: 12,
+  },
+  rejectInput: {
+    borderWidth: 1,
+    borderRadius: 12,
+    minHeight: 76,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+    marginTop: 8,
   },
   modalOverlay: {
     flex: 1,

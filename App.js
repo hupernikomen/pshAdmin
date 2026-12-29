@@ -15,6 +15,7 @@ import Routes from "./src/routes";
 import Login from "./src/screens/Login";
 import Load from "./src/componentes/Load";
 import { checkAppUpdate } from "./src/services/appUpdateService";
+import { setupPushNotifications } from "./src/services/pushNotifications";
 
 function AppNavigator() {
   const { user, authReady, qrSessionReady, isQrSessionActive } =
@@ -33,6 +34,16 @@ function AppNavigator() {
   useEffect(() => {
     checkAppUpdate();
   }, []);
+
+  // Push da aprovação de relatório: pede a permissão e registra o
+  // token FCM do aparelho quando o usuário entra (e a cada troca de
+  // usuário). Sem o token, o servidor não tem para onde enviar o
+  // aviso do pedido nem do parecer — ver `pushNotifications.js`.
+  useEffect(() => {
+    if (user) {
+      setupPushNotifications();
+    }
+  }, [user]);
 
   const isLoadingData =
     !isQrSessionActive &&

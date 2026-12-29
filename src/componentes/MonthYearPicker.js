@@ -1,6 +1,6 @@
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
 import { useTheme } from "@react-navigation/native";
-import { ChevronLeft, ChevronRight } from "lucide-react-native";
+import { Check, ChevronLeft, ChevronRight } from "lucide-react-native";
 // CORREÇÃO 27 — SHORT_MONTHS vivia copiado aqui e em utils/reportPdf.js;
 // agora vem de constants/meses.js.
 import { SHORT_MONTHS } from "../constants/months";
@@ -22,6 +22,11 @@ export default function MonthYearPicker({
   multiple = false,
   selectedMonths = [],
   onToggleMonth,
+  // Meses com relatório aprovado pelo Conselho Fiscal (chaves
+  // "AAAA-MM"): o chip do mês aprovado mostra um ✓. Só vale no modo
+  // de vários meses — a tela de Relatórios é a única que usa
+  // `multiple` (e a única que tem aprovações).
+  approvedMonths = [],
 }) {
   const { colors } = useTheme();
   const text = colors.text;
@@ -57,6 +62,10 @@ export default function MonthYearPicker({
           const active = multiple
             ? selectedMonths.includes(monthKeyStr)
             : month === idx;
+          // Mês com relatório aprovado: tick no chip. Só no modo de
+          // vários meses; no modo de mês único o array vem vazio.
+          const approved =
+            multiple && (approvedMonths || []).includes(monthKeyStr);
           return (
             <TouchableOpacity
               key={label}
@@ -78,6 +87,13 @@ export default function MonthYearPicker({
               >
                 {label}
               </Text>
+              {approved && (
+                <Check
+                  size={12}
+                  color={active ? "#fff" : brand}
+                  strokeWidth={2.5}
+                />
+              )}
             </TouchableOpacity>
           );
         })}
@@ -116,7 +132,10 @@ const styles = StyleSheet.create({
     width: "22%",
     paddingVertical: 9,
     borderRadius: 12,
+    flexDirection: "row",
     alignItems: "center",
+    justifyContent: "center",
+    gap: 3,
   },
   monthText: {
     fontSize: 12,

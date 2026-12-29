@@ -48,6 +48,22 @@ import {
 
 export const PAYMENT_BACKEND_URL = "https://mercadopagopagamentos-3k7ecdoztq-uc.a.run.app";
 
+// URLs das Cloud Functions de aprovação de relatório (29 Dez 2026).
+// ---------------------------------------------------------------
+// `pedirAprovacaoRelatorio` cria o pedido (status `pendente`) e
+// `responderAprovacaoRelatorio` registra o parecer do fiscal
+// (aprovar ou não aprovar, com motivo) — ver `functions/index.js`.
+//
+// PASSO MANUAL: depois de `firebase deploy --only functions`, copie
+// a URL de cada função no console do Firebase → Build → Functions
+// e cole aqui, entre as aspas. Enquanto estiverem vazias, pedir a
+// aprovação ou responder mostra "Serviço de aprovação não
+// configurado no servidor." — o resto do app continua normal.
+// As URLs seguem o mesmo formato das outras funções do projeto
+// (ex.: `https://excluirigreja-3k7ecdoztq-uc.a.run.app`).
+export const REPORT_APPROVAL_REQUEST_BACKEND_URL = "";
+export const REPORT_APPROVAL_RESPOND_BACKEND_URL = "";
+
 export const APP_CONFIG = {
   // Preço do pagamento único para remover os anúncios para sempre
   // (R$ 14,90), vindo de `domain/planoRegras.js` — tem que ser igual
