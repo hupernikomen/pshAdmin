@@ -28,6 +28,7 @@ import {
   Equal,
   QrCode,
   Receipt,
+  Trash,
   X,
 } from "lucide-react-native";
 import {
@@ -127,6 +128,7 @@ export default function Sales(props = {}) {
   const buyerInputRef = useRef(null);
   const previousScopeRef = useRef("");
   const historyAnim = useRef(new Animated.Value(0)).current;
+  const finalizingSaleRef = useRef(false);
 
   const params = props?.route?.params || route?.params || {};
   const initialSession =
@@ -172,6 +174,7 @@ export default function Sales(props = {}) {
   const [buyerName, setBuyerName] = useState("");
   const [payLaterBuyerWarning, setPayLaterBuyerWarning] = useState(false);
   const [finalizingSale, setFinalizingSale] = useState(false);
+  const [pixTxNonce, setPixTxNonce] = useState(0);
   const [guestLeaving, setGuestLeaving] = useState(false);
 
   const [closeCashRegisterModalVisible, setCloseCashRegisterModalVisible] = useState(false);
@@ -593,6 +596,7 @@ export default function Sales(props = {}) {
   );
 
   const canCloseCashRegister =
+    !isQrGuest &&
     !caixaBloqueadoPorAprovacao &&
     cashRegisterHasEntries(openCashRegister) &&
     cashRegisterGrandTotal > 0;
@@ -932,17 +936,37 @@ export default function Sales(props = {}) {
 
   // Soma dos valores da cesta, para o display mostrar as parcelas
   // ("2,90 + 7,10 + 2,00") em vez da quantidade de itens.
-  const basketSumExpression = useMemo(
+  // Parcelas da soma, uma por item da cesta (não uma string só):
+  // cada parcela é tocável e remove aquele item. O id único por
+  // registro faz valores iguais aparecerem como parcelas separadas.
+  const basketSumParts = useMemo(
     () =>
-      basketItems
-        .map((entry) =>
-          formatCurrencyBRL(
-            (Number(entry.produto?.preco) || 0) *
-              (Number(entry.quantidade) || 0)
-          ).replace(/^R\$\s*/, "")
-        )
-        .join(" + "),
+      basketItems.map((entry) => ({
+        id: entry.produto?.id,
+        label: formatCurrencyBRL(
+          (Number(entry.produto?.preco) || 0) *
+            (Number(entry.quantidade) || 0)
+        ).replace(/^R\$\s*/, ""),
+      })),
     [basketItems]
+  );
+
+  // Remove um item só da cesta (a parcela tocada na linha da soma).
+  // Se for o item do "Depois" que está sendo pago, limpa o
+  // pagamento pendente junto.
+  const removeBasketItem = useCallback(
+    (itemId) => {
+      if (!itemId || caixaBloqueadoPorAprovacao) return;
+      setBasketMap((prev) => {
+        const copia = { ...prev };
+        delete copia[itemId];
+        return copia;
+      });
+      if (itemId === ID_PAY_LATER_ITEM) {
+        setPendingPayLater(null);
+      }
+    },
+    [caixaBloqueadoPorAprovacao]
   );
 
   const hasCartValue =
@@ -962,8 +986,13 @@ export default function Sales(props = {}) {
 
   const livePixPayload = useMemo(() => {
     try {
-      const cents = Math.round(basketTotal * 100);
-      const txid = `QR${String(cents).padStart(6, "0").slice(-8)}`;
+      // txid único por tentativa de pagamento: antes era só o valor
+      // ("QR" + centavos), então duas vendas do mesmo valor geravam
+      // um QR byte-idêntico. O nonce muda a cada abertura do Pagar e
+      // o carimbo de tempo garante unicidade entre sessões.
+      const txid = `QR${Date.now().toString(36).toUpperCase()}${String(
+        pixTxNonce
+      ).padStart(2, "0")}`;
       return generatePixPayload({
         amount: basketTotal,
         pixKey: cashRegisterPixConfig.chavePix,
@@ -975,7 +1004,7 @@ export default function Sales(props = {}) {
     } catch {
       return "";
     }
-  }, [basketTotal, cashRegisterPixConfig]);
+  }, [basketTotal, cashRegisterPixConfig, pixTxNonce]);
 
   const addToBasket = useCallback(
     (produto) => {
@@ -1037,8 +1066,12 @@ export default function Sales(props = {}) {
       });
       return;
     }
+    // id único por registro: antes era só o valor, então registrar o
+    // mesmo valor duas vezes juntava tudo num item só (quantidade 2)
+    // e a soma mostrava uma parcela só ("10,00" em vez de
+    // "5,00 + 5,00").
     addToBasket({
-      id: `${ID_AD_HOC_ITEM}_${amountNum.toFixed(2)}`,
+      id: `${ID_AD_HOC_ITEM}_${amountNum.toFixed(2)}_${Date.now()}`,
       nome: `Valor (${formatCurrencyBRL(amountNum)})`,
       preco: amountNum,
       avulso: true,
@@ -1049,7 +1082,16 @@ export default function Sales(props = {}) {
 
   const confirmSaleClose = useCallback(
     async (paymentMethod, buyerNameOverride) => {
-      if (finalizingSale || caixaBloqueadoPorAprovacao) return;
+      // Trava imediata (ref) contra duplo toque: o estado
+      // finalizingSale só muda no próximo render, então dois toques
+      // no mesmo instante passariam pela guarda de estado.
+      if (
+        finalizingSaleRef.current ||
+        finalizingSale ||
+        caixaBloqueadoPorAprovacao
+      )
+        return;
+      finalizingSaleRef.current = true;
       const trimmedBuyer = String(
         buyerNameOverride !== undefined
           ? buyerNameOverride
@@ -1153,6 +1195,7 @@ export default function Sales(props = {}) {
         });
       } finally {
         setFinalizingSale(false);
+        finalizingSaleRef.current = false;
       }
     },
     [
@@ -1217,6 +1260,16 @@ export default function Sales(props = {}) {
 
   const handleTogglePaymentMethods = useCallback(() => {
     if (caixaBloqueadoPorAprovacao || !hasCartValue) return;
+    // O valor digitado e ainda não registrado entra na cesta antes
+    // de abrir o pagamento: a venda grava só a cesta, então sem isso
+    // o valor digitado se perdia (não era cobrado nem registrado).
+    if (adHocCents > 0) {
+      handleAddAdHocAmount();
+    }
+    // Novo txid do Pix a cada abertura do pagamento.
+    if (!paymentMethodsVisible) {
+      setPixTxNonce((n) => n + 1);
+    }
     setSelectedMethodTotals([]);
     setPaymentMethodsVisible((prev) => {
       const proximo = !prev;
@@ -1226,7 +1279,13 @@ export default function Sales(props = {}) {
       }
       return proximo;
     });
-  }, [caixaBloqueadoPorAprovacao, hasCartValue]);
+  }, [
+    caixaBloqueadoPorAprovacao,
+    hasCartValue,
+    adHocCents,
+    handleAddAdHocAmount,
+    paymentMethodsVisible,
+  ]);
 
   // "Zerar a venda" apaga a venda em andamento (itens da cesta e o
   // valor digitado) e volta para a calculadora limpa. Pede confirmação
@@ -1725,19 +1784,79 @@ export default function Sales(props = {}) {
                                 )}
                               </AppText>
                             </View>
+                            <TouchableOpacity
+                              onPress={() => {
+                                const methodLabel =
+                                  {
+                                    especie: "Espécie",
+                                    pix: "Pix",
+                                    depois: "Depois",
+                                  }[item.__forma] || "Venda";
+                                showAlert({
+                                  title: "Excluir lançamento",
+                                  message: `Excluir ${methodLabel} de ${formatCurrencyBRL(
+                                    item.__valor
+                                  )} do histórico?`,
+                                  buttons: [
+                                    { text: "Cancelar", style: "cancel" },
+                                    {
+                                      text: "Excluir",
+                                      style: "destructive",
+                                      onPress: () =>
+                                        deleteHistoryEntry(item),
+                                    },
+                                  ],
+                                });
+                              }}
+                              disabled={Boolean(deletingId)}
+                              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                              activeOpacity={0.75}
+                              style={{ opacity: deletingId ? 0.45 : 1 }}
+                            >
+                              <Trash
+                                size={18}
+                                color={negative}
+                                strokeWidth={1.75}
+                              />
+                            </TouchableOpacity>
                             </Animated.View>
                           );
                         })
                       )}
                     </View>
                   ) : (
-                    <AppText
-                      variant="regular"
-                      numberOfLines={1}
-                      style={[styles.calcDisplaySmall, { color: muted }]}
-                    >
-                      {selectedMethodTotals.length > 0 ? "" : basketSumExpression}
-                    </AppText>
+                    selectedMethodTotals.length > 0 ? (
+                      <AppText
+                        variant="regular"
+                        numberOfLines={1}
+                        style={[styles.calcDisplaySmall, { color: muted }]}
+                      >
+                        {""}
+                      </AppText>
+                    ) : (
+                      <View style={styles.calcDisplaySmallRow}>
+                        {basketSumParts.map((part, index) => (
+                          <TouchableOpacity
+                            key={part.id || `parte_${index}`}
+                            onPress={() => removeBasketItem(part.id)}
+                            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                            activeOpacity={0.7}
+                          >
+                            <AppText
+                              variant="regular"
+                              style={[
+                                styles.calcDisplaySmall,
+                                { color: muted },
+                              ]}
+                            >
+                              {index > 0
+                                ? ` + ${part.label}`
+                                : part.label}
+                            </AppText>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+                    )
                   )}
                   <View style={styles.calcDisplayValueRow}>
                     {!historyExpanded &&
@@ -1806,7 +1925,7 @@ export default function Sales(props = {}) {
                   )}
                 </TouchableOpacity>
 
-                {historyExpanded && (
+                {historyExpanded && !isQrGuest && (
                   <TouchableOpacity
                     onPress={requestCloseCashRegister}
                     disabled={
@@ -2065,7 +2184,12 @@ export default function Sales(props = {}) {
       handleTogglePaymentMethods,
       abandonSale,
       basketTotal,
-      basketSumExpression,
+      basketSumParts,
+      removeBasketItem,
+      deleteHistoryEntry,
+      deletingId,
+      showAlert,
+      isQrGuest,
       requestCloseCashRegister,
       selectedMethodTotals,
       totalsByMethod,
@@ -2401,6 +2525,13 @@ const styles = StyleSheet.create({
     minHeight: 160,
   },
   calcDisplaySmall: { fontSize: 13, lineHeight: 18, textAlign: "right" },
+  calcDisplaySmallRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    height: 18,
+    width: "100%",
+  },
   calcDisplayValue: { fontSize: 48, lineHeight: 56, textAlign: "right" },
   calcDisplayValueRow: {
     flexDirection: "row",

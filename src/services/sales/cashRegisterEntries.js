@@ -180,18 +180,29 @@ export function removeItemFromCollection(collection, targetItem) {
   let removedItem = targetItem?.__rawItem || null;
 
   if (Array.isArray(collection)) {
-    const targetIndex =
-      targetItem?.__sourceIndex != null &&
-      targetItem.__sourceIndex >= 0 &&
-      targetItem.__sourceIndex < collection.length
-        ? targetItem.__sourceIndex
-        : collection.findIndex(
-            (entry) =>
-              entry === targetItem?.__rawItem ||
-              (entry?.id &&
-                targetItem?.id &&
-                String(entry.id) === String(targetItem.id))
-          );
+    // Primeiro pelo id (estável): o índice da cópia pode estar velho
+    // se outro vendedor mexeu na lista, e usar ele direto apagaria
+    // o item errado. O índice só vale como último recurso, para
+    // lançamentos antigos sem id.
+    let targetIndex = -1;
+    if (targetItem?.id) {
+      targetIndex = collection.findIndex(
+        (entry) => entry?.id && String(entry.id) === String(targetItem.id)
+      );
+    }
+    if (targetIndex < 0 && targetItem?.__rawItem) {
+      targetIndex = collection.findIndex(
+        (entry) => entry === targetItem.__rawItem
+      );
+    }
+    if (targetIndex < 0) {
+      targetIndex =
+        targetItem?.__sourceIndex != null &&
+        targetItem.__sourceIndex >= 0 &&
+        targetItem.__sourceIndex < collection.length
+          ? targetItem.__sourceIndex
+          : -1;
+    }
 
     if (targetIndex >= 0) {
       removedItem = collection[targetIndex];

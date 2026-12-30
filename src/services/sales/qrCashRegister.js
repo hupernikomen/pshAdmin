@@ -6,7 +6,6 @@
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
-  arrayRemove,
   arrayUnion,
   collection,
   doc,
@@ -15,6 +14,7 @@ import {
   increment,
   limit,
   query,
+  runTransaction,
   setDoc,
   updateDoc,
   where,
@@ -111,94 +111,97 @@ export async function deleteQrCashRegisterHistoryEntry({
   }
 
   const targetRef = doc(db, "caixasQr", targetCashRegisterId);
-  const currentSnap = await getDoc(targetRef);
-  if (!currentSnap.exists() || currentSnap.data()?.status !== CASH_REGISTER_STATUS_OPEN) {
-    throw new Error(
-      "Este caixa já foi fechado e aguarda aprovação do tesoureiro ou admin."
-    );
-  }
-
   const sourceField = item.__sourceField;
-  const { newList, removedItem } = removeItemFromCollection(
-    currentSource?.[sourceField],
-    item
-  );
 
-  const finalCashList =
-    sourceField === "lancamentosEspecie"
-      ? newList
-      : currentSource?.lancamentosEspecie ?? [];
-  const finalPixList =
-    sourceField === "lancamentosPix"
-      ? newList
-      : currentSource?.lancamentosPix ?? [];
-  const finalLaterList =
-    sourceField === "lancamentosDepois"
-      ? newList
-      : currentSource?.lancamentosDepois ?? [];
+  // A exclusão roda dentro de uma transação: o documento é lido de novo
+  // lá dentro e as listas e os totais são recalculados a partir dele.
+  // Antes, o código lia o documento só para conferir se estava aberto e
+  // montava as listas a partir da cópia (possivelmente velha) do celular:
+  // se outro vendedor registrasse uma venda ao mesmo tempo, a exclusão
+  // reescrevia o caixa inteiro com a lista velha e a venda dele sumia.
+  // O segundo updateDoc com arrayRemove também some: com o dado fresco
+  // a remoção por id já encontra o item.
+  let result = null;
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(targetRef);
+    if (
+      !snap.exists() ||
+      snap.data()?.status !== CASH_REGISTER_STATUS_OPEN
+    ) {
+      throw new Error(
+        "Este caixa já foi fechado e aguarda aprovação do tesoureiro ou admin."
+      );
+    }
 
-  const newCashTotal = sumEntryList(finalCashList);
-  const newPixTotal = sumEntryList(finalPixList);
-  const newLaterTotal = sumEntryList(finalLaterList);
-  const newGrandTotal = Number(
-    (newCashTotal + newPixTotal + newLaterTotal).toFixed(2)
-  );
-  const noEntriesLeft =
-    normalizeEntryCollection(finalCashList).length === 0 &&
-    normalizeEntryCollection(finalPixList).length === 0 &&
-    normalizeEntryCollection(finalLaterList).length === 0;
-  const isCashRegisterEmptyOrMissing = noEntriesLeft || newGrandTotal <= 0;
+    const fresh = snap.data() || {};
+    const { newList } = removeItemFromCollection(fresh?.[sourceField], item);
 
-  const now = Date.now();
-  const payloadUpdate = {
-    [sourceField]: newList,
-    nomeCaixa: defaultCashRegisterName,
-    totalEspecie: newCashTotal,
-    totalPix: newPixTotal,
-    totalDepois: newLaterTotal,
-    totalGeral: newGrandTotal,
-    atualizadoEm: now,
-    ...(isCashRegisterEmptyOrMissing
-      ? {
-          status: "fechado",
-          fechadoEm: now,
-        }
-      : {}),
-  };
+    const finalCashList =
+      sourceField === "lancamentosEspecie"
+        ? newList
+        : fresh?.lancamentosEspecie ?? [];
+    const finalPixList =
+      sourceField === "lancamentosPix"
+        ? newList
+        : fresh?.lancamentosPix ?? [];
+    const finalLaterList =
+      sourceField === "lancamentosDepois"
+        ? newList
+        : fresh?.lancamentosDepois ?? [];
 
-  await updateDoc(targetRef, payloadUpdate);
+    const newCashTotal = sumEntryList(finalCashList);
+    const newPixTotal = sumEntryList(finalPixList);
+    const newLaterTotal = sumEntryList(finalLaterList);
+    const newGrandTotal = Number(
+      (newCashTotal + newPixTotal + newLaterTotal).toFixed(2)
+    );
+    const noEntriesLeft =
+      normalizeEntryCollection(finalCashList).length === 0 &&
+      normalizeEntryCollection(finalPixList).length === 0 &&
+      normalizeEntryCollection(finalLaterList).length === 0;
+    const isCashRegisterEmptyOrMissing = noEntriesLeft || newGrandTotal <= 0;
 
-  if (
-    Array.isArray(currentSource?.[sourceField]) &&
-    removedItem &&
-    newList.length === currentSource[sourceField].length
-  ) {
-    await updateDoc(targetRef, {
-      [sourceField]: arrayRemove(removedItem),
-    });
-  }
+    const now = Date.now();
+    const payloadUpdate = {
+      [sourceField]: newList,
+      nomeCaixa: defaultCashRegisterName,
+      totalEspecie: newCashTotal,
+      totalPix: newPixTotal,
+      totalDepois: newLaterTotal,
+      totalGeral: newGrandTotal,
+      atualizadoEm: now,
+      ...(isCashRegisterEmptyOrMissing
+        ? {
+            status: "fechado",
+            fechadoEm: now,
+          }
+        : {}),
+    };
 
-  if (isCashRegisterEmptyOrMissing) {
+    tx.update(targetRef, payloadUpdate);
+
+    result = {
+      isCashRegisterEmpty: isCashRegisterEmptyOrMissing,
+      updatedDoc: isCashRegisterEmptyOrMissing
+        ? null
+        : { ...fresh, ...payloadUpdate, id: targetCashRegisterId },
+    };
+  });
+
+  if (result.isCashRegisterEmpty) {
     await clearQrCashRegisterCache({ cacheKey, activeKey });
     return { isCashRegisterEmpty: true, updatedDoc: null };
   }
 
-  const updatedDoc = currentSource
-    ? {
-        ...currentSource,
-        ...payloadUpdate,
-      }
-    : null;
-
-  if (updatedDoc) {
+  if (result.updatedDoc) {
     await saveQrCashRegisterCache({
       cacheKey,
       activeKey,
-      cashRegister: updatedDoc,
+      cashRegister: result.updatedDoc,
     });
   }
 
-  return { isCashRegisterEmpty: false, updatedDoc };
+  return { isCashRegisterEmpty: false, updatedDoc: result.updatedDoc };
 }
 
 export async function generateGuestQrCashRegister({
