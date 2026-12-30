@@ -24,9 +24,10 @@ import {
   Delete,
   History,
   Lock,
-  Plus,
   QrCode,
   Receipt,
+  ShoppingBasket,
+  ShoppingCart,
   Trash,
   X,
 } from "lucide-react-native";
@@ -70,6 +71,14 @@ import {
 const ID_AD_HOC_ITEM = "__valor_avulso__";
 const ID_PAY_LATER_ITEM = "__pagamento_depois__";
 const DEFAULT_CASH_REGISTER_NAME = "Caixa Vendas";
+
+// Ícone de cada método no display (Depois usa o relógio: é o valor
+// que fica para depois).
+const METHOD_DISPLAY_ICON = {
+  especie: Banknote,
+  pix: QrCode,
+  depois: Clock,
+};
 const QR_SESSION_KEYS = [
   "@tig_sessao_qr_v1",
   "@tig_sessao_qr",
@@ -146,7 +155,7 @@ export default function Sales(props = {}) {
   const [selectedMethod, setSelectedMethod] = useState(null);
   const [adHocCents, setAdHocCents] = useState(0);
   const [basketMap, setBasketMap] = useState({});
-  const [selectedMethodTotal, setSelectedMethodTotal] = useState(null);
+  const [selectedMethodTotals, setSelectedMethodTotals] = useState([]);
   const [historyExpanded, setHistoryExpanded] = useState(false);
   const [pendingPayLater, setPendingPayLater] = useState(null);
   const [buyerName, setBuyerName] = useState("");
@@ -1045,7 +1054,7 @@ export default function Sales(props = {}) {
   const handleCalculatorDigit = useCallback(
     (digit) => {
       if (caixaBloqueadoPorAprovacao) return;
-      setSelectedMethodTotal(null);
+      setSelectedMethodTotals([]);
       setAdHocCents((prev) => {
         const prox = prev * 10 + digit;
         if (prox > 99999999) return prev;
@@ -1057,19 +1066,19 @@ export default function Sales(props = {}) {
 
   const handleCalculatorBackspace = useCallback(() => {
     if (caixaBloqueadoPorAprovacao) return;
-    setSelectedMethodTotal(null);
+    setSelectedMethodTotals([]);
     setAdHocCents((prev) => Math.floor(prev / 10));
   }, [caixaBloqueadoPorAprovacao]);
 
   const handleCalculatorClear = useCallback(() => {
     if (caixaBloqueadoPorAprovacao) return;
-    setSelectedMethodTotal(null);
+    setSelectedMethodTotals([]);
     setAdHocCents(0);
   }, [caixaBloqueadoPorAprovacao]);
 
   const handleAddAdHocAmount = useCallback(() => {
     if (caixaBloqueadoPorAprovacao) return;
-    setSelectedMethodTotal(null);
+    setSelectedMethodTotals([]);
     const amountNum = Number((adHocCents / 100).toFixed(2));
     if (!Number.isFinite(amountNum) || amountNum <= 0) {
       showAlert({
@@ -1258,7 +1267,7 @@ export default function Sales(props = {}) {
 
   const handleTogglePaymentMethods = useCallback(() => {
     if (caixaBloqueadoPorAprovacao || !hasCartValue) return;
-    setSelectedMethodTotal(null);
+    setSelectedMethodTotals([]);
     setPaymentMethodsVisible((prev) => {
       const proximo = !prev;
       if (!proximo) {
@@ -1285,7 +1294,7 @@ export default function Sales(props = {}) {
           onPress: () => {
             limparVendaAtual();
             setAdHocCents(0);
-            setSelectedMethodTotal(null);
+            setSelectedMethodTotals([]);
           },
         },
       ],
@@ -1645,21 +1654,26 @@ export default function Sales(props = {}) {
                 ]}
               >
                 {/* Abas de comando acima do display, como as abas da
-                    primeira imagem: tocar num método mostra o total
-                    acumulado dele no display; tocar de novo volta para a
-                    venda atual. */}
+                    primeira imagem: tocar num método soma o total
+                    acumulado dele no display — dá para selecionar mais
+                    de um; tocar de novo tira ele da soma. Sem nenhum
+                    selecionado, o display volta para a venda atual. */}
                 <View style={styles.methodTabsRow}>
                   {[
                     ["especie", "Espécie"],
                     ["pix", "Pix"],
                     ["depois", "Depois"],
                   ].map(([key, label]) => {
-                    const selected = selectedMethodTotal === key;
+                    const selected = selectedMethodTotals.includes(key);
                     return (
                       <TouchableOpacity
                         key={key}
                         onPress={() =>
-                          setSelectedMethodTotal(selected ? null : key)
+                          setSelectedMethodTotals((prev) =>
+                            prev.includes(key)
+                              ? prev.filter((m) => m !== key)
+                              : [...prev, key]
+                          )
                         }
                         activeOpacity={0.75}
                         style={styles.methodTab}
@@ -1684,20 +1698,28 @@ export default function Sales(props = {}) {
                     selecionado, mostra a venda — enquanto digita, a linha
                     pequena é o Total e o número grande é o Parcial; depois
                     de registrar, o número grande é o Total e a linha
-                    pequena é a quantidade de itens. Com um método
-                    selecionado, mostra o total acumulado dele. */}
+                    pequena é a quantidade de itens. Com métodos
+                    selecionados, mostra a soma deles, com um ícone de
+                    cada método à esquerda do valor (e o ícone da venda
+                    quando nenhum método está selecionado). */}
                 <View style={styles.calcDisplay}>
                   <AppText
                     variant="regular"
                     numberOfLines={1}
                     style={[styles.calcDisplaySmall, { color: muted }]}
                   >
-                    {selectedMethodTotal
-                      ? {
-                          especie: "Espécie",
-                          pix: "Pix",
-                          depois: "Depois",
-                        }[selectedMethodTotal]
+                    {selectedMethodTotals.length > 0
+                      ? ["especie", "pix", "depois"]
+                          .filter((m) => selectedMethodTotals.includes(m))
+                          .map(
+                            (m) =>
+                              ({
+                                especie: "Espécie",
+                                pix: "Pix",
+                                depois: "Depois",
+                              })[m]
+                          )
+                          .join(" + ")
                       : currentAdHocAmount > 0
                         ? `Total ${formatCurrencyBRL(basketTotal).replace(
                             /^R\$\s*/,
@@ -1709,21 +1731,53 @@ export default function Sales(props = {}) {
                             }`
                           : ""}
                   </AppText>
-                  <AppText
-                    variant="extrabold"
-                    numberOfLines={1}
-                    adjustsFontSizeToFit
-                    minimumFontScale={0.5}
-                    style={[styles.calcDisplayValue, { color: text }]}
-                  >
-                    {formatCurrencyBRL(
-                      selectedMethodTotal
-                        ? totalsByMethod[selectedMethodTotal]
-                        : currentAdHocAmount > 0
-                          ? currentAdHocAmount
-                          : basketTotal
-                    ).replace(/^R\$\s*/, "")}
-                  </AppText>
+                  <View style={styles.calcDisplayValueRow}>
+                    <View style={styles.calcDisplayIcons}>
+                      {selectedMethodTotals.length > 0 ? (
+                        ["especie", "pix", "depois"]
+                          .filter((m) => selectedMethodTotals.includes(m))
+                          .map((m) => {
+                            const Icon = METHOD_DISPLAY_ICON[m];
+                            return (
+                              <Icon
+                                key={m}
+                                size={24}
+                                color={muted}
+                                strokeWidth={1.75}
+                              />
+                            );
+                          })
+                      ) : (
+                        <ShoppingCart
+                          size={24}
+                          color={muted}
+                          strokeWidth={1.75}
+                        />
+                      )}
+                    </View>
+                    <AppText
+                      variant="extrabold"
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.5}
+                      style={[
+                        { flexShrink: 1 },
+                        styles.calcDisplayValue,
+                        { color: text },
+                      ]}
+                    >
+                      {formatCurrencyBRL(
+                        selectedMethodTotals.length > 0
+                          ? selectedMethodTotals.reduce(
+                              (acc, m) => acc + (totalsByMethod[m] || 0),
+                              0
+                            )
+                          : currentAdHocAmount > 0
+                            ? currentAdHocAmount
+                            : basketTotal
+                      ).replace(/^R\$\s*/, "")}
+                    </AppText>
+                  </View>
                 </View>
 
                 <View
@@ -1808,10 +1862,10 @@ export default function Sales(props = {}) {
                 {/* Teclado plano, como na primeira imagem: só o
                     caractere ou o ícone, sem fundo, sem sombra e sem
                     borda, preenchendo o resto da tela até o fim. Dígitos
-                    na ordem da imagem (1 em cima); à direita os ícones
-                    das ações no lugar dos operadores — Desistir, Registrar
-                    e, em azul no fim como o "=" da imagem, Pagar. Sem
-                    botões de operadores matemáticos. */}
+                    na ordem da imagem (1 em cima); à direita as ações no
+                    lugar dos operadores — lixeira (Desistir), cestinha
+                    (Registrar) e, em azul no fim como o "=" da imagem, o
+                    nome PAGAR. Sem botões de operadores matemáticos. */}
                 <View
                   style={{ flexDirection: "row", width: "100%", flex: 1 }}
                 >
@@ -1937,7 +1991,7 @@ export default function Sales(props = {}) {
                         },
                       ]}
                     >
-                      <X size={28} color={brand} strokeWidth={1.75} />
+                      <Trash size={28} color={brand} strokeWidth={1.75} />
                     </TouchableOpacity>
 
                     <TouchableOpacity
@@ -1958,7 +2012,7 @@ export default function Sales(props = {}) {
                         },
                       ]}
                     >
-                      <Plus size={28} color={brand} strokeWidth={1.75} />
+                      <ShoppingBasket size={28} color={brand} strokeWidth={1.75} />
                     </TouchableOpacity>
 
                     <TouchableOpacity
@@ -1980,7 +2034,12 @@ export default function Sales(props = {}) {
                         },
                       ]}
                     >
-                      <Banknote size={28} color={brand} strokeWidth={1.75} />
+                      <AppText
+                        variant="bold"
+                        style={[styles.calcActionText, { color: brand }]}
+                      >
+                        PAGAR
+                      </AppText>
                     </TouchableOpacity>
                   </View>
                 </View>
@@ -2028,7 +2087,8 @@ export default function Sales(props = {}) {
       abandonSale,
       basketTotal,
       basketItemCount,
-      selectedMethodTotal,
+      selectedMethodTotals,
+      totalsByMethod,
       historyExpanded,
       historyRecords,
       pendingApprovalCashRegister?.totalGeral,
@@ -2517,6 +2577,18 @@ const styles = StyleSheet.create({
   },
   calcDisplaySmall: { fontSize: 13, lineHeight: 18, textAlign: "right" },
   calcDisplayValue: { fontSize: 56, lineHeight: 64 },
+  calcDisplayValueRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    width: "100%",
+  },
+  calcDisplayIcons: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginRight: 10,
+  },
   historyChevronButton: {
     alignSelf: "center",
     alignItems: "center",
@@ -2548,7 +2620,8 @@ const styles = StyleSheet.create({
   calcAction: {
     alignItems: "center",
     justifyContent: "center",
-  },  paymentTotalRow: {
+  },
+  calcActionText: { fontSize: 16, letterSpacing: 0.5 },  paymentTotalRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
