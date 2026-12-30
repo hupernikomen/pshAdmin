@@ -954,12 +954,18 @@ export default function Sales(props = {}) {
     [basketItems]
   );
 
-  const basketItemCount = useMemo(
+  // Soma dos valores da cesta, para o display mostrar as parcelas
+  // ("2,90 + 7,10 + 2,00") em vez da quantidade de itens.
+  const basketSumExpression = useMemo(
     () =>
-      basketItems.reduce(
-        (acc, entry) => acc + (Number(entry.quantidade) || 0),
-        0
-      ),
+      basketItems
+        .map((entry) =>
+          formatCurrencyBRL(
+            (Number(entry.produto?.preco) || 0) *
+              (Number(entry.quantidade) || 0)
+          ).replace(/^R\$\s*/, "")
+        )
+        .join(" + "),
     [basketItems]
   );
 
@@ -1623,60 +1629,58 @@ export default function Sales(props = {}) {
                     acumulado dele no display — dá para selecionar mais
                     de um; tocar de novo tira ele da soma. Sem nenhum
                     selecionado, o display volta para a venda atual. */}
-                <View style={styles.methodTabsRow}>
-                  {[
-                    ["especie", "Espécie"],
-                    ["pix", "Pix"],
-                    ["depois", "Depois"],
-                  ].map(([key, label]) => {
-                    const selected = selectedMethodTotals.includes(key);
-                    return (
-                      <TouchableOpacity
-                        key={key}
-                        onPress={() =>
-                          setSelectedMethodTotals((prev) =>
-                            prev.includes(key)
-                              ? prev.filter((m) => m !== key)
-                              : [...prev, key]
-                          )
-                        }
-                        activeOpacity={0.75}
-                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                        style={[
-                          styles.methodTab,
-                          {
-                            borderWidth: 1,
-                            borderRadius: 10,
-                            borderColor: selected ? brand : "transparent",
-                          },
-                        ]}
-                      >
-                        <AppText
-                          variant={selected ? "bold" : "medium"}
-                          numberOfLines={1}
+                {!historyExpanded && (
+                  <View style={styles.methodTabsRow}>
+                    {[
+                      ["especie", "Espécie"],
+                      ["pix", "Pix"],
+                      ["depois", "Depois"],
+                    ].map(([key, label]) => {
+                      const selected = selectedMethodTotals.includes(key);
+                      return (
+                        <TouchableOpacity
+                          key={key}
+                          onPress={() =>
+                            setSelectedMethodTotals((prev) =>
+                              prev.includes(key)
+                                ? prev.filter((m) => m !== key)
+                                : [...prev, key]
+                            )
+                          }
+                          activeOpacity={0.75}
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                           style={[
-                            styles.methodTabText,
-                            { color: selected ? brand : muted },
+                            styles.methodTab,
+                            {
+                              borderWidth: 1,
+                              borderRadius: 10,
+                              borderColor: selected ? brand : "transparent",
+                            },
                           ]}
                         >
-                          {label}
-                        </AppText>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
+                          <AppText
+                            variant={selected ? "bold" : "medium"}
+                            numberOfLines={1}
+                            style={[
+                              styles.methodTabText,
+                              { color: selected ? brand : muted },
+                            ]}
+                          >
+                            {label}
+                          </AppText>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                )}
 
-                {/* Display grande, como na primeira imagem: linha pequena
-                    + número grande, alinhados à direita. Sem método
-                    selecionado, mostra a venda — enquanto digita, a linha
-                    pequena é o Total e o número grande é o Parcial; depois
-                    de registrar, o número grande é o Total e a linha
-                    pequena é a quantidade de itens. Com métodos
-                    selecionados, mostra a soma deles, com um ícone de
-                    cada método à esquerda do valor (e o ícone da venda
-                    quando nenhum método está selecionado). Com a seta
-                    aberta, o display cresce e mostra os lançamentos
-                    acima do valor total; o teclado some enquanto isso. */}
+                {/* Display grande: linha pequena + número grande,
+                    alinhados à direita. A linha pequena mostra a soma
+                    dos valores (as parcelas, "2,90 + 7,10 + 2,00"); o
+                    número grande é o total com "=" ou o valor digitado
+                    com "+". Com a seta aberta, o display cresce e mostra
+                    os lançamentos acima do valor total; o teclado e as
+                    abas somem enquanto isso. */}
                 <View style={styles.calcDisplay}>
                   {historyExpanded ? (
                     <View style={styles.displayHistoryList}>
@@ -1756,18 +1760,7 @@ export default function Sales(props = {}) {
                       numberOfLines={1}
                       style={[styles.calcDisplaySmall, { color: muted }]}
                     >
-                      {selectedMethodTotals.length > 0
-                        ? ""
-                        : currentAdHocAmount > 0
-                          ? `Total ${formatCurrencyBRL(basketTotal).replace(
-                              /^R\$\s*/,
-                              ""
-                            )}`
-                          : basketItemCount > 0
-                            ? `${basketItemCount} ${
-                                basketItemCount === 1 ? "item" : "itens"
-                              }`
-                            : ""}
+                      {selectedMethodTotals.length > 0 ? "" : basketSumExpression}
                     </AppText>
                   )}
                   <View style={styles.calcDisplayValueRow}>
@@ -1782,21 +1775,26 @@ export default function Sales(props = {}) {
                         { color: text },
                       ]}
                     >
-                      {formatCurrencyBRL(
-                        historyExpanded
-                          ? historyRecords.reduce(
-                              (acc, item) => acc + (item.__valor || 0),
-                              0
-                            )
-                          : selectedMethodTotals.length > 0
-                            ? selectedMethodTotals.reduce(
-                                (acc, m) => acc + (totalsByMethod[m] || 0),
+                      {(!historyExpanded &&
+                      selectedMethodTotals.length === 0 &&
+                      currentAdHocAmount > 0
+                        ? "+ "
+                        : "= ") +
+                        formatCurrencyBRL(
+                          historyExpanded
+                            ? historyRecords.reduce(
+                                (acc, item) => acc + (item.__valor || 0),
                                 0
                               )
-                            : currentAdHocAmount > 0
-                              ? currentAdHocAmount
-                              : basketTotal
-                      ).replace(/^R\$\s*/, "")}
+                            : selectedMethodTotals.length > 0
+                              ? selectedMethodTotals.reduce(
+                                  (acc, m) => acc + (totalsByMethod[m] || 0),
+                                  0
+                                )
+                              : currentAdHocAmount > 0
+                                ? currentAdHocAmount
+                                : basketTotal
+                        ).replace(/^R\$\s*/, "")}
                     </AppText>
                   </View>
                 </View>
@@ -1829,6 +1827,35 @@ export default function Sales(props = {}) {
                     <ChevronDown size={20} color={muted} strokeWidth={1.75} />
                   )}
                 </TouchableOpacity>
+
+                {historyExpanded && (
+                  <TouchableOpacity
+                    onPress={requestCloseCashRegister}
+                    disabled={
+                      !canCloseCashRegister || closingCashRegister || finalizingSale
+                    }
+                    activeOpacity={0.85}
+                    style={[
+                      styles.closeCashRegisterButton,
+                      {
+                        backgroundColor: brand,
+                        opacity:
+                          !canCloseCashRegister ||
+                          closingCashRegister ||
+                          finalizingSale
+                            ? 0.45
+                            : 1,
+                      },
+                    ]}
+                  >
+                    <AppText
+                      variant="bold"
+                      style={{ color: textOnColor }}
+                    >
+                      Fechar Caixa
+                    </AppText>
+                  </TouchableOpacity>
+                )}
 
                 {/* Teclado plano, como na primeira imagem: só o texto,
                     sem fundo, sem sombra e sem borda, preenchendo o
@@ -2060,7 +2087,8 @@ export default function Sales(props = {}) {
       handleTogglePaymentMethods,
       abandonSale,
       basketTotal,
-      basketItemCount,
+      basketSumExpression,
+      requestCloseCashRegister,
       selectedMethodTotals,
       totalsByMethod,
       historyExpanded,
@@ -2439,7 +2467,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  calcActionText: { fontSize: 13, letterSpacing: 0.5 },  paymentTotalRow: {
+  calcActionText: { fontSize: 13, letterSpacing: 0.5 },
+  closeCashRegisterButton: {
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 14,
+    borderRadius: 12,
+    marginTop: 10,
+  },  paymentTotalRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
