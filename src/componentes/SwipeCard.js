@@ -84,6 +84,17 @@ export default function SwipeCard({
   // (card fechado), como antes.
   const expandAnim = useRef(new Animated.Value(0)).current;
 
+  // Long-press pede só o texto, sem abrir as ações: o `open` que
+  // ele avisa ao pai serve só para fechar os outros cards. O efeito
+  // do `open` consome este sinal (uma vez) e não abre as ações.
+  const expandOnlyRef = useRef(false);
+
+  // Fade do valor na linha nova (ver o `valueRow` abaixo): quando o
+  // texto expande, o valor some da linha do título e surge na linha
+  // de baixo — sem o fade ele teleportava, porque o LayoutAnimation
+  // anima a altura do card, não a troca de lugar do valor.
+  const valueAnim = useRef(new Animated.Value(0)).current;
+
   useEffect(() => {
     const hideIcon = expandOnPress ? open || expanded : expanded;
     Animated.timing(expandAnim, {
@@ -94,6 +105,23 @@ export default function SwipeCard({
     }).start();
   }, [expanded, expandOnPress, open, expandAnim]);
 
+  // O valor na linha nova surge com fade (opacidade + leve subida),
+  // no mesmo ritmo do LayoutAnimation que cresce o card — a descida
+  // acompanha o movimento em vez de aparecer de uma vez. Ao recolher
+  // a linha desmonta, então o valor volta a 0 sem animação.
+  useEffect(() => {
+    if (expanded) {
+      Animated.timing(valueAnim, {
+        toValue: 1,
+        duration: 300,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start();
+    } else {
+      valueAnim.setValue(0);
+    }
+  }, [expanded, valueAnim]);
+
   useEffect(() => {
     // Fechado pelo pai (ex.: outro card aberto): recolhe o texto
     // junto, para o card não ficar fechado com o ícone escondido.
@@ -101,8 +129,13 @@ export default function SwipeCard({
     // estreito; só depois o card alarga — sem reflow durante o
     // movimento (mesma ordem do `closeCard()`).
     if (!open && expandOnPress) setExpanded(false);
+    // Sinal do long-press (ver `toggleExpandNotes`): só o texto,
+    // sem as ações. É consumido aqui — a próxima abertura por toque
+    // já o encontra limpo, e um fechamento também o consome.
+    const expandOnly = expandOnlyRef.current;
+    expandOnlyRef.current = false;
     Animated.timing(openAnim, {
-      toValue: open && maxOpen > 0 ? maxOpen : 0,
+      toValue: open && maxOpen > 0 && !expandOnly ? maxOpen : 0,
       duration: OPEN_ANIM_DURATION,
       easing: Easing.out(Easing.cubic),
       // marginRight é layout: sem native driver.
@@ -171,7 +204,12 @@ export default function SwipeCard({
       }
       if (maxOpen <= 0) {
         // Sem ações o card não se move: o texto expande na hora, na
-        // largura que já é a final — não há fase 1 para esperar.
+        // largura que já é a final — não há fase 1 para esperar. Mas
+        // o pai precisa saber: sem avisar, o card que estava aberto
+        // não fecha (é o caso dos caixinhas e dos registros sem
+        // recibo e sem edição — todos sem ações). O `open` que chega
+        // ao pai não abre nada aqui (maxOpen é 0).
+        onOpenChange?.(true);
         LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
         setExpanded(true);
         onPress?.();
@@ -186,8 +224,20 @@ export default function SwipeCard({
 
   function toggleExpandNotes() {
     if (!subtitle && typeof title !== "string") return;
+    // No Histórico o long-press também seleciona o card: avisa o pai
+    // para fechar os outros (sem isso o texto expandido por
+    // long-press ficava aberto junto com outro card). Ao expandir,
+    // o sinal `expandOnly` impede que as ações abram junto; ao
+    // recolher, o pai limpa a seleção. Fora do Histórico
+    // (expandOnPress desligado) nada muda: o long-press só expande
+    // o texto, como antes.
+    const next = !expanded;
+    if (expandOnPress) {
+      if (next) expandOnlyRef.current = true;
+      onOpenChange?.(next);
+    }
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-    setExpanded((prev) => !prev);
+    setExpanded(next);
   }
 
   const panResponder = useRef(
@@ -418,12 +468,31 @@ export default function SwipeCard({
             {/* Expandido: o valor vai para a linha de baixo,
                 alinhado ao início da linha. A troca acontece no
                 mesmo `setExpanded` que expande o texto — na fase 2
-                (card já na largura final) ou no long-press — e é
-                animada pelo LayoutAnimation que já cobre essa
-                mudança. Sem valor para mostrar, a linha não existe
-                (ver `hasValueToShow`). */}
+                (card já na largura final) ou no long-press. A linha
+                surge com fade (`valueAnim`): sem ele o valor
+                teleportava da linha do título para cá de uma vez,
+                porque o LayoutAnimation anima a altura do card, não
+                a troca de lugar. Sem valor para mostrar, a linha não
+                existe (ver `hasValueToShow`). */}
             {expanded && hasValueToShow && (
-              <View style={styles.valueRow}>{renderValue()}</View>
+              <Animated.View
+                style={[
+                  styles.valueRow,
+                  {
+                    opacity: valueAnim,
+                    transform: [
+                      {
+                        translateY: valueAnim.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [-6, 0],
+                        }),
+                      },
+                    ],
+                  },
+                ]}
+              >
+                {renderValue()}
+              </Animated.View>
             )}
           </View>
         </Pressable>
