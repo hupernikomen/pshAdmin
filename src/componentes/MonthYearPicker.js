@@ -41,7 +41,7 @@ export default function MonthYearPicker({
   // parecer): verde = aprovado, âmbar = pedido pendente. O chip não
   // pinta mais — a seleção é uma borda na cor da marca.
   const approvedGreen = colors.income || "#16A34A";
-  const pendingAmber = "#D97706";
+  const pendingAmber = "#d9af06ff";
 
   return (
     <View style={style}>
@@ -114,14 +114,14 @@ export default function MonthYearPicker({
                 <>
                   {approved ? (
                     <CheckCheck
-                      size={12}
+                      size={13}
                       color={statusColor}
                       strokeWidth={2.5}
                       style={styles.statusIcon}
                     />
                   ) : (
                     <Clock
-                      size={12}
+                      size={13}
                       color={statusColor}
                       strokeWidth={2.5}
                       style={styles.statusIcon}
@@ -178,7 +178,8 @@ const styles = StyleSheet.create({
   statusIcon: {
     position: "absolute",
     top: 3,
-    right: 4,
+    right: 10,
+    backgroundColor:'#fff'
   },
   monthText: {
     fontSize: 12,

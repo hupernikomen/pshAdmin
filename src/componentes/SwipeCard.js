@@ -37,7 +37,7 @@ const OPEN_THRESHOLD = 100;
 // Timing com easing (sem overshoot) em vez de spring: o spring
 // ultrapassava o alvo e voltava, e como `marginRight` é layout
 // (driver JS), cada correção de layout aparecia como tremor.
-const OPEN_ANIM_DURATION = 380;
+const OPEN_ANIM_DURATION = 500;
 
 export default function SwipeCard({
   // Ícone Lucide (componente, não string): ex. icon={Wallet}.
@@ -127,7 +127,7 @@ export default function SwipeCard({
     if (expanded) {
       Animated.timing(valueAnim, {
         toValue: 1,
-        duration: 300,
+        duration: 500,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }).start();
@@ -372,7 +372,7 @@ export default function SwipeCard({
                   }}
                   activeOpacity={0.85}
                 >
-                  <ActionIcon size={20} color="#fff" strokeWidth={1.75} />
+                  <ActionIcon size={13} color="#fff" strokeWidth={1.75} />
                   {!!a.label && (
                     <AppText
                       variant="medium"
@@ -437,7 +437,7 @@ export default function SwipeCard({
               },
             ]}
           >
-            <Icon size={18} color={iconColor} strokeWidth={1.75} />
+            <Icon size={13} color={iconColor} strokeWidth={1.75} />
           </Animated.View>
 
           <View style={styles.center}>
@@ -459,7 +459,7 @@ export default function SwipeCard({
               <AppText
                 variant="light"
                 style={[styles.subtitle, { color: muted }]}
-                numberOfLines={expanded ? undefined : 2}
+                numberOfLines={expanded ? undefined : 1}
                 ellipsizeMode="tail"
               >
                 {subtitle}
@@ -473,7 +473,7 @@ export default function SwipeCard({
                 <View style={styles.badges}>
                   {hasReceipt && (
                     <Paperclip
-                      size={14}
+                      size={12}
                       color={muted}
                       style={styles.badgeIcon}
                       strokeWidth={1.75}
@@ -481,7 +481,7 @@ export default function SwipeCard({
                   )}
                   {canEdit && (
                     <Pencil
-                      size={14}
+                      size={12}
                       color={muted}
                       style={styles.badgeIcon}
                       strokeWidth={1.75}
@@ -491,15 +491,7 @@ export default function SwipeCard({
               )}
             </View>
 
-            {/* Expandido: o valor vai para a linha de baixo,
-                alinhado ao início da linha. A troca acontece no
-                mesmo `setExpanded` que expande o texto — na fase 2
-                (card já na largura final) ou no long-press. A linha
-                surge com fade (`valueAnim`): sem ele o valor
-                teleportava da linha do título para cá de uma vez,
-                porque o LayoutAnimation anima a altura do card, não
-                a troca de lugar. Sem valor para mostrar, a linha não
-                existe (ver `hasValueToShow`). */}
+
             {expanded && hasValueToShow && (
               <Animated.View
                 style={[
@@ -587,7 +579,7 @@ const styles = StyleSheet.create({
   cardInner: {
     flexDirection: "row",
     alignItems: "center",
-    paddingVertical: 14,
+    paddingVertical: 17,
     paddingHorizontal: 12,
   },
   iconCircle: {
