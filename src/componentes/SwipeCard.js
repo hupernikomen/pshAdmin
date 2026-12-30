@@ -44,7 +44,7 @@ const OPEN_ANIM_DURATION = 400;
 // depois do card terminar de estreitar (e do texto expandir) — e
 // surgem um após o outro. A saída é junta e rápida, antes do card
 // alargar.
-const ACTION_IN_DELAY = 200;
+const ACTION_IN_DELAY = 300;
 const ACTION_STAGGER = 80;
 const ACTION_IN_DURATION = 220;
 const ACTION_OUT_DURATION = 150;
@@ -633,7 +633,7 @@ const styles = StyleSheet.create({
     flexDirection: "column",
     justifyContent: "flex-start",
     paddingVertical: 4,
-    gap: 8,
+    
   },
   actionButton: {
     width: ACTION_WIDTH - 8,
