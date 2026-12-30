@@ -1590,7 +1590,6 @@ export default function Sales(props = {}) {
                 style={[
                   styles.adHocCard,
                   {
-                    flex: 1,
                     width: "100%",
                     backgroundColor: cardBg,
                     borderWidth: 0,
@@ -1601,9 +1600,10 @@ export default function Sales(props = {}) {
               >
                 {/* Cartão de resumo do caixa: à esquerda, os totais
                     acumulados do caixa aberto por forma de pagamento
-                    (cada venda registrada soma no seu método); à direita,
-                    o total/parcial da venda atual (cesta + valor digitado,
-                    ainda não registrado). */}
+                    (cada venda registrada soma no seu método), numa
+                    listinha bem pequena; à direita, o display que reveza:
+                    "Parcial" + valor digitado enquanto digita, "Total" +
+                    total da cesta quando nada está sendo digitado. */}
                 <View
                   style={[styles.summaryCard, { backgroundColor: cardBg }]}
                 >
@@ -1615,7 +1615,7 @@ export default function Sales(props = {}) {
                     ].map(([label, value]) => (
                       <View key={label} style={styles.summaryMethodRow}>
                         <AppText
-                          variant="semibold"
+                          variant="medium"
                           numberOfLines={1}
                           style={[
                             styles.summaryMethodLabel,
@@ -1639,21 +1639,23 @@ export default function Sales(props = {}) {
                   </View>
                   <View style={styles.summaryTotal}>
                     <AppText
-                      variant="bold"
+                      variant="medium"
                       numberOfLines={1}
-                      style={[styles.summaryTotalLabel, { color: text }]}
+                      style={[styles.summaryTotalLabel, { color: muted }]}
                     >
-                      Total/Parcial
+                      {currentAdHocAmount > 0 ? "Parcial" : "Total"}
                     </AppText>
                     <AppText
-                      variant="bold"
+                      variant="extrabold"
                       numberOfLines={1}
                       adjustsFontSizeToFit
                       minimumFontScale={0.5}
                       style={[styles.summaryTotalValue, { color: text }]}
                     >
                       {formatCurrencyBRL(
-                        basketTotal + currentAdHocAmount
+                        currentAdHocAmount > 0
+                          ? currentAdHocAmount
+                          : basketTotal
                       ).replace(/^R\$\s*/, "")}
                     </AppText>
                   </View>
@@ -1663,9 +1665,9 @@ export default function Sales(props = {}) {
                     à esquerda, PAGAR / DESISTIR / REGISTRAR ITEM à
                     direita (Registrar ocupa as duas últimas fileiras). */}
                 <View
-                  style={{ flexDirection: "row", gap: 6, width: "100%" }}
+                  style={{ flexDirection: "row", gap: 10, width: "100%" }}
                 >
-                  <View style={{ flex: 3, gap: 6 }}>
+                  <View style={{ flex: 3, gap: 10 }}>
                     {[
                       [1, 2, 3],
                       [4, 5, 6],
@@ -1673,7 +1675,7 @@ export default function Sales(props = {}) {
                     ].map((row) => (
                       <View
                         key={row.join("-")}
-                        style={{ flexDirection: "row", width: "100%", gap: 6 }}
+                        style={{ flexDirection: "row", width: "100%", gap: 10 }}
                       >
                         {row.map((digit) => (
                           <TouchableOpacity
@@ -1690,7 +1692,7 @@ export default function Sales(props = {}) {
                             ]}
                           >
                             <AppText
-                              variant="regular"
+                              variant="medium"
                               style={[styles.keypadKeyText, { color: text }]}
                             >
                               {String(digit)}
@@ -1704,7 +1706,7 @@ export default function Sales(props = {}) {
                       style={{
                         flexDirection: "row",
                         width: "100%",
-                        gap: 6,
+                        gap: 10,
                       }}
                     >
                       <TouchableOpacity
@@ -1720,7 +1722,7 @@ export default function Sales(props = {}) {
                         ]}
                       >
                         <AppText
-                          variant="regular"
+                          variant="medium"
                           style={[
                             styles.keypadKeyTextSmall,
                             { color: negative },
@@ -1743,7 +1745,7 @@ export default function Sales(props = {}) {
                         ]}
                       >
                         <AppText
-                          variant="regular"
+                          variant="medium"
                           style={[styles.keypadKeyText, { color: text }]}
                         >
                           0
@@ -1771,7 +1773,7 @@ export default function Sales(props = {}) {
                     </View>
                   </View>
 
-                  <View style={{ flex: 1, gap: 6 }}>
+                  <View style={{ flex: 1, gap: 10 }}>
                     <TouchableOpacity
                       disabled={
                         !hasCartValue || finalizingSale || closingCashRegister
@@ -2386,23 +2388,23 @@ const styles = StyleSheet.create({
   },
   summaryCard: {
     borderRadius: 16,
-    paddingVertical: 20,
+    paddingVertical: 16,
     paddingHorizontal: 18,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 12,
   },
-  summaryMethods: { gap: 14, flexShrink: 1 },
+  summaryMethods: { gap: 6, flexShrink: 1 },
   summaryMethodRow: {
     flexDirection: "row",
     alignItems: "baseline",
-    gap: 10,
+    gap: 8,
   },
-  summaryMethodLabel: { fontSize: 11, letterSpacing: 1.2, minWidth: 62 },
-  summaryMethodValue: { fontSize: 16 },
+  summaryMethodLabel: { fontSize: 10, letterSpacing: 0.5, minWidth: 52 },
+  summaryMethodValue: { fontSize: 13 },
   summaryTotal: { alignItems: "flex-end", flexShrink: 1 },
-  summaryTotalLabel: { fontSize: 12, letterSpacing: 1.2 },
+  summaryTotalLabel: { fontSize: 12, letterSpacing: 0.5 },
   summaryTotalValue: { fontSize: 44, lineHeight: 52 },
   keypadKey: {
     flex: 1,
@@ -2422,7 +2424,7 @@ const styles = StyleSheet.create({
   },
   keypadActionText: {
     fontSize: 12.5,
-    letterSpacing: 1,
+    letterSpacing: 0.5,
     textAlign: "center",
     lineHeight: 17,
   },
