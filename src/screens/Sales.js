@@ -892,8 +892,7 @@ export default function Sales(props = {}) {
       });
       setBuyerName("");
       setPayLaterBuyerWarning(false);
-      setSelectedMethod(null);
-      setPaymentMethodsVisible(true);
+      setSelectedPaymentMethod(null);
     },
     [finalizingSale, caixaBloqueadoPorAprovacao]
   );
@@ -970,8 +969,7 @@ export default function Sales(props = {}) {
 
   useEffect(() => {
     if (!hasCartValue) {
-      setSelectedMethod(null);
-      setPaymentMethodsVisible(false);
+      setSelectedPaymentMethod(null);
       setPayLaterBuyerWarning(false);
     }
   }, [hasCartValue]);
