@@ -161,7 +161,7 @@ export default function Sales(props = {}) {
       historyAnim.setValue(0);
       Animated.timing(historyAnim, {
         toValue: 1,
-        duration: 350,
+        duration: 450,
         useNativeDriver: true,
       }).start();
     } else {
@@ -710,6 +710,25 @@ export default function Sales(props = {}) {
     caixaBloqueadoPorAprovacao,
     openGuestQrModal,
   ]);
+
+  // Voltar do Header (e o botão físico do Android) fecha o histórico
+  // primeiro; só volta de fato no segundo toque, com ele já fechado.
+  // Convidado QR não passa por aqui: o botão dele encerra a sessão.
+  useEffect(() => {
+    const unsubscribe = navigation?.addListener?.(
+      "beforeRemove",
+      (e) => {
+        if (isQrGuest || !historyExpanded) return;
+        e.preventDefault();
+        LayoutAnimation.configureNext({
+          ...LayoutAnimation.Presets.easeInEaseOut,
+          duration: 450,
+        });
+        setHistoryExpanded(false);
+      }
+    );
+    return unsubscribe;
+  }, [navigation, isQrGuest, historyExpanded]);
 
   const loadQrCashRegisterHistory = useCallback(
     async (idOverride = "") => {
@@ -1449,9 +1468,20 @@ export default function Sales(props = {}) {
                     com "+". Com a seta aberta, o display cresce e mostra
                     os lançamentos acima do valor total; o teclado e as
                     abas somem enquanto isso. */}
-                <View style={styles.calcDisplay}>
+                <View
+                  style={[
+                    styles.calcDisplay,
+                    historyExpanded && { flex: 1 },
+                  ]}
+                >
                   {historyExpanded ? (
-                    <View style={styles.displayHistoryList}>
+                    <ScrollView
+                      style={styles.displayHistoryList}
+                      contentContainerStyle={{ width: "100%" }}
+                      showsVerticalScrollIndicator={false}
+                      nestedScrollEnabled
+                      keyboardShouldPersistTaps="handled"
+                    >
                       {historyRecords.length === 0 ? (
                         <AppText
                           variant="regular"
@@ -1577,7 +1607,7 @@ export default function Sales(props = {}) {
                           );
                         })
                       )}
-                    </View>
+                    </ScrollView>
                   ) : (
                     <View style={styles.calcDisplaySmallRow}>
                         {basketSumParts.map((part, index) => (
@@ -1682,14 +1712,17 @@ export default function Sales(props = {}) {
                   }}
                 />
 
-                {/* Seta do histórico: expande o display, que cresce para
-                    mostrar os lançamentos acima do valor total; o teclado
-                    some enquanto o histórico está aberto. */}
+                {/* Seta do histórico: o display cresce até ocupar o
+                    resto da tela, como uma tela de projeção puxada
+                    de cima para baixo — a lista vai sendo revelada
+                    acima do valor total, como se já estivesse lá.
+                    O teclado some enquanto o histórico está aberto. */}
                 <TouchableOpacity
                   onPress={() => {
-                    LayoutAnimation.configureNext(
-                      LayoutAnimation.Presets.easeInEaseOut
-                    );
+                    LayoutAnimation.configureNext({
+                      ...LayoutAnimation.Presets.easeInEaseOut,
+                      duration: 450,
+                    });
                     setHistoryExpanded((v) => !v);
                   }}
                   activeOpacity={0.75}
@@ -2359,6 +2392,7 @@ const styles = StyleSheet.create({
     paddingTop: 16,
     paddingBottom: 12,
     minHeight: 160,
+    overflow: "hidden",
   },
   calcDisplaySmall: { fontSize: 13, lineHeight: 18, textAlign: "right" },
   calcDisplaySmallRow: {
@@ -2396,7 +2430,7 @@ const styles = StyleSheet.create({
   historyRowBuyer: { fontSize: 13 },
   historyRowMethod: { fontSize: 13 },
   historyRowValue: { fontSize: 13 },
-  displayHistoryList: { width: "100%" },
+  displayHistoryList: { width: "100%", flex: 1 },
   displayHistoryRight: {
     flexDirection: "row",
     alignItems: "center",
