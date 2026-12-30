@@ -563,44 +563,9 @@ export default function History() {
   const [visibleCount, setVisibleCount] = useState(HISTORY_BATCH);
   const [loadingMore, setLoadingMore] = useState(false);
   const [openId, setOpenId] = useState(null);
-  // Troca sincronizada de card: ao tocar num card com outro aberto,
-  // o outro começa a fechar e este começa a abrir logo atrás, com um
-  // pequeno atraso — os movimentos se sobrepõem, sem pausa parada no
-  // meio (a espera total travava: nada acontecia por 300ms e o toque
-  // parecia não responder). Sem outro aberto, abre na hora. O timer
-  // é cancelado a cada novo toque e ao sair da tela, para não abrir
-  // um card que o usuário já descartou.
-  const pendingOpenRef = useRef(null);
-  // Atraso entre o outro começar a fechar e este começar a abrir:
-  // o bastante para um seguir o outro, curto para não parecer pausa.
-  const SWITCH_OPEN_DELAY = 120;
-
-  function onCardOpenChange(rowId, isOpen) {
-    if (isOpen) {
-      if (openId && openId !== rowId) {
-        if (pendingOpenRef.current) clearTimeout(pendingOpenRef.current);
-        pendingOpenRef.current = setTimeout(() => {
-          pendingOpenRef.current = null;
-          setOpenId(rowId);
-        }, SWITCH_OPEN_DELAY);
-        setOpenId(null);
-        return;
-      }
-      if (pendingOpenRef.current) clearTimeout(pendingOpenRef.current);
-      setOpenId(rowId);
-      return;
-    }
-    if (pendingOpenRef.current) clearTimeout(pendingOpenRef.current);
-    setOpenId(null);
-  }
-
-  // Cancela uma abertura pendente ao sair da tela.
-  useEffect(
-    () => () => {
-      if (pendingOpenRef.current) clearTimeout(pendingOpenRef.current);
-    },
-    []
-  );
+  // Troca de card simultânea: ao tocar num card com outro aberto, o
+  // pai troca o `openId` na hora — o outro fecha e este abre juntos,
+  // no mesmo movimento (sem espera: a espera travava o toque).
   const loadTimerRef = useRef(null);
 
   const clearLoadTimer = useCallback(() => {
@@ -925,7 +890,9 @@ export default function History() {
               actions={actions}
               actionsVertical
               open={openId === item.rowId}
-              onOpenChange={(isOpen) => onCardOpenChange(item.rowId, isOpen)}
+              onOpenChange={(isOpen) =>
+                setOpenId(isOpen ? item.rowId : null)
+              }
             />
           );
         }}
