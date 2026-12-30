@@ -1,5 +1,5 @@
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { ArrowUpDown, WalletMinimal, SquareMenu } from 'lucide-react-native';
+import { ArrowUpDown, PlayingCardsFan, SquareText } from 'lucide-react-native';
 
 import TabBar from '../componentes/CustomTabBar';
 
@@ -33,7 +33,7 @@ export default function Tabs() {
         name="Home"
         component={Home}
         options={{
-          tabBarIcon: WalletMinimal,
+          tabBarIcon: PlayingCardsFan,
           headerShown: false,
         }}
         />
@@ -49,7 +49,7 @@ export default function Tabs() {
         name="Relatório Financeiro"
         component={Reports}
         options={{
-          tabBarIcon: SquareMenu,
+          tabBarIcon: SquareText,
           headerShown: false,
         }}
       />

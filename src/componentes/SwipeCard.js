@@ -32,12 +32,12 @@ if (
 }
 
 const ACTION_WIDTH = 64;
-const OPEN_THRESHOLD = 40;
+const OPEN_THRESHOLD = 100;
 // Duração única de abrir/fechar (card + ícone): um só movimento.
 // Timing com easing (sem overshoot) em vez de spring: o spring
 // ultrapassava o alvo e voltava, e como `marginRight` é layout
 // (driver JS), cada correção de layout aparecia como tremor.
-const OPEN_ANIM_DURATION = 280;
+const OPEN_ANIM_DURATION = 380;
 
 export default function SwipeCard({
   // Ícone Lucide (componente, não string): ex. icon={Wallet}.
