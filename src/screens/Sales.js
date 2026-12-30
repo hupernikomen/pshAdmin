@@ -6,6 +6,7 @@ import {
   FlatList,
   ActivityIndicator,
   RefreshControl,
+  ScrollView,
   KeyboardAvoidingView,
   Keyboard,
   Platform,
@@ -16,10 +17,14 @@ import QRCode from "react-native-qrcode-svg";
 import {
   ArrowLeft,
   Banknote,
+  ChevronDown,
+  ChevronUp,
   CircleX,
   Clock,
   Delete,
   History,
+  Lock,
+  Plus,
   QrCode,
   Receipt,
   Trash,
@@ -141,6 +146,8 @@ export default function Sales(props = {}) {
   const [selectedMethod, setSelectedMethod] = useState(null);
   const [adHocCents, setAdHocCents] = useState(0);
   const [basketMap, setBasketMap] = useState({});
+  const [selectedMethodTotal, setSelectedMethodTotal] = useState(null);
+  const [historyExpanded, setHistoryExpanded] = useState(false);
   const [pendingPayLater, setPendingPayLater] = useState(null);
   const [buyerName, setBuyerName] = useState("");
   const [payLaterBuyerWarning, setPayLaterBuyerWarning] = useState(false);
@@ -700,6 +707,27 @@ export default function Sales(props = {}) {
               strokeWidth={1.75}
             />
           </TouchableOpacity>
+          <TouchableOpacity
+            onPress={requestCloseCashRegister}
+            disabled={
+              !canCloseCashRegister || closingCashRegister || finalizingSale
+            }
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            activeOpacity={0.75}
+            style={[
+              styles.headerIconButton,
+              {
+                opacity:
+                  !canCloseCashRegister ||
+                  closingCashRegister ||
+                  finalizingSale
+                    ? 0.45
+                    : 1,
+              },
+            ]}
+          >
+            <Lock size={22} color={text} strokeWidth={1.75} />
+          </TouchableOpacity>
         </View>
       ),
     });
@@ -714,6 +742,10 @@ export default function Sales(props = {}) {
     openGuestQrModal,
     toggleHistory,
     historyModeActive,
+    requestCloseCashRegister,
+    canCloseCashRegister,
+    closingCashRegister,
+    finalizingSale,
   ]);
 
   const loadQrCashRegisterHistory = useCallback(
@@ -1013,6 +1045,7 @@ export default function Sales(props = {}) {
   const handleCalculatorDigit = useCallback(
     (digit) => {
       if (caixaBloqueadoPorAprovacao) return;
+      setSelectedMethodTotal(null);
       setAdHocCents((prev) => {
         const prox = prev * 10 + digit;
         if (prox > 99999999) return prev;
@@ -1024,16 +1057,19 @@ export default function Sales(props = {}) {
 
   const handleCalculatorBackspace = useCallback(() => {
     if (caixaBloqueadoPorAprovacao) return;
+    setSelectedMethodTotal(null);
     setAdHocCents((prev) => Math.floor(prev / 10));
   }, [caixaBloqueadoPorAprovacao]);
 
   const handleCalculatorClear = useCallback(() => {
     if (caixaBloqueadoPorAprovacao) return;
+    setSelectedMethodTotal(null);
     setAdHocCents(0);
   }, [caixaBloqueadoPorAprovacao]);
 
   const handleAddAdHocAmount = useCallback(() => {
     if (caixaBloqueadoPorAprovacao) return;
+    setSelectedMethodTotal(null);
     const amountNum = Number((adHocCents / 100).toFixed(2));
     if (!Number.isFinite(amountNum) || amountNum <= 0) {
       showAlert({
@@ -1222,6 +1258,7 @@ export default function Sales(props = {}) {
 
   const handleTogglePaymentMethods = useCallback(() => {
     if (caixaBloqueadoPorAprovacao || !hasCartValue) return;
+    setSelectedMethodTotal(null);
     setPaymentMethodsVisible((prev) => {
       const proximo = !prev;
       if (!proximo) {
@@ -1248,6 +1285,7 @@ export default function Sales(props = {}) {
           onPress: () => {
             limparVendaAtual();
             setAdHocCents(0);
+            setSelectedMethodTotal(null);
           },
         },
       ],
@@ -1603,61 +1641,64 @@ export default function Sales(props = {}) {
                     width: "100%",
                     backgroundColor: cardBg,
                     borderWidth: 0,
-                    padding: 14,
-                    gap: 12,
                   },
                 ]}
               >
-                {/* Cartão de resumo do caixa: à esquerda, os totais
-                    acumulados do caixa aberto por forma de pagamento
-                    (cada venda registrada soma no seu método), numa
-                    listinha bem pequena; à direita, o display em duas
-                    linhas, como uma calculadora: a linha pequena mostra
-                    o valor complementar (o Total da cesta enquanto
-                    digita; a quantidade de itens quando o grande é o
-                    Total) e o número grande reveza entre o Parcial
-                    digitado e o Total da cesta. Abaixo do display, uma
-                    linha fina separa o display do teclado. */}
-                <View
-                  style={[styles.summaryCard, { backgroundColor: cardBg }]}
-                >
-                  <View style={styles.summaryMethods}>
-                    {[
-                      ["ESPÉCIE", totalsByMethod.especie],
-                      ["PIX", totalsByMethod.pix],
-                      ["DEPOIS", totalsByMethod.depois],
-                    ].map(([label, value]) => (
-                      <View key={label} style={styles.summaryMethodRow}>
+                {/* Abas de comando acima do display, como as abas da
+                    primeira imagem: tocar num método mostra o total
+                    acumulado dele no display; tocar de novo volta para a
+                    venda atual. */}
+                <View style={styles.methodTabsRow}>
+                  {[
+                    ["especie", "Espécie"],
+                    ["pix", "Pix"],
+                    ["depois", "Depois"],
+                  ].map(([key, label]) => {
+                    const selected = selectedMethodTotal === key;
+                    return (
+                      <TouchableOpacity
+                        key={key}
+                        onPress={() =>
+                          setSelectedMethodTotal(selected ? null : key)
+                        }
+                        activeOpacity={0.75}
+                        style={styles.methodTab}
+                      >
                         <AppText
-                          variant="medium"
+                          variant={selected ? "bold" : "medium"}
                           numberOfLines={1}
                           style={[
-                            styles.summaryMethodLabel,
-                            { color: muted },
+                            styles.methodTabText,
+                            { color: selected ? brand : muted },
                           ]}
                         >
                           {label}
                         </AppText>
-                        <AppText
-                          variant="semibold"
-                          numberOfLines={1}
-                          style={[
-                            styles.summaryMethodValue,
-                            { color: text },
-                          ]}
-                        >
-                          {formatCurrencyBRL(value)}
-                        </AppText>
-                      </View>
-                    ))}
-                  </View>
-                  <View style={styles.summaryTotal}>
-                    <AppText
-                      variant="regular"
-                      numberOfLines={1}
-                      style={[styles.summaryTotalSmall, { color: muted }]}
-                    >
-                      {currentAdHocAmount > 0
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                {/* Display grande, como na primeira imagem: linha pequena
+                    + número grande, alinhados à direita. Sem método
+                    selecionado, mostra a venda — enquanto digita, a linha
+                    pequena é o Total e o número grande é o Parcial; depois
+                    de registrar, o número grande é o Total e a linha
+                    pequena é a quantidade de itens. Com um método
+                    selecionado, mostra o total acumulado dele. */}
+                <View style={styles.calcDisplay}>
+                  <AppText
+                    variant="regular"
+                    numberOfLines={1}
+                    style={[styles.calcDisplaySmall, { color: muted }]}
+                  >
+                    {selectedMethodTotal
+                      ? {
+                          especie: "Espécie",
+                          pix: "Pix",
+                          depois: "Depois",
+                        }[selectedMethodTotal]
+                      : currentAdHocAmount > 0
                         ? `Total ${formatCurrencyBRL(basketTotal).replace(
                             /^R\$\s*/,
                             ""
@@ -1667,21 +1708,22 @@ export default function Sales(props = {}) {
                               basketItemCount === 1 ? "item" : "itens"
                             }`
                           : ""}
-                    </AppText>
-                    <AppText
-                      variant="extrabold"
-                      numberOfLines={1}
-                      adjustsFontSizeToFit
-                      minimumFontScale={0.5}
-                      style={[styles.summaryTotalValue, { color: text }]}
-                    >
-                      {formatCurrencyBRL(
-                        currentAdHocAmount > 0
+                  </AppText>
+                  <AppText
+                    variant="extrabold"
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.5}
+                    style={[styles.calcDisplayValue, { color: text }]}
+                  >
+                    {formatCurrencyBRL(
+                      selectedMethodTotal
+                        ? totalsByMethod[selectedMethodTotal]
+                        : currentAdHocAmount > 0
                           ? currentAdHocAmount
                           : basketTotal
-                      ).replace(/^R\$\s*/, "")}
-                    </AppText>
-                  </View>
+                    ).replace(/^R\$\s*/, "")}
+                  </AppText>
                 </View>
 
                 <View
@@ -1692,17 +1734,88 @@ export default function Sales(props = {}) {
                   }}
                 />
 
-                {/* Teclado + ações na mesma grade de 4 colunas: dígitos
-                    à esquerda, PAGAR / DESISTIR / REGISTRAR ITEM à
-                    direita (Registrar ocupa as duas últimas fileiras).
-                    As fileiras esticam (flex: 1) para a calculadora
-                    preencher a altura da tela; as teclas ficam mais
-                    altas que quadradas, sem aspectRatio. Sem botões de
-                    operadores matemáticos: só dígitos, C, 0 e apagar. */}
-                <View
-                  style={{ flexDirection: "row", gap: 10, width: "100%", flex: 1 }}
+                {/* Seta do histórico, como na segunda imagem: abre um
+                    display maior com os lançamentos do caixa. */}
+                <TouchableOpacity
+                  onPress={() => setHistoryExpanded((v) => !v)}
+                  activeOpacity={0.75}
+                  hitSlop={{ top: 8, bottom: 8, left: 40, right: 40 }}
+                  style={styles.historyChevronButton}
                 >
-                  <View style={{ flex: 3, gap: 10 }}>
+                  {historyExpanded ? (
+                    <ChevronUp size={20} color={muted} strokeWidth={1.75} />
+                  ) : (
+                    <ChevronDown size={20} color={muted} strokeWidth={1.75} />
+                  )}
+                </TouchableOpacity>
+
+                {historyExpanded && (
+                  <ScrollView
+                    style={styles.historyPanel}
+                    showsVerticalScrollIndicator={false}
+                    keyboardShouldPersistTaps="handled"
+                    nestedScrollEnabled
+                  >
+                    {historyRecords.length === 0 ? (
+                      <AppText
+                        variant="regular"
+                        style={[styles.historyEmpty, { color: muted }]}
+                      >
+                        Nenhum registro neste caixa ainda.
+                      </AppText>
+                    ) : (
+                      historyRecords.map((item, index) => (
+                        <View
+                          key={item.__idHistorico || `hist_${index}`}
+                          style={[
+                            styles.historyRow,
+                            { borderBottomColor: borderSubtle },
+                          ]}
+                        >
+                          <AppText
+                            variant="regular"
+                            numberOfLines={1}
+                            style={[styles.historyRowDate, { color: muted }]}
+                          >
+                            {formatRecordDateTime(item)}
+                          </AppText>
+                          <AppText
+                            variant="medium"
+                            numberOfLines={1}
+                            style={[styles.historyRowMethod, { color: text }]}
+                          >
+                            {
+                              {
+                                especie: "Espécie",
+                                pix: "Pix",
+                                depois: "Depois",
+                              }[item.__forma] || "Venda"
+                            }
+                          </AppText>
+                          <AppText
+                            variant="semibold"
+                            numberOfLines={1}
+                            style={[styles.historyRowValue, { color: text }]}
+                          >
+                            {formatCurrencyBRL(item.__valor)}
+                          </AppText>
+                        </View>
+                      ))
+                    )}
+                  </ScrollView>
+                )}
+
+                {/* Teclado plano, como na primeira imagem: só o
+                    caractere ou o ícone, sem fundo, sem sombra e sem
+                    borda, preenchendo o resto da tela até o fim. Dígitos
+                    na ordem da imagem (1 em cima); à direita os ícones
+                    das ações no lugar dos operadores — Desistir, Registrar
+                    e, em azul no fim como o "=" da imagem, Pagar. Sem
+                    botões de operadores matemáticos. */}
+                <View
+                  style={{ flexDirection: "row", width: "100%", flex: 1 }}
+                >
+                  <View style={{ flex: 3 }}>
                     {[
                       [1, 2, 3],
                       [4, 5, 6],
@@ -1710,7 +1823,7 @@ export default function Sales(props = {}) {
                     ].map((row) => (
                       <View
                         key={row.join("-")}
-                        style={{ flexDirection: "row", width: "100%", gap: 10, flex: 1 }}
+                        style={{ flexDirection: "row", width: "100%", flex: 1 }}
                       >
                         {row.map((digit) => (
                           <TouchableOpacity
@@ -1719,16 +1832,15 @@ export default function Sales(props = {}) {
                             onPress={() => handleCalculatorDigit(digit)}
                             activeOpacity={0.75}
                             style={[
-                              styles.keypadKey,
+                              styles.calcKey,
                               {
-                                backgroundColor: cardBg,
                                 opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1,
                               },
                             ]}
                           >
                             <AppText
                               variant="medium"
-                              style={[styles.keypadKeyText, { color: text }]}
+                              style={[styles.calcKeyText, { color: text }]}
                             >
                               {String(digit)}
                             </AppText>
@@ -1741,7 +1853,6 @@ export default function Sales(props = {}) {
                       style={{
                         flexDirection: "row",
                         width: "100%",
-                        gap: 10,
                         flex: 1,
                       }}
                     >
@@ -1750,9 +1861,8 @@ export default function Sales(props = {}) {
                         onPress={handleCalculatorClear}
                         activeOpacity={0.75}
                         style={[
-                          styles.keypadKey,
+                          styles.calcKey,
                           {
-                            backgroundColor: softBg,
                             opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1,
                           },
                         ]}
@@ -1760,7 +1870,7 @@ export default function Sales(props = {}) {
                         <AppText
                           variant="medium"
                           style={[
-                            styles.keypadKeyTextSmall,
+                            styles.calcKeyTextSmall,
                             { color: negative },
                           ]}
                         >
@@ -1773,16 +1883,15 @@ export default function Sales(props = {}) {
                         onPress={() => handleCalculatorDigit(0)}
                         activeOpacity={0.75}
                         style={[
-                          styles.keypadKey,
+                          styles.calcKey,
                           {
-                            backgroundColor: cardBg,
                             opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1,
                           },
                         ]}
                       >
                         <AppText
                           variant="medium"
-                          style={[styles.keypadKeyText, { color: text }]}
+                          style={[styles.calcKeyText, { color: text }]}
                         >
                           0
                         </AppText>
@@ -1793,9 +1902,8 @@ export default function Sales(props = {}) {
                         onPress={handleCalculatorBackspace}
                         activeOpacity={0.75}
                         style={[
-                          styles.keypadKey,
+                          styles.calcKey,
                           {
-                            backgroundColor: softBg,
                             opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1,
                           },
                         ]}
@@ -1809,39 +1917,7 @@ export default function Sales(props = {}) {
                     </View>
                   </View>
 
-                  <View style={{ flex: 1, gap: 10 }}>
-                    <TouchableOpacity
-                      disabled={
-                        !hasCartValue || finalizingSale || closingCashRegister
-                      }
-                      onPress={handleTogglePaymentMethods}
-                      activeOpacity={0.85}
-                      style={[
-                        styles.keypadAction,
-                        {
-                          flex: 1,
-                          backgroundColor: brand,
-                          opacity:
-                            !hasCartValue ||
-                            finalizingSale ||
-                            closingCashRegister
-                              ? 0.45
-                              : 1,
-                        },
-                      ]}
-                    >
-                      <AppText
-                        variant="bold"
-                        numberOfLines={1}
-                        style={[
-                          styles.keypadActionText,
-                          { color: textOnColor },
-                        ]}
-                      >
-                        PAGAR
-                      </AppText>
-                    </TouchableOpacity>
-
+                  <View style={{ flex: 1 }}>
                     <TouchableOpacity
                       disabled={
                         !hasCartValue || finalizingSale || closingCashRegister
@@ -1849,10 +1925,9 @@ export default function Sales(props = {}) {
                       onPress={abandonSale}
                       activeOpacity={0.85}
                       style={[
-                        styles.keypadAction,
+                        styles.calcAction,
                         {
                           flex: 1,
-                          backgroundColor: cardBg,
                           opacity:
                             !hasCartValue ||
                             finalizingSale ||
@@ -1862,13 +1937,7 @@ export default function Sales(props = {}) {
                         },
                       ]}
                     >
-                      <AppText
-                        variant="bold"
-                        numberOfLines={1}
-                        style={[styles.keypadActionText, { color: text }]}
-                      >
-                        DESISTIR
-                      </AppText>
+                      <X size={28} color={brand} strokeWidth={1.75} />
                     </TouchableOpacity>
 
                     <TouchableOpacity
@@ -1878,10 +1947,9 @@ export default function Sales(props = {}) {
                       onPress={handleAddAdHocAmount}
                       activeOpacity={0.85}
                       style={[
-                        styles.keypadAction,
+                        styles.calcAction,
                         {
                           flex: 2,
-                          backgroundColor: cardBg,
                           opacity:
                             caixaBloqueadoPorAprovacao ||
                             currentAdHocAmount <= 0
@@ -1890,20 +1958,34 @@ export default function Sales(props = {}) {
                         },
                       ]}
                     >
-                      <AppText
-                        variant="bold"
-                        numberOfLines={2}
-                        style={[styles.keypadActionText, { color: text }]}
-                      >
-                        REGISTRAR ITEM
-                      </AppText>
+                      <Plus size={28} color={brand} strokeWidth={1.75} />
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      disabled={
+                        !hasCartValue || finalizingSale || closingCashRegister
+                      }
+                      onPress={handleTogglePaymentMethods}
+                      activeOpacity={0.85}
+                      style={[
+                        styles.calcAction,
+                        {
+                          flex: 1,
+                          opacity:
+                            !hasCartValue ||
+                            finalizingSale ||
+                            closingCashRegister
+                              ? 0.45
+                              : 1,
+                        },
+                      ]}
+                    >
+                      <Banknote size={28} color={brand} strokeWidth={1.75} />
                     </TouchableOpacity>
                   </View>
                 </View>
               </View>
-            )}
-
-            
+            )}            
           </>
         )}
       </View>
@@ -1946,6 +2028,9 @@ export default function Sales(props = {}) {
       abandonSale,
       basketTotal,
       basketItemCount,
+      selectedMethodTotal,
+      historyExpanded,
+      historyRecords,
       pendingApprovalCashRegister?.totalGeral,
     ]
   );
@@ -1968,12 +2053,13 @@ export default function Sales(props = {}) {
         ) : (
           <FlatList
             ref={listRef}
+            style={{ flex: 1 }}
             data={listData}
             keyExtractor={(item, index) =>
               item.__idHistorico || `hist_${index}`
             }
             ListHeaderComponent={scrollableHeader}
-            contentContainerStyle={[styles.listContent, { paddingBottom: 24 }]}
+            contentContainerStyle={[styles.listContent, { paddingBottom: 8 }]}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             refreshControl={
@@ -2116,35 +2202,6 @@ export default function Sales(props = {}) {
           />
         )}
 
-        {adHocModeActive && (
-          <TouchableOpacity
-            disabled={
-              !canCloseCashRegister || closingCashRegister || finalizingSale
-            }
-            onPress={requestCloseCashRegister}
-            activeOpacity={0.85}
-            style={[
-              styles.closeCashRegisterButton,
-              {
-                backgroundColor: cardBg,
-                opacity:
-                  !canCloseCashRegister ||
-                  closingCashRegister ||
-                  finalizingSale
-                    ? 0.45
-                    : 1,
-              },
-            ]}
-          >
-            <AppText
-              variant="semibold"
-              numberOfLines={1}
-              style={[styles.closeCashRegisterButtonText, { color: text }]}
-            >
-              ENCERRAR VENDA E FECHAR O CAIXA
-            </AppText>
-          </TouchableOpacity>
-        )}
       </View>
 
       <Modal
@@ -2416,67 +2473,65 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   topConfirmPixButtonText: { fontSize: 13.5 },
-  adHocCard: { borderRadius: 18, padding: 14, gap: 12 },
+  adHocCard: { borderRadius: 20, padding: 16, gap: 10 },
   headerIconButton: {
     width: 40,
     height: 40,
     alignItems: "center",
     justifyContent: "center",
   },
-  summaryCard: {
-    borderRadius: 16,
-    paddingVertical: 16,
-    paddingHorizontal: 18,
+  methodTabsRow: {
+    flexDirection: "row",
+    width: "100%",
+  },
+  methodTab: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 10,
+  },
+  methodTabText: { fontSize: 14, letterSpacing: 0.5 },
+  calcDisplay: {
+    alignItems: "flex-end",
+    justifyContent: "flex-end",
+    paddingTop: 10,
+    paddingBottom: 6,
+    minHeight: 120,
+  },
+  calcDisplaySmall: { fontSize: 13, lineHeight: 18, textAlign: "right" },
+  calcDisplayValue: { fontSize: 56, lineHeight: 64 },
+  historyChevronButton: {
+    alignSelf: "center",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 4,
+    paddingHorizontal: 16,
+  },
+  historyPanel: { width: "100%", maxHeight: 210, marginTop: 2 },
+  historyEmpty: { fontSize: 13, textAlign: "center", paddingVertical: 12 },
+  historyRow: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-  },
-  summaryMethods: { gap: 6, flexShrink: 1 },
-  summaryMethodRow: {
-    flexDirection: "row",
-    alignItems: "baseline",
     gap: 8,
+    paddingVertical: 9,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  summaryMethodLabel: { fontSize: 10, letterSpacing: 0.5, minWidth: 52 },
-  summaryMethodValue: { fontSize: 13 },
-  summaryTotal: { alignItems: "flex-end", flexShrink: 1 },
-  summaryTotalSmall: { fontSize: 13, lineHeight: 18, textAlign: "right" },
-  summaryTotalValue: { fontSize: 44, lineHeight: 52 },
-  keypadKey: {
+  historyRowDate: { fontSize: 12, flex: 1, minWidth: 0 },
+  historyRowMethod: { fontSize: 13 },
+  historyRowValue: { fontSize: 13 },
+  calcKey: {
     flex: 1,
     minWidth: 0,
-    minHeight: 64,
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  keypadKeyText: { fontSize: 30 },
-  keypadKeyTextSmall: { fontSize: 26 },
-  keypadAction: {
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 4,
-  },
-  keypadActionText: {
-    fontSize: 12.5,
-    letterSpacing: 0.5,
-    textAlign: "center",
-    lineHeight: 17,
-  },
-  closeCashRegisterButton: {
-    marginHorizontal: 14,
-    marginTop: 8,
-    marginBottom: 12,
     minHeight: 56,
-    borderRadius: 16,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 12,
   },
-  closeCashRegisterButtonText: { fontSize: 15, letterSpacing: 0.5 },
-  paymentTotalRow: {
+  calcKeyText: { fontSize: 30 },
+  calcKeyTextSmall: { fontSize: 28 },
+  calcAction: {
+    alignItems: "center",
+    justifyContent: "center",
+  },  paymentTotalRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
