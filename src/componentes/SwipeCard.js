@@ -520,7 +520,7 @@ export default function SwipeCard({
               },
             ]}
           >
-            <Icon size={13} color={iconColor} strokeWidth={1.75} />
+            <Icon size={16} color={iconColor} strokeWidth={1.75} />
           </Animated.View>
 
           <View style={styles.center}>
@@ -542,7 +542,7 @@ export default function SwipeCard({
               <AppText
                 variant="light"
                 style={[styles.subtitle, { color: muted }]}
-                numberOfLines={expanded ? undefined : 1}
+                numberOfLines={expanded ? undefined : 2}
                 ellipsizeMode="tail"
               >
                 {subtitle}

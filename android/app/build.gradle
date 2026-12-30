@@ -83,8 +83,8 @@ android {
         applicationId "com.pshadmin"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 82
-        versionName "1.5.12"
+        versionCode 83
+        versionName "1.5.13"
     }
 
     signingConfigs {
