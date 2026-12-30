@@ -27,8 +27,6 @@ import {
   Lock,
   QrCode,
   Receipt,
-  ShoppingBasket,
-  Trash,
   X,
 } from "lucide-react-native";
 import {
@@ -197,6 +195,7 @@ export default function Sales(props = {}) {
 
   const limparVendaAtual = useCallback(() => {
     setBasketMap({});
+    setAdHocCents(0);
     setPendingPayLater(null);
     setSelectedMethod(null);
     setPaymentMethodsVisible(false);
@@ -1831,127 +1830,19 @@ export default function Sales(props = {}) {
                   )}
                 </TouchableOpacity>
 
-                {/* Teclado plano, como na primeira imagem: só o
-                    caractere ou o ícone, sem fundo, sem sombra e sem
-                    borda, preenchendo o resto da tela até o fim. Dígitos
-                    na ordem da imagem (1 em cima); à direita as ações no
-                    lugar dos operadores — lixeira (Desistir), cestinha
-                    (Registrar) e, em azul no fim como o "=" da imagem, o
-                    nome PAGAR. Sem botões de operadores matemáticos. */}
+                {/* Teclado plano, como na primeira imagem: só o texto,
+                    sem fundo, sem sombra e sem borda, preenchendo o
+                    resto da tela até o fim. Três colunas por cinco
+                    linhas: em cima as ações (Desistir, Registrar e
+                    Pagar, em nomes pequenos), depois os dígitos na
+                    ordem da imagem (1 em cima) e por último C, 0 e
+                    apagar. Sem botões de operadores matemáticos. */}
                 {!historyExpanded && (
                   <View
-                    style={{ flexDirection: "row", width: "100%", flex: 1 }}
+                    style={{ flexDirection: "column", width: "100%", flex: 1 }}
                   >
-                    <View style={{ flex: 3 }}>
-                      {[
-                        [1, 2, 3],
-                        [4, 5, 6],
-                        [7, 8, 9],
-                      ].map((row) => (
-                        <View
-                          key={row.join("-")}
-                          style={{ flexDirection: "row", width: "100%", flex: 1 }}
-                        >
-                          {row.map((digit) => (
-                            <TouchableOpacity
-                              key={digit}
-                              disabled={caixaBloqueadoPorAprovacao}
-                              onPress={() => handleCalculatorDigit(digit)}
-                              activeOpacity={0.75}
-                              style={[
-                                styles.calcKey,
-                                {
-                                  opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1,
-                                },
-                              ]}
-                            >
-                              <AppText
-                                variant="medium"
-                                style={[styles.calcKeyText, { color: text }]}
-                              >
-                                {String(digit)}
-                              </AppText>
-                            </TouchableOpacity>
-                          ))}
-                        </View>
-                      ))}
-
-                      <View
-                        style={{
-                          flexDirection: "row",
-                          width: "100%",
-                          flex: 1,
-                        }}
-                      >
-                        <TouchableOpacity
-                          disabled={caixaBloqueadoPorAprovacao}
-                          onPress={handleCalculatorClear}
-                          activeOpacity={0.75}
-                          style={[
-                            styles.calcKey,
-                            {
-                              opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1,
-                            },
-                          ]}
-                        >
-                          <AppText
-                            variant="medium"
-                            style={[
-                              styles.calcKeyTextSmall,
-                              { color: negative },
-                            ]}
-                          >
-                            C
-                          </AppText>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity
-                          disabled={caixaBloqueadoPorAprovacao}
-                          onPress={() => handleCalculatorDigit(0)}
-                          activeOpacity={0.75}
-                          style={[
-                            styles.calcKey,
-                            {
-                              opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1,
-                            },
-                          ]}
-                        >
-                          <AppText
-                            variant="medium"
-                            style={[styles.calcKeyText, { color: text }]}
-                          >
-                            0
-                          </AppText>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity
-                          disabled={caixaBloqueadoPorAprovacao}
-                          onPress={handleCalculatorBackspace}
-                          activeOpacity={0.75}
-                          style={[
-                            styles.calcKey,
-                            {
-                              opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1,
-                            },
-                          ]}
-                        >
-                          <Delete
-                            size={26}
-                            color={text}
-                            strokeWidth={1.75}
-                          />
-                        </TouchableOpacity>
-                      </View>
-                    </View>
-
                     <View
-                      style={{
-                        flex: 1,
-                        backgroundColor: softBg,
-                        borderRadius: 12,
-                        padding: 6,
-                        gap: 6,
-                      }}
+                      style={{ flexDirection: "row", width: "100%", flex: 1 }}
                     >
                       <TouchableOpacity
                         disabled={
@@ -1964,15 +1855,18 @@ export default function Sales(props = {}) {
                           {
                             flex: 1,
                             opacity:
-                              !hasCartValue ||
-                              finalizingSale ||
-                              closingCashRegister
+                              !hasCartValue || finalizingSale || closingCashRegister
                                 ? 0.45
                                 : 1,
                           },
                         ]}
                       >
-                        <Trash size={28} color={brand} strokeWidth={1.75} />
+                        <AppText
+                          variant="semibold"
+                          style={[styles.calcActionText, { color: text }]}
+                        >
+                          Desistir
+                        </AppText>
                       </TouchableOpacity>
 
                       <TouchableOpacity
@@ -1984,16 +1878,20 @@ export default function Sales(props = {}) {
                         style={[
                           styles.calcAction,
                           {
-                            flex: 2,
+                            flex: 1,
                             opacity:
-                              caixaBloqueadoPorAprovacao ||
-                              currentAdHocAmount <= 0
+                              caixaBloqueadoPorAprovacao || currentAdHocAmount <= 0
                                 ? 0.45
                                 : 1,
                           },
                         ]}
                       >
-                        <ShoppingBasket size={28} color={brand} strokeWidth={1.75} />
+                        <AppText
+                          variant="semibold"
+                          style={[styles.calcActionText, { color: text }]}
+                        >
+                          Registrar
+                        </AppText>
                       </TouchableOpacity>
 
                       <TouchableOpacity
@@ -2007,9 +1905,7 @@ export default function Sales(props = {}) {
                           {
                             flex: 1,
                             opacity:
-                              !hasCartValue ||
-                              finalizingSale ||
-                              closingCashRegister
+                              !hasCartValue || finalizingSale || closingCashRegister
                                 ? 0.45
                                 : 1,
                           },
@@ -2019,8 +1915,107 @@ export default function Sales(props = {}) {
                           variant="bold"
                           style={[styles.calcActionText, { color: brand }]}
                         >
-                          PAGAR
+                          Pagar
                         </AppText>
+                      </TouchableOpacity>
+                    </View>
+                    {[
+                      [1, 2, 3],
+                      [4, 5, 6],
+                      [7, 8, 9],
+                    ].map((row) => (
+                      <View
+                        key={row.join("-")}
+                        style={{ flexDirection: "row", width: "100%", flex: 1 }}
+                      >
+                        {row.map((digit) => (
+                          <TouchableOpacity
+                            key={digit}
+                            disabled={caixaBloqueadoPorAprovacao}
+                            onPress={() => handleCalculatorDigit(digit)}
+                            activeOpacity={0.75}
+                            style={[
+                              styles.calcKey,
+                              {
+                                opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1,
+                              },
+                            ]}
+                          >
+                            <AppText
+                              variant="medium"
+                              style={[styles.calcKeyText, { color: text }]}
+                            >
+                              {String(digit)}
+                            </AppText>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+                    ))}
+
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        width: "100%",
+                        flex: 1,
+                      }}
+                    >
+                      <TouchableOpacity
+                        disabled={caixaBloqueadoPorAprovacao}
+                        onPress={handleCalculatorClear}
+                        activeOpacity={0.75}
+                        style={[
+                          styles.calcKey,
+                          {
+                            opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1,
+                          },
+                        ]}
+                      >
+                        <AppText
+                          variant="medium"
+                          style={[
+                            styles.calcKeyTextSmall,
+                            { color: negative },
+                          ]}
+                        >
+                          C
+                        </AppText>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        disabled={caixaBloqueadoPorAprovacao}
+                        onPress={() => handleCalculatorDigit(0)}
+                        activeOpacity={0.75}
+                        style={[
+                          styles.calcKey,
+                          {
+                            opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1,
+                          },
+                        ]}
+                      >
+                        <AppText
+                          variant="medium"
+                          style={[styles.calcKeyText, { color: text }]}
+                        >
+                          0
+                        </AppText>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        disabled={caixaBloqueadoPorAprovacao}
+                        onPress={handleCalculatorBackspace}
+                        activeOpacity={0.75}
+                        style={[
+                          styles.calcKey,
+                          {
+                            opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1,
+                          },
+                        ]}
+                      >
+                        <Delete
+                          size={26}
+                          color={text}
+                          strokeWidth={1.75}
+                        />
                       </TouchableOpacity>
                     </View>
                   </View>
@@ -2444,7 +2439,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  calcActionText: { fontSize: 16, letterSpacing: 0.5 },  paymentTotalRow: {
+  calcActionText: { fontSize: 13, letterSpacing: 0.5 },  paymentTotalRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
