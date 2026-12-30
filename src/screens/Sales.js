@@ -8,6 +8,8 @@ import {
   ScrollView,
   KeyboardAvoidingView,
   Keyboard,
+  LayoutAnimation,
+  UIManager,
   Platform,
   StyleSheet,
   Modal,
@@ -63,6 +65,13 @@ import {
   saveQrCashRegisterCache,
   sumEntryList,
 } from "../services/salesService";
+
+if (
+  Platform.OS === "android" &&
+  UIManager.setLayoutAnimationEnabledExperimental
+) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
 
 const ID_AD_HOC_ITEM = "__valor_avulso__";
 const ID_PAY_LATER_ITEM = "__pagamento_depois__";
@@ -1655,58 +1664,123 @@ export default function Sales(props = {}) {
                     pequena é a quantidade de itens. Com métodos
                     selecionados, mostra a soma deles, com um ícone de
                     cada método à esquerda do valor (e o ícone da venda
-                    quando nenhum método está selecionado). */}
+                    quando nenhum método está selecionado). Com a seta
+                    aberta, o display cresce e mostra os lançamentos
+                    acima do valor total; o teclado some enquanto isso. */}
                 <View style={styles.calcDisplay}>
-                  <AppText
-                    variant="regular"
-                    numberOfLines={1}
-                    style={[styles.calcDisplaySmall, { color: muted }]}
-                  >
-                    {selectedMethodTotals.length > 0
-                      ? ""
-                      : currentAdHocAmount > 0
-                        ? `Total ${formatCurrencyBRL(basketTotal).replace(
-                            /^R\$\s*/,
-                            ""
-                          )}`
-                        : basketItemCount > 0
-                          ? `${basketItemCount} ${
-                              basketItemCount === 1 ? "item" : "itens"
-                            }`
-                          : ""}
-                  </AppText>
-                  <View style={styles.calcDisplayValueRow}>
-                    <View
-                      style={[
-                        styles.calcDisplayIcons,
-                        {
-                          backgroundColor: softBg,
-                          borderColor: borderSubtle,
-                        },
-                      ]}
-                    >
-                      {selectedMethodTotals.length > 0 ? (
-                        ["especie", "pix", "depois"]
-                          .filter((m) => selectedMethodTotals.includes(m))
-                          .map((m) => {
-                            const Icon = METHOD_DISPLAY_ICON[m];
-                            return (
-                              <Icon
-                                key={m}
-                                size={18}
-                                color={muted}
-                                strokeWidth={1.75}
-                              />
-                            );
-                          })
+                  {historyExpanded ? (
+                    <View style={styles.displayHistoryList}>
+                      {historyRecords.length === 0 ? (
+                        <AppText
+                          variant="regular"
+                          style={[styles.historyEmpty, { color: muted }]}
+                        >
+                          Nenhum registro neste caixa ainda.
+                        </AppText>
                       ) : (
-                        <ShoppingCart
-                          size={18}
-                          color={muted}
-                          strokeWidth={1.75}
-                        />
+                        historyRecords.map((item, index) => (
+                          <View
+                            key={item.__idHistorico || `hist_${index}`}
+                            style={[
+                              styles.historyRow,
+                              { borderBottomColor: borderSubtle },
+                            ]}
+                          >
+                            <AppText
+                              variant="regular"
+                              numberOfLines={1}
+                              style={[styles.historyRowDate, { color: muted }]}
+                            >
+                              {formatRecordDateTime(item).replace(",", "")}
+                            </AppText>
+                            <View style={styles.displayHistoryRight}>
+                              <AppText
+                                variant="medium"
+                                numberOfLines={1}
+                                style={[styles.historyRowMethod, { color: text }]}
+                              >
+                                {
+                                  {
+                                    especie: "Espécie",
+                                    pix: "Pix",
+                                    depois: "Depois",
+                                  }[item.__forma] || "Venda"
+                                }
+                              </AppText>
+                              <AppText
+                                variant="semibold"
+                                numberOfLines={1}
+                                style={[styles.historyRowValue, { color: text }]}
+                              >
+                                {formatCurrencyBRL(item.__valor).replace(
+                                  /^R\$\s*/,
+                                  ""
+                                )}
+                              </AppText>
+                            </View>
+                          </View>
+                        ))
                       )}
                     </View>
+                  ) : (
+                    <AppText
+                      variant="regular"
+                      numberOfLines={1}
+                      style={[styles.calcDisplaySmall, { color: muted }]}
+                    >
+                      {selectedMethodTotals.length > 0
+                        ? ""
+                        : currentAdHocAmount > 0
+                          ? `Total ${formatCurrencyBRL(basketTotal).replace(
+                              /^R\$\s*/,
+                              ""
+                            )}`
+                          : basketItemCount > 0
+                            ? `${basketItemCount} ${
+                                basketItemCount === 1 ? "item" : "itens"
+                              }`
+                            : ""}
+                    </AppText>
+                  )}
+                  <View
+                    style={[
+                      styles.calcDisplayValueRow,
+                      historyExpanded && { justifyContent: "flex-end" },
+                    ]}
+                  >
+                    {!historyExpanded && (
+                      <View
+                        style={[
+                          styles.calcDisplayIcons,
+                          {
+                            backgroundColor: softBg,
+                            borderColor: borderSubtle,
+                          },
+                        ]}
+                      >
+                        {selectedMethodTotals.length > 0 ? (
+                          ["especie", "pix", "depois"]
+                            .filter((m) => selectedMethodTotals.includes(m))
+                            .map((m) => {
+                              const Icon = METHOD_DISPLAY_ICON[m];
+                              return (
+                                <Icon
+                                  key={m}
+                                  size={18}
+                                  color={muted}
+                                  strokeWidth={1.75}
+                                />
+                              );
+                            })
+                        ) : (
+                          <ShoppingCart
+                            size={18}
+                            color={muted}
+                            strokeWidth={1.75}
+                          />
+                        )}
+                      </View>
+                    )}
                     <AppText
                       variant="bold"
                       numberOfLines={1}
@@ -1719,14 +1793,19 @@ export default function Sales(props = {}) {
                       ]}
                     >
                       {formatCurrencyBRL(
-                        selectedMethodTotals.length > 0
-                          ? selectedMethodTotals.reduce(
-                              (acc, m) => acc + (totalsByMethod[m] || 0),
+                        historyExpanded
+                          ? historyRecords.reduce(
+                              (acc, item) => acc + (item.__valor || 0),
                               0
                             )
-                          : currentAdHocAmount > 0
-                            ? currentAdHocAmount
-                            : basketTotal
+                          : selectedMethodTotals.length > 0
+                            ? selectedMethodTotals.reduce(
+                                (acc, m) => acc + (totalsByMethod[m] || 0),
+                                0
+                              )
+                            : currentAdHocAmount > 0
+                              ? currentAdHocAmount
+                              : basketTotal
                       ).replace(/^R\$\s*/, "")}
                     </AppText>
                   </View>
@@ -1740,10 +1819,16 @@ export default function Sales(props = {}) {
                   }}
                 />
 
-                {/* Seta do histórico, como na segunda imagem: abre um
-                    display maior com os lançamentos do caixa. */}
+                {/* Seta do histórico: expande o display, que cresce para
+                    mostrar os lançamentos acima do valor total; o teclado
+                    some enquanto o histórico está aberto. */}
                 <TouchableOpacity
-                  onPress={() => setHistoryExpanded((v) => !v)}
+                  onPress={() => {
+                    LayoutAnimation.configureNext(
+                      LayoutAnimation.Presets.easeInEaseOut
+                    );
+                    setHistoryExpanded((v) => !v);
+                  }}
                   activeOpacity={0.75}
                   hitSlop={{ top: 8, bottom: 8, left: 40, right: 40 }}
                   style={styles.historyChevronButton}
@@ -1762,7 +1847,7 @@ export default function Sales(props = {}) {
                     lugar dos operadores — lixeira (Desistir), cestinha
                     (Registrar) e, em azul no fim como o "=" da imagem, o
                     nome PAGAR. Sem botões de operadores matemáticos. */}
-                <View style={{ flex: 1, width: "100%", position: "relative" }}>
+                {!historyExpanded && (
                   <View
                     style={{ flexDirection: "row", width: "100%", flex: 1 }}
                   >
@@ -1940,68 +2025,7 @@ export default function Sales(props = {}) {
                       </TouchableOpacity>
                     </View>
                   </View>
-                  {historyExpanded && (
-                    <ScrollView
-                      style={[
-                        styles.historyPanel,
-                        {
-                          backgroundColor: cardBg,
-                          borderColor: borderSubtle,
-                        },
-                      ]}
-                      showsVerticalScrollIndicator={false}
-                      keyboardShouldPersistTaps="handled"
-                      nestedScrollEnabled
-                    >
-                      {historyRecords.length === 0 ? (
-                        <AppText
-                          variant="regular"
-                          style={[styles.historyEmpty, { color: muted }]}
-                        >
-                          Nenhum registro neste caixa ainda.
-                        </AppText>
-                      ) : (
-                        historyRecords.map((item, index) => (
-                          <View
-                            key={item.__idHistorico || `hist_${index}`}
-                            style={[
-                              styles.historyRow,
-                              { borderBottomColor: borderSubtle },
-                            ]}
-                          >
-                            <AppText
-                              variant="regular"
-                              numberOfLines={1}
-                              style={[styles.historyRowDate, { color: muted }]}
-                            >
-                              {formatRecordDateTime(item)}
-                            </AppText>
-                            <AppText
-                              variant="medium"
-                              numberOfLines={1}
-                              style={[styles.historyRowMethod, { color: text }]}
-                            >
-                              {
-                                {
-                                  especie: "Espécie",
-                                  pix: "Pix",
-                                  depois: "Depois",
-                                }[item.__forma] || "Venda"
-                              }
-                            </AppText>
-                            <AppText
-                              variant="semibold"
-                              numberOfLines={1}
-                              style={[styles.historyRowValue, { color: text }]}
-                            >
-                              {formatCurrencyBRL(item.__valor)}
-                            </AppText>
-                          </View>
-                        ))
-                      )}
-                    </ScrollView>
-                  )}
-                </View>
+                )}
               </View>
             )}            
       </View>
@@ -2361,9 +2385,9 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 10,
+    paddingVertical: 6,
   },
-  methodTabText: { fontSize: 14, letterSpacing: 0.5 },
+  methodTabText: { fontSize: 12, letterSpacing: 0.5 },
   calcDisplay: {
     alignItems: "flex-end",
     justifyContent: "flex-end",
@@ -2372,11 +2396,11 @@ const styles = StyleSheet.create({
     minHeight: 120,
   },
   calcDisplaySmall: { fontSize: 13, lineHeight: 18, textAlign: "right" },
-  calcDisplayValue: { fontSize: 48, lineHeight: 56 },
+  calcDisplayValue: { fontSize: 48, lineHeight: 56, textAlign: "right" },
   calcDisplayValueRow: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "flex-end",
+    justifyContent: "space-between",
     width: "100%",
   },
   calcDisplayIcons: {
@@ -2398,23 +2422,6 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     paddingHorizontal: 16,
   },
-  historyPanel: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    maxHeight: 210,
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    zIndex: 10,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 8,
-    elevation: 3,
-  },
   historyEmpty: { fontSize: 13, textAlign: "center", paddingVertical: 12 },
   historyRow: {
     flexDirection: "row",
@@ -2426,6 +2433,12 @@ const styles = StyleSheet.create({
   historyRowDate: { fontSize: 12, flex: 1, minWidth: 0 },
   historyRowMethod: { fontSize: 13 },
   historyRowValue: { fontSize: 13 },
+  displayHistoryList: { width: "100%" },
+  displayHistoryRight: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
   calcKey: {
     flex: 1,
     minWidth: 0,
