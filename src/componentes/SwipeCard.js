@@ -52,6 +52,10 @@ export default function SwipeCard({
   // Histórico: ao tocar, além de abrir as ações, mostra o texto todo
   // e anima o ícone (sobe e some) — ver `expandAnim` abaixo.
   expandOnPress = false,
+  // Ações em vertical (Histórico): os botões empilham, um em cima do
+  // outro, em tamanho fixo — em vez de lado a lado esticando com a
+  // altura do card. Nas outras telas continua lado a lado.
+  actionsVertical = false,
 }) {
   const { colors, dark } = useTheme();
   const { hideValues } = usePreferences();
@@ -62,7 +66,11 @@ export default function SwipeCard({
   const text = colors.text || "#1f2933";
 
   const count = Array.isArray(actions) ? actions.length : 0;
-  const maxOpen = count * ACTION_WIDTH;
+  // Largura da faixa de ações: na vertical é uma coluna só (um botão
+  // de largura), qualquer que seja o número de ações; na horizontal é
+  // um botão de largura por ação. Sem ações, a faixa não existe.
+  const maxOpen =
+    count === 0 ? 0 : actionsVertical ? ACTION_WIDTH : count * ACTION_WIDTH;
   const Icon = icon || Circle;
 
   // Quanto o card está aberto (0 = fechado, maxOpen = aberto).
@@ -180,12 +188,20 @@ export default function SwipeCard({
       return;
     }
     onOpenChange?.(true);
-    Animated.timing(openAnim, {
-      toValue: maxOpen,
-      duration: OPEN_ANIM_DURATION,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: false,
-    }).start();
+    // A abertura é guiada pelo efeito do `open`: o pai pode segurar
+    // um pouco para fechar o outro card antes de abrir este
+    // (Histórico) — animar aqui abriria os dois ao mesmo tempo, como
+    // antes. Só anima na hora quando já estava aberto (ex.: soltou o
+    // arrastar com o card aberto), porque aí o `open` não muda e o
+    // efeito não roda.
+    if (open) {
+      Animated.timing(openAnim, {
+        toValue: maxOpen,
+        duration: OPEN_ANIM_DURATION,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: false,
+      }).start();
+    }
   }
 
   function toggle() {
@@ -329,7 +345,12 @@ export default function SwipeCard({
             { width: maxOpen, backgroundColor: backgroundContainer },
           ]}
         >
-          <View style={styles.actionsBehind}>
+          <View
+            style={[
+              styles.actionsBehind,
+              actionsVertical && styles.actionsBehindVertical,
+            ]}
+          >
             {actions.map((a, index) => {
               // Ícone Lucide da ação (componente, não string).
               const ActionIcon = a.icon || Ellipsis;
@@ -339,6 +360,7 @@ export default function SwipeCard({
                   style={[
                     styles.actionButton,
                     { backgroundColor: a.backgroundColor || "#666" },
+                    actionsVertical && styles.actionButtonVertical,
                   ]}
                   onPress={() => {
                     closeCard();
@@ -525,6 +547,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
     gap: 4,
   },
+  // Ações em vertical: os botões empilham no meio da faixa, um em
+  // cima do outro, com espaço entre eles.
+  actionsBehindVertical: {
+    flexDirection: "column",
+    justifyContent: "center",
+    paddingVertical: 4,
+    gap: 8,
+  },
   actionButton: {
     width: ACTION_WIDTH - 8,
     height: "80%",
@@ -532,6 +562,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 2,
+  },
+  // Botão de ação vertical: tamanho fixo (48×48) — não estica com a
+  // altura do card quando o texto expande.
+  actionButtonVertical: {
+    width: 48,
+    height: 48,
   },
   actionLabel: {
     marginTop: 2,
