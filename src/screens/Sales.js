@@ -2050,7 +2050,7 @@ export default function Sales(props = {}) {
           <View style={styles.loadingCenter}>
             <ActivityIndicator size="large" color={brand} />
           </View>
-        ) : (
+        ) : historyModeActive ? (
           <FlatList
             ref={listRef}
             style={{ flex: 1 }}
@@ -2200,6 +2200,23 @@ export default function Sales(props = {}) {
               return null;
             }}
           />
+        ) : (
+          <ScrollView
+            style={{ flex: 1 }}
+            contentContainerStyle={[styles.listContent, { paddingBottom: 8 }]}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={onRefresh}
+                colors={[brand]}
+                tintColor={brand}
+              />
+            }
+          >
+            {scrollableHeader}
+          </ScrollView>
         )}
 
       </View>

@@ -148,17 +148,25 @@ export function extractCashRegisterEntryFields(cashRegisterDoc) {
   for (const { field, method } of sources) {
     const list = normalizeEntryCollection(cashRegisterDoc?.[field]);
     list.forEach((item, idx) => {
+      const amount = extractRecordAmount(item);
+      const historyId = String(
+        item?.id || item?.vendaId || item?.codigo || `${field}_${idx}`
+      );
       combined.push({
         ...item,
         __rawItem: item,
         __sourceField: field,
         __sourceIndex: idx,
         __method: method,
-        __amount: extractRecordAmount(item),
+        __amount: amount,
         __timestamp: extractRecordTimestamp(item),
-        __historyId: String(
-          item?.id || item?.vendaId || item?.codigo || `${field}_${idx}`
-        ),
+        __historyId: historyId,
+        // Nomes que as telas leem: sem eles o histórico mostrava
+        // R$ 0,00 e o método errado, e o pagamento de Depois pelo
+        // histórico nunca abria.
+        __forma: method,
+        __valor: amount,
+        __idHistorico: historyId,
       });
     });
   }
