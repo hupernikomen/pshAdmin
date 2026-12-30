@@ -23,7 +23,6 @@ import {
   ChevronUp,
   CircleX,
   UserRoundPen,
-  Delete,
   Equal,
   QrCode,
   Receipt,
@@ -1052,12 +1051,6 @@ export default function Sales(props = {}) {
     [caixaBloqueadoPorAprovacao]
   );
 
-  const handleCalculatorBackspace = useCallback(() => {
-    if (caixaBloqueadoPorAprovacao) return;
-    setSelectedPaymentMethod(null);
-    setAdHocCents((prev) => Math.floor(prev / 10));
-  }, [caixaBloqueadoPorAprovacao]);
-
   const handleCalculatorClear = useCallback(() => {
     if (caixaBloqueadoPorAprovacao) return;
     setSelectedPaymentMethod(null);
@@ -1268,29 +1261,6 @@ export default function Sales(props = {}) {
     confirmSaleClose,
     showAlert,
   ]);
-
-  // "Zerar a venda" apaga a venda em andamento (itens da cesta e o
-  // valor digitado) e volta para a calculadora limpa. Pede confirmação
-  // porque é destrutivo; o registro do caixa não é tocado.
-  const abandonSale = useCallback(() => {
-    if (!hasCartValue && adHocCents <= 0) return;
-    showAlert({
-      title: "Zerar a venda",
-      message: "Os itens desta venda serão apagados. Deseja continuar?",
-      buttons: [
-        { text: "Cancelar", style: "cancel" },
-        {
-          text: "Zerar",
-          style: "destructive",
-          onPress: () => {
-            limparVendaAtual();
-            setAdHocCents(0);
-            setSelectedPaymentMethod(null);
-          },
-        },
-      ],
-    });
-  }, [hasCartValue, adHocCents, limparVendaAtual, showAlert]);
 
 
   const confirmEnabled =
@@ -1674,9 +1644,9 @@ export default function Sales(props = {}) {
                       {!historyExpanded &&
                       selectedPaymentMethod === null &&
                       currentAdHocAmount > 0 ? (
-                        <Plus size={28} color={text} strokeWidth={1.75} />
+                        <Plus size={20} color={muted} strokeWidth={1.75} />
                       ) : (
-                        <Equal size={28} color={text} strokeWidth={1.75} />
+                        <Equal size={20} color={muted} strokeWidth={1.75} />
                       )}
                       <AppText
                         variant="bold"
@@ -1768,10 +1738,10 @@ export default function Sales(props = {}) {
                 {/* Teclado plano, como na primeira imagem: só o texto,
                     sem fundo, sem sombra e sem borda, preenchendo o
                     resto da tela até o fim. Três colunas por cinco
-                    linhas: em cima as ações (Zerar, Registrar e
-                    Confirmar, em nomes pequenos), depois os dígitos na
-                    ordem da imagem (1 em cima) e por último C, 0 e
-                    apagar. Sem botões de operadores matemáticos. */}
+                    linhas: em cima só o Confirmar, depois os dígitos
+                    na ordem da imagem (1 em cima) e por último C, 0 e
+                    o + (Registrar). Sem botões de operadores
+                    matemáticos. */}
                 {!historyExpanded && (
                   <View
                     style={{ flexDirection: "column", width: "100%", flex: 1 }}
@@ -1832,56 +1802,6 @@ export default function Sales(props = {}) {
                     <View
                       style={{ flexDirection: "row", width: "100%", flex: 1 }}
                     >
-                      <TouchableOpacity
-                        disabled={
-                          !hasCartValue || finalizingSale || closingCashRegister
-                        }
-                        onPress={abandonSale}
-                        activeOpacity={0.85}
-                        style={[
-                          styles.calcAction,
-                          {
-                            flex: 1,
-                            opacity:
-                              !hasCartValue || finalizingSale || closingCashRegister
-                                ? 0.45
-                                : 1,
-                          },
-                        ]}
-                      >
-                        <AppText
-                          variant="semibold"
-                          style={[styles.calcActionText, { color: text }]}
-                        >
-                          Zerar
-                        </AppText>
-                      </TouchableOpacity>
-
-                      <TouchableOpacity
-                        disabled={
-                          caixaBloqueadoPorAprovacao || currentAdHocAmount <= 0
-                        }
-                        onPress={handleAddAdHocAmount}
-                        activeOpacity={0.85}
-                        style={[
-                          styles.calcAction,
-                          {
-                            flex: 1,
-                            opacity:
-                              caixaBloqueadoPorAprovacao || currentAdHocAmount <= 0
-                                ? 0.45
-                                : 1,
-                          },
-                        ]}
-                      >
-                        <AppText
-                          variant="semibold"
-                          style={[styles.calcActionText, { color: text }]}
-                        >
-                          Registrar
-                        </AppText>
-                      </TouchableOpacity>
-
                       <TouchableOpacity
                         disabled={
                           !confirmEnabled || finalizingSale || closingCashRegister
@@ -1991,17 +1911,24 @@ export default function Sales(props = {}) {
                       </TouchableOpacity>
 
                       <TouchableOpacity
-                        disabled={caixaBloqueadoPorAprovacao}
-                        onPress={handleCalculatorBackspace}
+                        disabled={
+                          caixaBloqueadoPorAprovacao ||
+                          currentAdHocAmount <= 0
+                        }
+                        onPress={handleAddAdHocAmount}
                         activeOpacity={0.75}
                         style={[
                           styles.calcKey,
                           {
-                            opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1,
+                            opacity:
+                              caixaBloqueadoPorAprovacao ||
+                              currentAdHocAmount <= 0
+                                ? 0.45
+                                : 1,
                           },
                         ]}
                       >
-                        <Delete
+                        <Plus
                           size={26}
                           color={text}
                           strokeWidth={1.75}
@@ -2042,9 +1969,7 @@ export default function Sales(props = {}) {
       currentAdHocAmount,
       handleCalculatorDigit,
       handleCalculatorClear,
-      handleCalculatorBackspace,
       handleAddAdHocAmount,
-      abandonSale,
       basketTotal,
       basketSumParts,
       removeBasketItem,
