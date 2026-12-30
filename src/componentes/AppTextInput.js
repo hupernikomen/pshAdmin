@@ -36,16 +36,16 @@ const AppTextInput = forwardRef(function AppTextInput(
   },
   ref
 ) {
-  const { colors, dark } = useTheme();
+  const { colors } = useTheme();
   const inputRef = useRef(null);
 
   useImperativeHandle(ref, () => inputRef.current, []);
 
   const text = colors.text;
-  const muted = colors.muted || (dark ? "#9aa0a6" : "#c5c6caff");
+  const muted = colors.muted;
   const card = colors.card;
   const defaultPlaceholder =
-    placeholderTextColor || (dark ? "#656565ff" : "#b7babcff");
+    placeholderTextColor || "#b7babcff";
 
   const hasValue = String(value ?? "").length > 0;
   const [focused, setFocused] = useState(false);

@@ -133,7 +133,7 @@ function EditableFieldRow({
 }
 
 export default function Settings() {
-  const { colors, dark } = useTheme();
+  const { colors } = useTheme();
   const navigation = useNavigation();
   const { uid } = useAuth();
   const { showAlert } = useAppAlert();
@@ -195,8 +195,8 @@ export default function Settings() {
   const deletionScheduledAt = Number(activeChurch?.exclusaoPrevistaEm) || 0;
   const deletionScheduled = deletionScheduledAt > 0;
 
-  const brand = colors.brand || colors.primary || "#65C556";
-  const placeholder = colors.muted || (dark ? "#666" : "#bbb");
+  const brand = colors.brand;
+  const placeholder = colors.muted;
   const muted = colors.muted || placeholder;
 
   useEffect(() => {
@@ -840,8 +840,8 @@ export default function Settings() {
               }
               disabled={deletionScheduled}
               trackColor={{
-                false: dark ? "#555" : "#ccc",
-                true: dark ? "#555" : "#ccc",
+                false: "#ccc",
+                true: "#ccc",
               }}
               thumbColor={
                 churchPrivacy.ocultarNomesDoadores
@@ -869,8 +869,8 @@ export default function Settings() {
               }
               disabled={deletionScheduled}
               trackColor={{
-                false: dark ? "#555" : "#ccc",
-                true: dark ? "#555" : "#ccc",
+                false: "#ccc",
+                true: "#ccc",
               }}
               thumbColor={
                 churchPrivacy.ocultarNomesApp ? brand : "#f4f3f4"
@@ -896,8 +896,8 @@ export default function Settings() {
               }
               disabled={deletionScheduled}
               trackColor={{
-                false: dark ? "#555" : "#ccc",
-                true: dark ? "#555" : "#ccc",
+                false: "#ccc",
+                true: "#ccc",
               }}
               thumbColor={
                 churchPrivacy.ocultarNomesLeitores
@@ -943,13 +943,13 @@ export default function Settings() {
               activeOpacity={0.7}
             >
               {processingDeletion ? (
-                <ActivityIndicator color={colors.negative || "#C62828"} />
+                <ActivityIndicator color={colors.negative} />
               ) : (
                 <AppText
                   variant="medium"
                   style={[
                     styles.rowTitle,
-                    { color: colors.negative || "#C62828" },
+                    { color: colors.negative },
                   ]}
                 >
                   Excluir igreja

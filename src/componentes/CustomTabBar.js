@@ -16,11 +16,11 @@ export default function CustomTabBar({
   descriptors,
   navigation,
 }) {
-  const { colors, dark } = useTheme();
+  const { colors } = useTheme();
 
   const brand = colors.brand;
   const card = colors.card;
-  const inactiveIcon = dark ? "#9aa0a6" : "#777"
+  const inactiveIcon = "#777"
 
   // Inicializa a posição correta centralizada na aba ativa desde o início
   const slideX = useRef(

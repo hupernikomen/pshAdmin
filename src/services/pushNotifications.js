@@ -56,7 +56,7 @@ const CANAL_APROVACOES = "aprovacoes-relatorio";
 
 // Mostra uma notificação de aprovação pelo Notifee (mesmo caminho
 // no primeiro plano e no segundo plano).
-export async function showApprovalPushNotification({ title, body, data }) {
+async function showApprovalPushNotification({ title, body, data }) {
   try {
     const channelId = await notifee.createChannel({
       id: CANAL_APROVACOES,

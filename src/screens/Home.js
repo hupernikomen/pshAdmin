@@ -159,7 +159,7 @@ export default function Home() {
 
   const { user } = useAuth();
   const { showAlert } = useAppAlert();
-  const { colors, dark } = useTheme();
+  const { colors } = useTheme();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
 
@@ -184,8 +184,8 @@ export default function Home() {
     ? canEditFinances()
     : true;
 
-  const principal = colors.brand || colors.primary;
-  const muted = colors.muted || (dark ? "#9aa0a6" : "#888");
+  const principal = colors.brand;
+  const muted = colors.muted;
   const bg = colors.background;
 
   useEffect(() => {
@@ -697,10 +697,10 @@ export default function Home() {
       value: formatValueWithoutCurrency(chosen.valor, "-"),
       valor: chosen.valor,
       icon: AlarmClock,
-      tint: dark ? "#2E2210" : "#FFFBEB",
+      tint: "#FFFBEB",
       iconColor: "#D97706",
     };
-  }, [list, fixedExpenses, now, currencyFormatter, dark]);
+  }, [list, fixedExpenses, now, currencyFormatter]);
 
   const monthTithesTotal = useMemo(
     () => totalTithesInMonth(list, currentMonth, currentYear, todayLimit),
@@ -729,7 +729,7 @@ export default function Home() {
         sub: "Recebimentos futuros",
         value: formatValueWithoutCurrency(receivableTotal, "+"),
         icon: ArrowDown,
-        tint: dark ? "#11221c" : "#F0FDF4",
+        tint: "#F0FDF4",
         iconColor: "#10B981",
         route: "AReceber",
       },
@@ -739,7 +739,7 @@ export default function Home() {
         sub: "Recorrências mensais",
         value: formatValueWithoutCurrency(activeFixedTotal, "-"),
         icon: Calendar,
-        tint: dark ? "#281D10" : "#FFFBEB",
+        tint: "#FFFBEB",
         iconColor: "#F59E0B",
         route: "DespesasFixas",
       },
@@ -749,7 +749,7 @@ export default function Home() {
         sub: "Parcelamentos e combinados",
         value: formatValueWithoutCurrency(futureExpenses, "-"),
         icon: ArrowUp,
-        tint: dark ? "#2A1515" : "#FEF2F2",
+        tint: "#FEF2F2",
         iconColor: "#EF4444",
         route: "Payables",
       },
@@ -759,7 +759,7 @@ export default function Home() {
         sub: `R$ ${currencyFormatter.format(closedMonthsTitheAverage)}/mês`,
         value: formatValueWithoutCurrency(monthTithesTotal, "+"),
         icon: Hand,
-        tint: dark ? "#111C2E" : "#EFF6FF",
+        tint: "#EFF6FF",
         iconColor: "#3B82F6",
         route: "Dizimos",
       },
@@ -771,7 +771,6 @@ export default function Home() {
       monthTithesTotal,
       closedMonthsTitheAverage,
       currencyFormatter,
-      dark,
     ]
   );
 
@@ -823,7 +822,7 @@ export default function Home() {
           { transform: [{ translateY: topSplashTranslateY }] },
         ]}
       >
-        <TopSplash color={dark ? colors.background : colors.brand} />
+        <TopSplash color={colors.brand} />
       </Animated.View>
 
       <AnimatedFlatList
@@ -869,7 +868,7 @@ export default function Home() {
                 <SwipeCard
                   icon={ShieldCheck}
                   iconColor="#10B981"
-                  tint={dark ? "#12261d" : "#ECFDF5"}
+                  tint="#ECFDF5"
                   title={emergencyReminder.nome}
                   subtitle={`Dia ${
                     emergencyReminder.diaAgendado
@@ -984,7 +983,7 @@ export default function Home() {
                 <SwipeCard
                   icon={Wallet}
                   iconColor={principal}
-                  tint={dark ? "#13222e" : "#EFF6FF"}
+                  tint="#EFF6FF"
                   title={currentRegisterName}
                   subtitle={currentRegisterSubtitle}
                   value={formatValueWithoutCurrency(
@@ -1089,7 +1088,7 @@ export default function Home() {
                   style={[
                     styles.optionItem,
                     ativa && {
-                      backgroundColor: dark ? "#1d2b1f" : "#f1fbf0",
+                      backgroundColor: "#f1fbf0",
                     },
                   ]}
                   onPress={() => handleSelectChurch(ig.igrejaId)}

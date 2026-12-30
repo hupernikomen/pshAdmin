@@ -3,7 +3,7 @@ import notifee, { TriggerType, RepeatFrequency } from '@notifee/react-native';
 import { NOTIFICATIONS_CONFIG } from '../constants/notificationsConfig';
 
 // Solicitar permissão de notificação
-export async function requestNotificationPermission() {
+async function requestNotificationPermission() {
   try {
     const settings = await notifee.requestPermission();
     return settings.authorizationStatus >= 1;
@@ -28,23 +28,23 @@ export async function scheduleSystemNotification(configKey, customTimestamp = nu
 
   try {
     // Remove o agendamento anterior com esse ID para evitar duplicatas
-    await notifee.cancelNotification(config.idUnico);
+    await notifee.cancelNotification(config.uniqueId);
 
     let targetDate;
 
     if (customTimestamp) {
       targetDate = new Date(customTimestamp);
-    } else if (config.diaSemana !== undefined) {
+    } else if (config.weekday !== undefined) {
       const now = new Date();
       targetDate = new Date();
-      targetDate.setHours(config.hora, config.minuto, 0, 0);
+      targetDate.setHours(config.hour, config.minute, 0, 0);
 
-      let daysUntilTarget = config.diaSemana - now.getDay();
+      let daysUntilTarget = config.weekday - now.getDay();
       if (
         daysUntilTarget < 0 ||
         (daysUntilTarget === 0 &&
-          (now.getHours() > config.hora ||
-            (now.getHours() === config.hora && now.getMinutes() >= config.minuto)))
+          (now.getHours() > config.hour ||
+            (now.getHours() === config.hour && now.getMinutes() >= config.minute)))
       ) {
         daysUntilTarget += 7;
       }
@@ -52,7 +52,7 @@ export async function scheduleSystemNotification(configKey, customTimestamp = nu
     }
 
     if (!targetDate || targetDate.getTime() <= Date.now()) {
-      console.log(`A data alvo para "${config.titulo}" já passou ou é inválida.`);
+      console.log(`A data alvo para "${config.title}" já passou ou é inválida.`);
       return;
     }
 
@@ -63,7 +63,7 @@ export async function scheduleSystemNotification(configKey, customTimestamp = nu
       alarmManager: {
         exact: true,
       },
-      ...(config.repetirSemanalmente && { repeatFrequency: RepeatFrequency.WEEKLY }),
+      ...(config.repeatWeekly && { repeatFrequency: RepeatFrequency.WEEKLY }),
     };
 
     const channelId = await notifee.createChannel({
@@ -74,9 +74,9 @@ export async function scheduleSystemNotification(configKey, customTimestamp = nu
 
     await notifee.createTriggerNotification(
       {
-        id: config.idUnico,
-        title: config.titulo,
-        body: config.corpo,
+        id: config.uniqueId,
+        title: config.title,
+        body: config.body,
         android: {
           channelId,
           pressAction: { id: 'default' },
@@ -85,7 +85,7 @@ export async function scheduleSystemNotification(configKey, customTimestamp = nu
       trigger,
     );
 
-    console.log(`Sucesso! Notificação "${config.titulo}" agendada para: ${targetDate.toLocaleString()}`);
+    console.log(`Sucesso! Notificação "${config.title}" agendada para: ${targetDate.toLocaleString()}`);
   } catch (e) {
     console.log('Erro ao agendar notificação:', e);
   }

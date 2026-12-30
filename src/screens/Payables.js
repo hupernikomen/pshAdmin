@@ -110,7 +110,7 @@ export default function Payables() {
   const { activeChurch, getChurchId, canEditFinances } = useChurch();
 
   const { showAlert } = useAppAlert();
-  const { colors, dark } = useTheme();
+  const { colors } = useTheme();
   const { uid, authReady } = useAuth();
   const [refreshing, setRefreshing] = useState(false);
   const [openId, setOpenId] = useState(null);
@@ -127,15 +127,15 @@ export default function Payables() {
   const canEdit = canEditFinances?.() !== false;
   const churchId = getChurchId?.() || activeChurch?.id || null;
 
-  const brand = colors.brand || colors.primary;
+  const brand = colors.brand;
   const text = colors.text;
-  const muted = colors.muted || (dark ? "#9aa0a6" : "#888");
+  const muted = colors.muted;
   const card = colors.card;
   const bg = colors.background;
-  const surface = dark ? "#2a2a2a" : "#f4f5f7";
-  const border = colors.border || (dark ? "#333" : "#ececec");
-  const danger = dark ? "#E57373" : "#C62828";
-  const tintDanger = dark ? "#3D1F1F" : "#FFEBEE";
+  const surface = "#f4f5f7";
+  const border = colors.border;
+  const danger = "#C62828";
+  const tintDanger = "#FFEBEE";
 
   const onRefresh = async () => {
     if (!uid) return;

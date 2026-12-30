@@ -68,7 +68,7 @@ export default function CashBoxes() {
   const { activeChurch, canEditFinances } = useChurch();
 
   const { showAlert } = useAppAlert();
-  const { colors, dark } = useTheme();
+  const { colors } = useTheme();
   const navigation = useNavigation();
   const [refreshing, setRefreshing] = useState(false);
   const [openId, setOpenId] = useState(null);
@@ -88,20 +88,20 @@ export default function CashBoxes() {
 
   const canEdit = canEditFinances?.() !== false;
 
-  const principal = colors.brand || colors.primary;
+  const principal = colors.brand;
   const text = colors.text;
-  const muted = colors.muted || (dark ? "#9aa0a6" : "#888");
+  const muted = colors.muted;
   const card = colors.card;
   const bg = colors.background;
-  const surface = dark ? "#2a2a2a" : "#f4f5f7";
-  const border = colors.border || (dark ? "#333" : "#ececec");
+  const surface = "#f4f5f7";
+  const border = colors.border;
 
-  const danger = dark ? "#FF5252" : "#D32F2F";
+  const danger = "#D32F2F";
   const okGreen = "#4CAF50";
   const warnOrange = "#FF9800";
   const infoBlue = "#60A5FA";
-  const iconMuted = dark ? "#9aa0a6" : "#555";
-  const tintCard = dark ? "#2c2c2c" : "#f0f0f0";
+  const iconMuted = "#555";
+  const tintCard = "#f0f0f0";
 
   // Item 1 (28 Dez 2026) — o bloqueio de recursos (paywall) foi
   // desligado: caixinhas são livres para todos, sem trava de plano.

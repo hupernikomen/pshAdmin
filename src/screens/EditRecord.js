@@ -92,7 +92,7 @@ function normalizeExpenseConditionForScreen(tipoBanco) {
 export default function EditRecord() {
   const { id } = useRoute().params || {};
   const navigation = useNavigation();
-  const { colors, dark } = useTheme();
+  const { colors } = useTheme();
   const { showAlert } = useAppAlert();
 
   // 👈 Consumindo do FinanceiroContext
@@ -133,17 +133,17 @@ export default function EditRecord() {
   const churchId = getChurchId?.() || activeChurch?.id || null;
   const canEdit = canEditFinances?.() !== false;
 
-  const principal = colors.brand || colors.primary;
+  const principal = colors.brand;
   const text = colors.text;
-  const muted = colors.muted || "#9aa0a6";
+  const muted = colors.muted;
   const card = colors.card;
   const bg = colors.background;
-  const surface = dark ? "#2a2a2a" : "#f4f5f7";
-  const separator = dark ? "#3a3a3a" : "#ececec";
+  const surface = "#f4f5f7";
+  const separator = "#ececec";
   const placeholder = muted;
-  const deleteBorder = dark ? "#5c2b2b" : "#ffcdd2";
-  const deleteTextColor = dark ? "#E57373" : "#C62828";
-  const deleteBg = dark ? "#2a1a1a" : card;
+  const deleteBorder = "#ffcdd2";
+  const deleteTextColor = "#C62828";
+  const deleteBg = card;
 
   useEffect(() => {
     loadData();

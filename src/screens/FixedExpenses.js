@@ -57,7 +57,7 @@ function formatDaysText(dias) {
 }
 
 export default function FixedExpenses() {
-  const { colors, dark } = useTheme();
+  const { colors } = useTheme();
   const navigation = useNavigation();
 
   const { uid } = useAuth();
@@ -70,15 +70,15 @@ export default function FixedExpenses() {
     financesReady,
   } = useFinancial();
 
-  const principal = colors.brand || colors.primary || "#65C556";
+  const principal = colors.brand;
   const text = colors.text;
-  const muted = colors.muted || (dark ? "#9aa0a6" : "#888");
-  const card = colors.card || (dark ? "#1e1e1e" : "#ffffff");
+  const muted = colors.muted;
+  const card = colors.card;
   const bg = colors.background;
-  const placeholder = dark ? "#656565ff" : "#b7babcff";
-  const danger = colors.negative || colors.expense || "#DC2626";
+  const placeholder = "#b7babcff";
+  const danger = colors.negative;
   const fixedIcon = "#F59E0B";
-  const fixedTint = dark ? "#281D10" : "#FFFBEB";
+  const fixedTint = "#FFFBEB";
 
   const churchId = getChurchId?.() || activeChurch?.id || null;
   const canEdit = canEditFinances?.() !== false;

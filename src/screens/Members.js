@@ -44,18 +44,12 @@ const ROLES = [
 
 function roleTint(role, dark) {
   if (role === "admin") {
-    return dark
-      ? { tint: "#1B3D2F", color: "#81C784" }
-      : { tint: "#E8F5E9", color: "#2E7D32" };
+    return { tint: "#E8F5E9", color: "#2E7D32" };
   }
   if (role === "tesoureiro") {
-    return dark
-      ? { tint: "#1A2A3D", color: "#64B5F6" }
-      : { tint: "#E3F2FD", color: "#1565C0" };
+    return { tint: "#E3F2FD", color: "#1565C0" };
   }
-  return dark
-    ? { tint: "#2a2a2a", color: "#9aa0a6" }
-    : { tint: "#F5F5F5", color: "#666" };
+  return { tint: "#F5F5F5", color: "#666" };
 }
 
 export default function Members() {
@@ -77,12 +71,12 @@ export default function Members() {
   const isAdmin = activeChurch?.papel === "admin";
   const churchId = getChurchId?.() || activeChurch?.id || null;
 
-  const principal = colors.brand || colors.primary;
+  const principal = colors.brand;
   const text = colors.text;
-  const muted = colors.muted || (dark ? "#9aa0a6" : "#888");
+  const muted = colors.muted;
   const card = colors.card;
   const bg = colors.background;
-  const inputBg = dark ? "#2a2a2a" : "#f4f5f7";
+  const inputBg = "#f4f5f7";
 
   const loadData = useCallback(async () => {
     if (!churchId) {

@@ -13,7 +13,6 @@ import {
 import { useTheme, useFocusEffect } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
-  Calendar,
   Check,
   Copy,
   FileText,
@@ -51,6 +50,7 @@ import {
 import {
   abrirPdfAprovacao,
   cancelarPedido,
+  formatarMesAprovacao,
   formatarMesesAprovacao,
   ouvirAprovacoes,
   pedirAprovacao,
@@ -59,12 +59,6 @@ import {
 } from "../services/aprovacaoRelatorioService";
 import { fetchChurchMembers } from "../services/membersService";
 import { MONTHS } from "../constants/months";
-
-// Formata a chave "AAAA-MM" como "MM/AAAA" para exibição.
-function formatMonthKey(key) {
-  if (typeof key !== "string" || key.length !== 7) return key || "";
-  return `${key.slice(5, 7)}/${key.slice(0, 4)}`;
-}
 
 // Formata um timestamp em ms como "DD/MM/AAAA HH:MM" (mesmo formato
 // usado na lista de exibições ativas).
@@ -97,7 +91,7 @@ export default function Reports() {
 
   const { showAlert } = useAppAlert();
   const { user, authReady } = useAuth();
-  const { colors, dark } = useTheme();
+  const { colors } = useTheme();
   const insets = useSafeAreaInsets();
 
   const now = new Date();
@@ -118,16 +112,16 @@ export default function Reports() {
   const [rejecting, setRejecting] = useState(null);
   const [rejectReason, setRejectReason] = useState("");
 
-  const brand = colors.brand || colors.primary || "#65C556";
-  const muted = colors.muted || (dark ? "#8e959e" : "#9aa0a6");
-  const card = colors.card || (dark ? "#181a1d" : "#ffffff");
+  const brand = colors.brand;
+  const muted = colors.muted;
+  const card = colors.card;
   const bg = colors.background;
-  const hair = dark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)";
+  const hair = "rgba(0,0,0,0.06)";
   const text = colors.text;
   const danger = "#D32F2F";
   // Cores do ciclo de aprovação (as mesmas do calendário): verde =
   // aprovado, âmbar = pedido pendente.
-  const approvedGreen = colors.income || "#16A34A";
+  const approvedGreen = colors.income;
   const pendingAmber = "#D97706";
 
   const churchId = activeChurch?.id || null;
@@ -365,22 +359,6 @@ export default function Reports() {
     });
   }
 
-  const selectionSummary = useMemo(() => {
-    if (selectedMonths.length === 0) return "Selecione os meses";
-    if (selectedMonths.length <= 2)
-      return [...selectedMonths].sort().map(formatMonthKey).join(", ");
-    return `${selectedMonths.length} meses selecionados`;
-  }, [selectedMonths]);
-
-  const selectedRecordsTotal = useMemo(
-    () =>
-      selectedMonths.reduce(
-        (acc, key) => acc + buildMonthData(key).historicoPeriodo.length,
-        0
-      ),
-    [selectedMonths, buildMonthData]
-  );
-
   function shareUrl(share) {
     if (!REPORT_VIEWER_BACKEND_URL) return "";
     return `${REPORT_VIEWER_BACKEND_URL}/${share.shareId}`;
@@ -521,11 +499,6 @@ export default function Reports() {
     } finally {
       setGenerating(false);
     }
-  }
-
-  async function onShareLink() {
-    const newShare = await generateShare();
-    if (newShare) copyLink(newShare.url);
   }
 
   async function onShareQr() {
@@ -789,7 +762,7 @@ export default function Reports() {
 
   function requestDeleteShare(share) {
     const monthsText = (share.meses || [])
-      .map(formatMonthKey)
+      .map(formatarMesAprovacao)
       .join(", ");
     showAlert({
       title: "Excluir exibição",
@@ -872,7 +845,6 @@ export default function Reports() {
                 ? "Já há um link ativo. Exclua-o abaixo para gerar outro."
                 : ""
             }
-            onShareLink={onShareLink}
             onShareQr={onShareQr}
             onPreview={onPreview}
           />
@@ -1186,7 +1158,7 @@ export default function Reports() {
                       variant="medium"
                       style={[styles.shareMonths, { color: text }]}
                     >
-                      {(p.meses || []).map(formatMonthKey).join(", ")}
+                      {(p.meses || []).map(formatarMesAprovacao).join(", ")}
                     </AppText>
                     <AppText
                       variant="regular"
@@ -1251,7 +1223,7 @@ export default function Reports() {
               variant="regular"
               style={[styles.qrMonths, { color: muted }]}
             >
-              {(qrModal?.meses || []).map(formatMonthKey).join(", ")}
+              {(qrModal?.meses || []).map(formatarMesAprovacao).join(", ")}
             </AppText>
             {qrModal?.url ? (
               <View style={styles.qrWrap}>
@@ -1394,29 +1366,6 @@ const styles = StyleSheet.create({
     padding: 16,
     marginBottom: 14,
   },
-  activeFilter: {
-    marginTop: 14,
-    paddingTop: 12,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  activeFilterText: {
-    flex: 1,
-    fontSize: 13,
-  },
-  filterCount: {
-    fontSize: 12,
-  },
-  // Texto logo abaixo do calendário: mais de um mês pode ser escolhido.
-  multiMonthHint: {
-    fontSize: 12,
-    lineHeight: 17,
-    marginTop: 10,
-    textAlign: "center",
-    paddingHorizontal: 8,
-  },
   sectionHeader: {
     flexDirection: "row",
     alignItems: "center",
@@ -1467,7 +1416,7 @@ const styles = StyleSheet.create({
     marginTop: 10,
   },
   // Botão "Pedir aprovação do Conselho Fiscal": largura total, abaixo
-  // da barra Link / QR Code / Visualizar, separado por divisor. Só
+  // da barra QR Code / Visualizar, separado por divisor. Só
   // tesoureiro e admin veem.
   requestDivider: {
     height: StyleSheet.hairlineWidth,

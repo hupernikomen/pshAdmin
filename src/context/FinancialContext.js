@@ -17,7 +17,6 @@ import {
   useState,
   useContext,
   useRef,
-  useMemo,
 } from "react";
 // CORREÇÃO 31 — o acesso ao Firestore (leituras de registros,
 // caixinhas e lixeira, transações de depósito/retirada, criação e
