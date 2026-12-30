@@ -1,6 +1,7 @@
 import {
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   isValidElement,
@@ -39,6 +40,15 @@ const OPEN_THRESHOLD = 100;
 // (driver JS), cada correção de layout aparecia como tremor.
 const OPEN_ANIM_DURATION = 500;
 
+// Entrada dos botões de ação: eles são os últimos a aparecer — só
+// depois do card terminar de estreitar (e do texto expandir) — e
+// surgem um após o outro. A saída é junta e rápida, antes do card
+// alargar.
+const ACTION_IN_DELAY = 200;
+const ACTION_STAGGER = 80;
+const ACTION_IN_DURATION = 220;
+const ACTION_OUT_DURATION = 150;
+
 export default function SwipeCard({
   // Ícone Lucide (componente, não string): ex. icon={Wallet}.
   icon = Circle,
@@ -72,6 +82,12 @@ export default function SwipeCard({
   const text = colors.text;
 
   const count = Array.isArray(actions) ? actions.length : 0;
+  // Um valor de animação por botão de ação (0 = escondido, 1 =
+  // visível). Recriado se a quantidade de ações mudar.
+  const actionAnims = useMemo(
+    () => Array.from({ length: count }, () => new Animated.Value(0)),
+    [count]
+  );
   // Largura da faixa de ações: na vertical é uma coluna só (um botão
   // de largura), qualquer que seja o número de ações; na horizontal é
   // um botão de largura por ação. Sem ações, a faixa não existe.
@@ -149,12 +165,51 @@ export default function SwipeCard({
     if (!open && expandOnPress) setExpanded(false);
   }, [open, expandOnPress]);
 
+  // Botões de ação surgem um após o outro, depois de todo o
+  // movimento do card (e do texto expandir, quando há texto para
+  // expandir) — são os últimos a aparecer, como o ícone é o primeiro
+  // a sumir.
+  function showActions() {
+    if (actionAnims.length === 0) return;
+    const delay = expandOnPress ? ACTION_IN_DELAY : 0;
+    Animated.stagger(
+      ACTION_STAGGER,
+      actionAnims.map((anim) =>
+        Animated.sequence([
+          Animated.delay(delay),
+          Animated.timing(anim, {
+            toValue: 1,
+            duration: ACTION_IN_DURATION,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: true,
+          }),
+        ])
+      )
+    ).start();
+  }
+
+  // No fechamento os botões somem juntos e rápido, antes do card
+  // alargar — sem esperar o movimento terminar.
+  function hideActions() {
+    if (actionAnims.length === 0) return;
+    Animated.parallel(
+      actionAnims.map((anim) =>
+        Animated.timing(anim, {
+          toValue: 0,
+          duration: ACTION_OUT_DURATION,
+          useNativeDriver: true,
+        })
+      )
+    ).start();
+  }
+
   useEffect(() => {
     // Sinal do long-press (ver `toggleExpandNotes`): só o texto,
     // sem as ações. É consumido aqui — a próxima abertura por toque
     // já o encontra limpo, e um fechamento também o consome.
     const expandOnly = expandOnlyRef.current;
     expandOnlyRef.current = false;
+    if (!open) hideActions();
     Animated.timing(openAnim, {
       toValue: open && maxOpen > 0 && !expandOnly ? maxOpen : 0,
       duration: OPEN_ANIM_DURATION,
@@ -178,6 +233,10 @@ export default function SwipeCard({
         LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
         setExpanded(true);
       }
+      // Os botões são os últimos a aparecer: só depois do card
+      // terminar de estreitar. No long-press (expandOnly) as ações
+      // não abrem, então os botões ficam escondidos.
+      if (finished && open && !expandOnly) showActions();
     });
   }, [open, maxOpen, openAnim, expandOnPress]);
 
@@ -358,31 +417,55 @@ export default function SwipeCard({
             {actions.map((a, index) => {
               // Ícone Lucide da ação (componente, não string).
               const ActionIcon = a.icon || Ellipsis;
+              const anim = actionAnims[index];
               return (
-                <TouchableOpacity
+                <Animated.View
                   key={a.key || `action-${index}`}
                   style={[
-                    styles.actionButton,
-                    { backgroundColor: a.backgroundColor || "#666" },
-                    actionsVertical && styles.actionButtonVertical,
+                    // Na horizontal o botão tem altura em %: o
+                    // embrulho precisa da altura cheia para a %
+                    // resolver; na vertical o botão é 48×48 fixo.
+                    !actionsVertical && {
+                      height: "100%",
+                      justifyContent: "center",
+                    },
+                    {
+                      opacity: anim,
+                      transform: [
+                        {
+                          scale: anim.interpolate({
+                            inputRange: [0, 1],
+                            outputRange: [0.9, 1],
+                          }),
+                        },
+                      ],
+                    },
                   ]}
-                  onPress={() => {
-                    closeCard();
-                    a.onPress?.();
-                  }}
-                  activeOpacity={0.85}
                 >
-                  <ActionIcon size={13} color="#fff" strokeWidth={1.75} />
-                  {!!a.label && (
-                    <AppText
-                      variant="medium"
-                      style={styles.actionLabel}
-                      numberOfLines={1}
-                    >
-                      {a.label}
-                    </AppText>
-                  )}
-                </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[
+                      styles.actionButton,
+                      { backgroundColor: a.backgroundColor || "#666" },
+                      actionsVertical && styles.actionButtonVertical,
+                    ]}
+                    onPress={() => {
+                      closeCard();
+                      a.onPress?.();
+                    }}
+                    activeOpacity={0.85}
+                  >
+                    <ActionIcon size={13} color="#fff" strokeWidth={1.75} />
+                    {!!a.label && (
+                      <AppText
+                        variant="medium"
+                        style={styles.actionLabel}
+                        numberOfLines={1}
+                      >
+                        {a.label}
+                      </AppText>
+                    )}
+                  </TouchableOpacity>
+                </Animated.View>
               );
             })}
           </View>
