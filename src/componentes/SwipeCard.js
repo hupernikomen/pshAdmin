@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, isValidElement } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  isValidElement,
+} from "react";
 import {
   View,
   StyleSheet,
@@ -130,13 +136,20 @@ export default function SwipeCard({
     }
   }, [expanded, valueAnim]);
 
-  useEffect(() => {
-    // Fechado pelo pai (ex.: outro card aberto): recolhe o texto
-    // junto, para o card não ficar fechado com o ícone escondido.
-    // O recolhimento é um único salto de layout com o card ainda
-    // estreito; só depois o card alarga — sem reflow durante o
-    // movimento (mesma ordem do `closeCard()`).
+  // Fechado pelo pai (ex.: outro card aberto): recolhe o texto ANTES
+  // do card alargar. É um efeito de layout (roda antes da pintura):
+  // se o recolhimento ficasse no efeito comum, ele chegava um quadro
+  // depois do alargamento já ter começado e o texto re-quebrava no
+  // meio do movimento — era por isso que fechar o card tocando em
+  // OUTRO parecia duro, enquanto fechar tocando nele mesmo (o
+  // `closeCard()` recolhe no mesmo toque, antes de animar) era suave.
+  // Agora os dois fecham do mesmo jeito: texto recolhe com o card
+  // ainda estreito, só depois o card alarga.
+  useLayoutEffect(() => {
     if (!open && expandOnPress) setExpanded(false);
+  }, [open, expandOnPress]);
+
+  useEffect(() => {
     // Sinal do long-press (ver `toggleExpandNotes`): só o texto,
     // sem as ações. É consumido aqui — a próxima abertura por toque
     // já o encontra limpo, e um fechamento também o consome.
@@ -188,12 +201,10 @@ export default function SwipeCard({
       return;
     }
     onOpenChange?.(true);
-    // A abertura é guiada pelo efeito do `open`: o pai pode segurar
-    // um pouco para fechar o outro card antes de abrir este
-    // (Histórico) — animar aqui abriria os dois ao mesmo tempo, como
-    // antes. Só anima na hora quando já estava aberto (ex.: soltou o
-    // arrastar com o card aberto), porque aí o `open` não muda e o
-    // efeito não roda.
+    // A abertura é guiada pelo efeito do `open` (uma só animação, sem
+    // duplicar a daqui com a do efeito). Só anima na hora quando já
+    // estava aberto (ex.: soltou o arrastar com o card aberto),
+    // porque aí o `open` não muda e o efeito não roda.
     if (open) {
       Animated.timing(openAnim, {
         toValue: maxOpen,
