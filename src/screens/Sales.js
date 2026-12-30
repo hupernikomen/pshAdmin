@@ -1649,7 +1649,7 @@ export default function Sales(props = {}) {
                         <Equal size={20} color={muted} strokeWidth={1.75} />
                       )}
                       <AppText
-                        variant="bold"
+                        variant="medium"
                         numberOfLines={1}
                         adjustsFontSizeToFit
                         minimumFontScale={0.5}
