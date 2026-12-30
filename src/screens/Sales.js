@@ -10,11 +10,7 @@ import {
   Keyboard,
   Platform,
   StyleSheet,
-  Animated,
   Modal,
-  Pressable,
-  ScrollView,
-  Dimensions,
 } from "react-native";
 import QRCode from "react-native-qrcode-svg";
 import {
@@ -23,10 +19,7 @@ import {
   CircleX,
   Clock,
   Delete,
-  Eye,
-  EyeOff,
-  Menu,
-  Plus,
+  History,
   QrCode,
   Receipt,
   Trash,
@@ -112,136 +105,6 @@ function historyMethodMeta(method, dark, palette) {
   };
 }
 
-// Menu suspenso no mesmo modelo do AppPicker: um ícone isolado que,
-// ao tocar, abre uma telinha flutuante ancorada logo abaixo dele,
-// sem escurecer a tela. As opções mostram só o título; a destrutiva
-// ("Fechar Caixa") vai em vermelho. Tocar fora fecha. Usado dentro
-// da tela de valores do Caixa Vendas, no canto superior esquerdo.
-function DropdownMenu({ options = [], disabled = false }) {
-  const { colors, dark } = useTheme();
-  const [open, setOpen] = useState(false);
-  const [anchor, setAnchor] = useState(null);
-  const buttonRef = useRef(null);
-
-  const openMenu = useCallback(() => {
-    if (disabled) return;
-    // Mede o ícone e só então abre, para a telinha já nascer no lugar.
-    buttonRef.current?.measureInWindow((x, y, width, height) => {
-      setAnchor({ x, y, width, height });
-      setOpen(true);
-    });
-  }, [disabled]);
-
-  const closeMenu = useCallback(() => {
-    setOpen(false);
-  }, []);
-
-  const text = colors.text;
-  const card = colors.card;
-  const negative = colors.negative;
-  const separator = colors.border;
-
-  // Geometria do menuzinho, como no AppPicker: largura só para o
-  // maior título (mín. 180, máx. 300), alinhado à esquerda do ícone.
-  const windowSize = Dimensions.get("window");
-  const longestLabel = useMemo(
-    () =>
-      options.reduce(
-        (m, o) => Math.max(m, String(o.label ?? "").length),
-        0
-      ),
-    [options]
-  );
-  const popupWidth = Math.min(300, Math.max(180, longestLabel * 8.5 + 64));
-  const popupLeft = anchor
-    ? Math.max(
-        8,
-        Math.min(anchor.x, windowSize.width - popupWidth - 8)
-      )
-    : 0;
-  const popupTop = anchor ? anchor.y + anchor.height + 8 : 0;
-  const estimatedHeight = Math.min(300, options.length * 44 + 12);
-
-  return (
-    <>
-      <Pressable
-        ref={buttonRef}
-        onPress={openMenu}
-        disabled={disabled}
-        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-        style={styles.menuButton}
-      >
-        <Menu size={22} color={text} strokeWidth={1.75} />
-      </Pressable>
-
-      <Modal
-        visible={open}
-        transparent
-        animationType="fade"
-        onRequestClose={closeMenu}
-      >
-        {/* Fundo transparente (sem escurecer a tela): tocar fora fecha. */}
-        <Pressable style={styles.menuOverlay} onPress={closeMenu}>
-          {anchor ? (
-            <Pressable
-              style={[
-                styles.menuPopup,
-                {
-                  backgroundColor: card,
-                  left: popupLeft,
-                  top: popupTop,
-                  width: popupWidth,
-                  maxHeight: estimatedHeight,
-                },
-              ]}
-              onPress={() => {}}
-            >
-              <ScrollView
-                showsVerticalScrollIndicator={false}
-                keyboardShouldPersistTaps="handled"
-                nestedScrollEnabled
-              >
-                {options.map((opt, index) => {
-                  const last = index === options.length - 1;
-                  return (
-                    <Pressable
-                      key={String(opt.label ?? index)}
-                      disabled={opt.disabled}
-                      style={[
-                        styles.menuItem,
-                        !last && {
-                          borderBottomWidth: StyleSheet.hairlineWidth,
-                          borderBottomColor: separator,
-                        },
-                        opt.disabled && styles.menuItemDisabled,
-                      ]}
-                      onPress={() => {
-                        closeMenu();
-                        opt.onPress?.();
-                      }}
-                    >
-                      <AppText
-                        variant="medium"
-                        numberOfLines={1}
-                        style={[
-                          styles.menuItemText,
-                          { color: opt.danger ? negative : text },
-                        ]}
-                      >
-                        {opt.label}
-                      </AppText>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-            </Pressable>
-          ) : null}
-        </Pressable>
-      </Modal>
-    </>
-  );
-}
-
 export default function Sales(props = {}) {
   const { colors, dark } = useTheme();
   const route = useSafeHook(useRoute);
@@ -273,9 +136,6 @@ export default function Sales(props = {}) {
 
   const [openCashRegister, setOpenCashRegister] = useState(null);
   const [pendingApprovalCashRegister, setPendingApprovalCashRegister] = useState(null);
-  const [cashRegisterTotalHidden, setCashRegisterTotalHidden] = useState(false);
-  const [totalsExpanded, setTotalsExpanded] = useState(false);
-  const totalsAnim = useRef(new Animated.Value(0)).current;
 
   const [paymentMethodsVisible, setPaymentMethodsVisible] = useState(false);
   const [selectedMethod, setSelectedMethod] = useState(null);
@@ -303,19 +163,9 @@ export default function Sales(props = {}) {
   const bg = colors.background;
   const softBg = colors.soft;
   const borderSubtle = colors.border;
-  const hiddenBg = colors.hidden || softBg;
   const placeholder = "#b7babcff";
   const payLaterInactiveBg = "#f5f7f8";
   const textOnColor = "#ffffff";
-
-  useEffect(() => {
-    Animated.spring(totalsAnim, {
-      toValue: totalsExpanded ? 1 : 0,
-      friction: 8,
-      tension: 110,
-      useNativeDriver: false,
-    }).start();
-  }, [totalsExpanded, totalsAnim]);
 
   const limparVendaAtual = useCallback(() => {
     setBasketMap({});
@@ -797,42 +647,14 @@ export default function Sales(props = {}) {
     setContentType("historico");
   }, [historyModeActive]);
 
-  // Opções do menu suspenso da tela de valores: Convidar Operador de
-  // Caixa (= o QR que ficava no Header), Histórico e Fechar Caixa.
-  // Para o convidado QR não há "Convidar".
-  const menuOptions = useMemo(
-    () => [
-      ...(!isQrGuest
-        ? [
-            {
-              label: "Convidar Operador de Caixa",
-              onPress: openGuestQrModal,
-              disabled: caixaBloqueadoPorAprovacao,
-            },
-          ]
-        : []),
-      { label: "Histórico", onPress: toggleHistory },
-      {
-        label: "Fechar Caixa",
-        danger: true,
-        onPress: () => {
-          if (!canCloseCashRegister || closingCashRegister || finalizingSale) return;
-          Keyboard.dismiss();
-          setCloseCashRegisterModalVisible(true);
-        },
-        disabled: !canCloseCashRegister || closingCashRegister || finalizingSale,
-      },
-    ],
-    [
-      isQrGuest,
-      openGuestQrModal,
-      caixaBloqueadoPorAprovacao,
-      toggleHistory,
-      canCloseCashRegister,
-      closingCashRegister,
-      finalizingSale,
-    ]
-  );
+  // "Fechar Caixa" (o botão largo no fim da tela): abre o modal de
+  // encerramento do caixa para aprovação. Mesmas condições do antigo
+  // item do menu.
+  const requestCloseCashRegister = useCallback(() => {
+    if (!canCloseCashRegister || closingCashRegister || finalizingSale) return;
+    Keyboard.dismiss();
+    setCloseCashRegisterModalVisible(true);
+  }, [canCloseCashRegister, closingCashRegister, finalizingSale]);
 
   useEffect(() => {
     navigation?.setOptions?.({
@@ -850,6 +672,36 @@ export default function Sales(props = {}) {
             </TouchableOpacity>
           )
         : undefined,
+      headerRight: () => (
+        <View style={{ flexDirection: "row", alignItems: "center" }}>
+          {!isQrGuest && (
+            <TouchableOpacity
+              onPress={openGuestQrModal}
+              disabled={caixaBloqueadoPorAprovacao}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              activeOpacity={0.75}
+              style={[
+                styles.headerIconButton,
+                { opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1 },
+              ]}
+            >
+              <QrCode size={22} color={text} strokeWidth={1.75} />
+            </TouchableOpacity>
+          )}
+          <TouchableOpacity
+            onPress={toggleHistory}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            activeOpacity={0.75}
+            style={styles.headerIconButton}
+          >
+            <History
+              size={22}
+              color={historyModeActive ? brand : text}
+              strokeWidth={1.75}
+            />
+          </TouchableOpacity>
+        </View>
+      ),
     });
   }, [
     navigation,
@@ -857,6 +709,11 @@ export default function Sales(props = {}) {
     signOutGuest,
     guestLeaving,
     text,
+    brand,
+    caixaBloqueadoPorAprovacao,
+    openGuestQrModal,
+    toggleHistory,
+    historyModeActive,
   ]);
 
   const loadQrCashRegisterHistory = useCallback(
@@ -1088,15 +945,6 @@ export default function Sales(props = {}) {
     [basketItems]
   );
 
-  const basketItemCount = useMemo(
-    () =>
-      basketItems.reduce(
-        (acc, entry) => acc + (Number(entry.quantidade) || 0),
-        0
-      ),
-    [basketItems]
-  );
-
   const hasCartValue =
     !caixaBloqueadoPorAprovacao && basketTotal > 0 && basketItems.length > 0;
   const canUsePayLater =
@@ -1111,27 +959,6 @@ export default function Sales(props = {}) {
       setPayLaterBuyerWarning(false);
     }
   }, [hasCartValue]);
-
-  const showingPartial = !caixaBloqueadoPorAprovacao && basketTotal > 0;
-
-  const topHighlightAmount = useMemo(() => {
-    if (caixaBloqueadoPorAprovacao) {
-      return formatCurrencyBRL(pendingApprovalCashRegister?.totalGeral || 0);
-    }
-    if (showingPartial) return formatCurrencyBRL(basketTotal);
-    if (cashRegisterTotalHidden) return "            ";
-    return formatCurrencyBRL(cashRegisterGrandTotal);
-  }, [
-    caixaBloqueadoPorAprovacao,
-    pendingApprovalCashRegister?.totalGeral,
-    showingPartial,
-    basketTotal,
-    cashRegisterTotalHidden,
-    cashRegisterGrandTotal,
-  ]);
-
-  const hideTopHighlight =
-    !caixaBloqueadoPorAprovacao && !showingPartial && cashRegisterTotalHidden;
 
   const livePixPayload = useMemo(() => {
     try {
@@ -1419,25 +1246,6 @@ export default function Sales(props = {}) {
   }, [hasCartValue, adHocCents, limparVendaAtual, showAlert]);
 
   const listData = historyModeActive ? historyRecords : [];
-
-  const totalOpacity = totalsAnim.interpolate({
-    inputRange: [0, 0.35],
-    outputRange: [1, 0],
-    extrapolate: "clamp",
-  });
-  const totalScale = totalsAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [1, 0.9],
-  });
-  const subtotalsOpacity = totalsAnim.interpolate({
-    inputRange: [0.45, 1],
-    outputRange: [0, 1],
-    extrapolate: "clamp",
-  });
-  const subtotalsTranslateY = totalsAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [6, 0],
-  });
 
   const confirmEnabled =
     !caixaBloqueadoPorAprovacao &&
@@ -1791,372 +1599,269 @@ export default function Sales(props = {}) {
                   },
                 ]}
               >
+                {/* Cartão de resumo do caixa: à esquerda, os totais
+                    acumulados do caixa aberto por forma de pagamento
+                    (cada venda registrada soma no seu método); à direita,
+                    o total/parcial da venda atual (cesta + valor digitado,
+                    ainda não registrado). */}
                 <View
-                  style={[
-                    styles.calculatorDisplay,
-                    { borderBottomColor: borderSubtle },
-                  ]}
+                  style={[styles.summaryCard, { backgroundColor: cardBg }]}
                 >
-                  {/* Menu no canto superior esquerdo da tela de valores,
-                      acima do nome "Total do caixa": um ícone só, isolado,
-                      abrindo a telinha flutuante no modelo do Picker. */}
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 8,
-                    }}
-                  >
-                    <DropdownMenu options={menuOptions} />
+                  <View style={styles.summaryMethods}>
+                    {[
+                      ["ESPÉCIE", totalsByMethod.especie],
+                      ["PIX", totalsByMethod.pix],
+                      ["DEPOIS", totalsByMethod.depois],
+                    ].map(([label, value]) => (
+                      <View key={label} style={styles.summaryMethodRow}>
+                        <AppText
+                          variant="semibold"
+                          numberOfLines={1}
+                          style={[
+                            styles.summaryMethodLabel,
+                            { color: muted },
+                          ]}
+                        >
+                          {label}
+                        </AppText>
+                        <AppText
+                          variant="semibold"
+                          numberOfLines={1}
+                          style={[
+                            styles.summaryMethodValue,
+                            { color: text },
+                          ]}
+                        >
+                          {formatCurrencyBRL(value)}
+                        </AppText>
+                      </View>
+                    ))}
+                  </View>
+                  <View style={styles.summaryTotal}>
                     <AppText
-                      variant="semibold"
+                      variant="bold"
+                      numberOfLines={1}
+                      style={[styles.summaryTotalLabel, { color: text }]}
+                    >
+                      Total/Parcial
+                    </AppText>
+                    <AppText
+                      variant="bold"
                       numberOfLines={1}
                       adjustsFontSizeToFit
-                      minimumFontScale={0.6}
-                      style={[
-                        styles.displayValue,
-                        { color: text, flex: 1 },
-                      ]}
+                      minimumFontScale={0.5}
+                      style={[styles.summaryTotalValue, { color: text }]}
                     >
-                      {formatCurrencyBRL(currentAdHocAmount)}
+                      {formatCurrencyBRL(
+                        basketTotal + currentAdHocAmount
+                      ).replace(/^R\$\s*/, "")}
                     </AppText>
                   </View>
+                </View>
 
-                  <TouchableOpacity
-                    onPress={() => {
-                      if (!showingPartial)
-                        setTotalsExpanded((prev) => !prev);
-                    }}
-                    activeOpacity={0.8}
-                    style={styles.secondaryDisplay}
-                  >
-                    {!totalsExpanded || showingPartial ? (
-                      <Animated.View
+                {/* Teclado + ações na mesma grade de 4 colunas: dígitos
+                    à esquerda, PAGAR / DESISTIR / REGISTRAR ITEM à
+                    direita (Registrar ocupa as duas últimas fileiras). */}
+                <View
+                  style={{ flexDirection: "row", gap: 6, width: "100%" }}
+                >
+                  <View style={{ flex: 3, gap: 6 }}>
+                    {[
+                      [1, 2, 3],
+                      [4, 5, 6],
+                      [7, 8, 9],
+                    ].map((row) => (
+                      <View
+                        key={row.join("-")}
+                        style={{ flexDirection: "row", width: "100%", gap: 6 }}
+                      >
+                        {row.map((digit) => (
+                          <TouchableOpacity
+                            key={digit}
+                            disabled={caixaBloqueadoPorAprovacao}
+                            onPress={() => handleCalculatorDigit(digit)}
+                            activeOpacity={0.75}
+                            style={[
+                              styles.keypadKey,
+                              {
+                                backgroundColor: cardBg,
+                                opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1,
+                              },
+                            ]}
+                          >
+                            <AppText
+                              variant="regular"
+                              style={[styles.keypadKeyText, { color: text }]}
+                            >
+                              {String(digit)}
+                            </AppText>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+                    ))}
+
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        width: "100%",
+                        gap: 6,
+                      }}
+                    >
+                      <TouchableOpacity
+                        disabled={caixaBloqueadoPorAprovacao}
+                        onPress={handleCalculatorClear}
+                        activeOpacity={0.75}
                         style={[
-                          styles.secondaryDisplayRow,
+                          styles.keypadKey,
                           {
-                            opacity: totalOpacity,
-                            transform: [{ scale: totalScale }],
+                            backgroundColor: cardBg,
+                            opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1,
                           },
                         ]}
                       >
                         <AppText
                           variant="regular"
-                          numberOfLines={1}
                           style={[
-                            styles.secondaryDisplayLabel,
-                            { color: muted },
+                            styles.keypadKeyTextSmall,
+                            { color: negative },
                           ]}
                         >
-                          {showingPartial
-                            ? basketItemCount > 1
-                              ? `Parcial · ${basketItemCount} itens`
-                              : "Parcial"
-                            : "Total do caixa"}
+                          C
                         </AppText>
+                      </TouchableOpacity>
 
-                        <View style={styles.secondaryDisplayValueWrapper}>
-                          <AppText
-                            variant="semibold"
-                            numberOfLines={1}
-                            style={[
-                              styles.secondaryDisplayValue,
-                              {
-                                color: text,
-                                backgroundColor: hideTopHighlight
-                                  ? hiddenBg
-                                  : "transparent",
-                              },
-                            ]}
-                          >
-                            {topHighlightAmount}
-                          </AppText>
-
-                          {!showingPartial && (
-                            <TouchableOpacity
-                              onPress={(e) => {
-                                e?.stopPropagation?.();
-                                setCashRegisterTotalHidden((prev) => !prev);
-                              }}
-                              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                              activeOpacity={0.75}
-                              style={[styles.totalEyeButton, { borderWidth: 0 }]}
-                            >
-                              {cashRegisterTotalHidden ? (
-                                <EyeOff
-                                  size={18}
-                                  color={muted}
-                                  strokeWidth={1.75}
-                                />
-                              ) : (
-                                <Eye
-                                  size={18}
-                                  color={muted}
-                                  strokeWidth={1.75}
-                                />
-                              )}
-                            </TouchableOpacity>
-                          )}
-                        </View>
-                      </Animated.View>
-                    ) : (
-                      <Animated.View
+                      <TouchableOpacity
+                        disabled={caixaBloqueadoPorAprovacao}
+                        onPress={() => handleCalculatorDigit(0)}
+                        activeOpacity={0.75}
                         style={[
-                          styles.expandedSubtotalsRow,
+                          styles.keypadKey,
                           {
-                            opacity: subtotalsOpacity,
-                            transform: [{ translateY: subtotalsTranslateY }],
+                            backgroundColor: cardBg,
+                            opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1,
                           },
                         ]}
                       >
-                        {[
-                          ["Espécie", totalsByMethod.especie],
-                          ["Depois", totalsByMethod.depois],
-                          ["PIX", totalsByMethod.pix],
-                        ].map(([label, value]) => (
-                          <View key={label} style={styles.subtotalColumn}>
-                            <AppText
-                              variant="regular"
-                              style={[styles.subtotalLabel, { color: muted }]}
-                            >
-                              {label}
-                            </AppText>
-                            <AppText
-                              variant="semibold"
-                              style={[styles.subtotalValue, { color: text }]}
-                            >
-                              {formatCurrencyBRL(value)}
-                            </AppText>
-                          </View>
-                        ))}
-                      </Animated.View>
-                    )}
-                  </TouchableOpacity>
-                </View>
-
-                {/* "Pagar Agora" fica logo abaixo da tela de totais e sempre
-                à mostra enquanto houver valor no total (só some quando
-                zerar). Fora do card da calculadora de propósito: o card
-                some durante o pagamento, e o botão precisa continuar
-                visível como "Voltar aos itens". Ao lado dele, "Desistir
-                da venda" apaga a venda em andamento. */}
-            {hasCartValue && (
-              <View
-                style={{
-                  flexDirection: "row",
-                  gap: 8,
-                  width: "100%",
-                }}
-              >
-                <TouchableOpacity
-                  style={{
-                    flex: 1,
-                    height: 50,
-                    borderRadius: 14,
-                    backgroundColor: softBg,
-                    alignItems: "center",
-                    justifyContent: "center",
-                    paddingHorizontal: 8,
-                  }}
-                  onPress={abandonSale}
-                  disabled={finalizingSale || closingCashRegister}
-                  activeOpacity={0.85}
-                >
-                  <AppText
-                    variant="medium"
-                    numberOfLines={1}
-                    style={{ fontSize: 14, color: text }}
-                  >
-                    Desistir da venda
-                  </AppText>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[
-                    styles.confirmBelowCashRegisterButton,
-                    {
-                      flex: 1,
-                      width: "auto",
-                      alignSelf: "stretch",
-                      flexShrink: 1,
-                      minWidth: 0,
-                      marginHorizontal: 0,
-                      borderWidth: 0,
-                      height: 50,
-                      backgroundColor: paymentModeActive ? softBg : brand,
-                    },
-                  ]}
-                  onPress={handleTogglePaymentMethods}
-                  disabled={finalizingSale || closingCashRegister}
-                  activeOpacity={0.85}
-                >
-                  <AppText
-                    variant="bold"
-                    numberOfLines={1}
-                    style={[
-                      styles.topConfirmPixButtonText,
-                      {
-                        fontSize: 14,
-                        color: paymentModeActive ? brand : textOnColor,
-                      },
-                    ]}
-                  >
-                    {paymentModeActive ? "Voltar aos itens" : "Pagar Agora"}
-                  </AppText>
-                </TouchableOpacity>
-              </View>
-            )}
-
-                <View style={{ flex: 1, width: "100%", gap: 6, justifyContent: "center" }}>
-                  {[
-                    [1, 2, 3],
-                    [4, 5, 6],
-                    [7, 8, 9],
-                  ].map((row) => (
-                    <View
-                      key={row.join("-")}
-                      style={{ flexDirection: "row", width: "100%", gap: 6 }}
-                    >
-                      {row.map((digit) => (
-                        <TouchableOpacity
-                          key={digit}
-                          disabled={caixaBloqueadoPorAprovacao}
-                          onPress={() => handleCalculatorDigit(digit)}
-                          activeOpacity={0.75}
-                          style={{
-                            flex: 1,
-                            minWidth: 0,
-                            aspectRatio: 1,
-                            borderRadius: 16,
-                            backgroundColor: softBg,
-                            alignItems: "center",
-                            justifyContent: "center",
-                            opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1,
-                          }}
+                        <AppText
+                          variant="regular"
+                          style={[styles.keypadKeyText, { color: text }]}
                         >
-                          <AppText
-                            variant="regular"
-                            style={{ fontSize: 30, color: text }}
-                          >
-                            {String(digit)}
-                          </AppText>
-                        </TouchableOpacity>
-                      ))}
+                          0
+                        </AppText>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        disabled={caixaBloqueadoPorAprovacao}
+                        onPress={handleCalculatorBackspace}
+                        activeOpacity={0.75}
+                        style={[
+                          styles.keypadKey,
+                          {
+                            backgroundColor: cardBg,
+                            opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1,
+                          },
+                        ]}
+                      >
+                        <Delete
+                          size={26}
+                          color={text}
+                          strokeWidth={1.75}
+                        />
+                      </TouchableOpacity>
                     </View>
-                  ))}
+                  </View>
 
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      width: "100%",
-                      gap: 6,
-                    }}
-                  >
+                  <View style={{ flex: 1, gap: 6 }}>
                     <TouchableOpacity
-                      disabled={caixaBloqueadoPorAprovacao}
-                      onPress={handleCalculatorClear}
-                      activeOpacity={0.75}
-                      style={{
-                        flex: 1,
-                        minWidth: 0,
-                        aspectRatio: 1,
-                        borderRadius: 16,
-                        backgroundColor: softBg,
-                        alignItems: "center",
-                        justifyContent: "center",
-                        opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1,
-                      }}
+                      disabled={
+                        !hasCartValue || finalizingSale || closingCashRegister
+                      }
+                      onPress={handleTogglePaymentMethods}
+                      activeOpacity={0.85}
+                      style={[
+                        styles.keypadAction,
+                        {
+                          flex: 1,
+                          backgroundColor: brand,
+                          opacity:
+                            !hasCartValue ||
+                            finalizingSale ||
+                            closingCashRegister
+                              ? 0.45
+                              : 1,
+                        },
+                      ]}
                     >
                       <AppText
-                        variant="regular"
-                        style={{ fontSize: 26, color: negative }}
+                        variant="bold"
+                        numberOfLines={1}
+                        style={[
+                          styles.keypadActionText,
+                          { color: textOnColor },
+                        ]}
                       >
-                        C
+                        PAGAR
                       </AppText>
                     </TouchableOpacity>
 
                     <TouchableOpacity
-                      disabled={caixaBloqueadoPorAprovacao}
-                      onPress={() => handleCalculatorDigit(0)}
-                      activeOpacity={0.75}
-                      style={{
-                        flex: 1,
-                        minWidth: 0,
-                        aspectRatio: 1,
-                        borderRadius: 16,
-                        backgroundColor: softBg,
-                        alignItems: "center",
-                        justifyContent: "center",
-                        opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1,
-                      }}
+                      disabled={
+                        !hasCartValue || finalizingSale || closingCashRegister
+                      }
+                      onPress={abandonSale}
+                      activeOpacity={0.85}
+                      style={[
+                        styles.keypadAction,
+                        {
+                          flex: 1,
+                          backgroundColor: cardBg,
+                          opacity:
+                            !hasCartValue ||
+                            finalizingSale ||
+                            closingCashRegister
+                              ? 0.45
+                              : 1,
+                        },
+                      ]}
                     >
                       <AppText
-                        variant="regular"
-                        style={{ fontSize: 30, color: text }}
+                        variant="bold"
+                        numberOfLines={1}
+                        style={[styles.keypadActionText, { color: text }]}
                       >
-                        0
+                        DESISTIR
                       </AppText>
                     </TouchableOpacity>
 
                     <TouchableOpacity
-                      disabled={caixaBloqueadoPorAprovacao}
-                      onPress={handleCalculatorBackspace}
-                      activeOpacity={0.75}
-                      style={{
-                        flex: 1,
-                        minWidth: 0,
-                        aspectRatio: 1,
-                        borderRadius: 16,
-                        backgroundColor: softBg,
-                        alignItems: "center",
-                        justifyContent: "center",
-                        opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1,
-                      }}
+                      disabled={
+                        caixaBloqueadoPorAprovacao || currentAdHocAmount <= 0
+                      }
+                      onPress={handleAddAdHocAmount}
+                      activeOpacity={0.85}
+                      style={[
+                        styles.keypadAction,
+                        {
+                          flex: 2,
+                          backgroundColor: cardBg,
+                          opacity:
+                            caixaBloqueadoPorAprovacao ||
+                            currentAdHocAmount <= 0
+                              ? 0.45
+                              : 1,
+                        },
+                      ]}
                     >
-                      <Delete
-                        size={26}
-                        color={text}
-                       strokeWidth={1.75}
-                      />
+                      <AppText
+                        variant="bold"
+                        numberOfLines={2}
+                        style={[styles.keypadActionText, { color: text }]}
+                      >
+                        REGISTRAR ITEM
+                      </AppText>
                     </TouchableOpacity>
                   </View>
                 </View>
-
-                
-
-                <TouchableOpacity
-                  style={[
-                    styles.addAdHocButton,
-                    {
-                      width: "100%",
-                      borderWidth: 0,
-                      backgroundColor: softBg,
-                      height: 56,
-                      flexDirection: "row",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      gap: 6,
-                      opacity:
-                        caixaBloqueadoPorAprovacao || currentAdHocAmount <= 0
-                          ? 0.45
-                          : 1,
-                    },
-                  ]}
-                  disabled={
-                    caixaBloqueadoPorAprovacao || currentAdHocAmount <= 0
-                  }
-                  onPress={handleAddAdHocAmount}
-                  activeOpacity={0.85}
-                >
-                  <Plus size={22} color={brand} strokeWidth={1.75} />
-                  <AppText
-                    variant="medium"
-                    numberOfLines={1}
-                    style={[styles.adHocButtonText, { color: brand }]}
-                  >
-                    Registrar item
-                  </AppText>
-                </TouchableOpacity>
               </View>
             )}
 
@@ -2180,17 +1885,6 @@ export default function Sales(props = {}) {
       muted,
       historyModeActive,
       borderSubtle,
-      showingPartial,
-      totalsExpanded,
-      totalOpacity,
-      totalScale,
-      basketItemCount,
-      topHighlightAmount,
-      hideTopHighlight,
-      hiddenBg,
-      cashRegisterTotalHidden,
-      subtotalsOpacity,
-      subtotalsTranslateY,
       totalsByMethod,
       hasCartValue,
       pendingPayLater,
@@ -2212,7 +1906,6 @@ export default function Sales(props = {}) {
       handleAddAdHocAmount,
       handleTogglePaymentMethods,
       abandonSale,
-      menuOptions,
       basketTotal,
       pendingApprovalCashRegister?.totalGeral,
     ]
@@ -2382,6 +2075,36 @@ export default function Sales(props = {}) {
               return null;
             }}
           />
+        )}
+
+        {adHocModeActive && (
+          <TouchableOpacity
+            disabled={
+              !canCloseCashRegister || closingCashRegister || finalizingSale
+            }
+            onPress={requestCloseCashRegister}
+            activeOpacity={0.85}
+            style={[
+              styles.closeCashRegisterButton,
+              {
+                backgroundColor: cardBg,
+                opacity:
+                  !canCloseCashRegister ||
+                  closingCashRegister ||
+                  finalizingSale
+                    ? 0.45
+                    : 1,
+              },
+            ]}
+          >
+            <AppText
+              variant="semibold"
+              numberOfLines={1}
+              style={[styles.closeCashRegisterButtonText, { color: text }]}
+            >
+              ENCERRAR VENDA E FECHAR O CAIXA
+            </AppText>
+          </TouchableOpacity>
         )}
       </View>
 
@@ -2577,39 +2300,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  menuButton: {
-    paddingHorizontal: 6,
-    paddingVertical: 4,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  menuOverlay: {
-    flex: 1,
-  },
-  menuPopup: {
-    position: "absolute",
-    borderRadius: 14,
-    paddingVertical: 6,
-    paddingHorizontal: 4,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.18,
-    shadowRadius: 12,
-    elevation: 8,
-  },
-  menuItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: 11,
-    paddingHorizontal: 12,
-  },
-  menuItemText: {
-    fontSize: 15,
-    flex: 1,
-  },
-  menuItemDisabled: {
-    opacity: 0.45,
-  },
   headerStack: { flexGrow: 1, gap: 7, marginBottom: 2 },
   blockedWarningCard: {
     flexDirection: "row",
@@ -2623,13 +2313,6 @@ const styles = StyleSheet.create({
   blockedWarningTitle: { fontSize: 13.5 },
   blockedWarningDescription: { fontSize: 12, lineHeight: 17 },
   singleCashRegisterCard: { borderRadius: 18, overflow: "hidden" },
-  totalEyeButton: { padding: 2, alignItems: "center", justifyContent: "center" },
-  expandedSubtotalsRow: {
-    flex: 1,
-    flexDirection: "row",
-    justifyContent: "space-around",
-    alignItems: "center",
-  },
   singleRowBody: {
     height: 186,
     flexDirection: "row",
@@ -2694,53 +2377,66 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   topConfirmPixButtonText: { fontSize: 13.5 },
-  subtotalColumn: { alignItems: "center" },
-  subtotalLabel: { fontSize: 12 },
-  subtotalValue: {
-    fontSize: 14,
-    lineHeight: 22,
-    marginTop: 3,
-    paddingHorizontal: 6,
-    borderRadius: 6,
-    overflow: "hidden",
-  },
   adHocCard: { borderRadius: 18, padding: 14, gap: 12 },
-  addAdHocButton: {
-    height: 56,
-    borderRadius: 16,
-    flexDirection: "row",
+  headerIconButton: {
+    width: 40,
+    height: 40,
     alignItems: "center",
     justifyContent: "center",
-    gap: 6,
   },
-  adHocButtonText: { fontSize: 16 },
-  calculatorDisplay: {
-    paddingTop: 10,
-    paddingBottom: 16,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    gap: 8,
-  },
-  displayValue: { fontSize: 36, lineHeight: 44, textAlign: "right" },
-  secondaryDisplay: { marginTop: 2 },
-  secondaryDisplayRow: {
+  summaryCard: {
+    borderRadius: 16,
+    paddingVertical: 20,
+    paddingHorizontal: 18,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: 8,
+    gap: 12,
   },
-  secondaryDisplayLabel: { fontSize: 13 },
-  secondaryDisplayValueWrapper: {
+  summaryMethods: { gap: 14, flexShrink: 1 },
+  summaryMethodRow: {
     flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    flexShrink: 1,
+    alignItems: "baseline",
+    gap: 10,
   },
-  secondaryDisplayValue: {
-    fontSize: 15,
-    borderRadius: 6,
-    overflow: "hidden",
+  summaryMethodLabel: { fontSize: 11, letterSpacing: 1.2, minWidth: 62 },
+  summaryMethodValue: { fontSize: 16 },
+  summaryTotal: { alignItems: "flex-end", flexShrink: 1 },
+  summaryTotalLabel: { fontSize: 12, letterSpacing: 1.2 },
+  summaryTotalValue: { fontSize: 44, lineHeight: 52 },
+  keypadKey: {
+    flex: 1,
+    minWidth: 0,
+    aspectRatio: 1,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  keypadKeyText: { fontSize: 30 },
+  keypadKeyTextSmall: { fontSize: 26 },
+  keypadAction: {
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
     paddingHorizontal: 4,
   },
+  keypadActionText: {
+    fontSize: 12.5,
+    letterSpacing: 1,
+    textAlign: "center",
+    lineHeight: 17,
+  },
+  closeCashRegisterButton: {
+    marginHorizontal: 14,
+    marginTop: 8,
+    marginBottom: 12,
+    minHeight: 56,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 12,
+  },
+  closeCashRegisterButtonText: { fontSize: 15, letterSpacing: 0.5 },
   paymentTotalRow: {
     flexDirection: "row",
     alignItems: "center",
