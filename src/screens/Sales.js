@@ -4,6 +4,7 @@ import {
   TouchableOpacity,
   TextInput,
   ActivityIndicator,
+  Animated,
   RefreshControl,
   ScrollView,
   KeyboardAvoidingView,
@@ -27,7 +28,6 @@ import {
   QrCode,
   Receipt,
   ShoppingBasket,
-  ShoppingCart,
   Trash,
   X,
 } from "lucide-react-native";
@@ -77,13 +77,6 @@ const ID_AD_HOC_ITEM = "__valor_avulso__";
 const ID_PAY_LATER_ITEM = "__pagamento_depois__";
 const DEFAULT_CASH_REGISTER_NAME = "Caixa Vendas";
 
-// Ícone de cada método no display (Depois usa o relógio: é o valor
-// que fica para depois).
-const METHOD_DISPLAY_ICON = {
-  especie: HandCoins,
-  pix: QrCode,
-  depois: UserRoundPen,
-};
 const QR_SESSION_KEYS = [
   "@tig_sessao_qr_v1",
   "@tig_sessao_qr",
@@ -134,6 +127,7 @@ export default function Sales(props = {}) {
 
   const buyerInputRef = useRef(null);
   const previousScopeRef = useRef("");
+  const historyAnim = useRef(new Animated.Value(0)).current;
 
   const params = props?.route?.params || route?.params || {};
   const initialSession =
@@ -159,6 +153,22 @@ export default function Sales(props = {}) {
   const [basketMap, setBasketMap] = useState({});
   const [selectedMethodTotals, setSelectedMethodTotals] = useState([]);
   const [historyExpanded, setHistoryExpanded] = useState(false);
+
+  // Animação de entrada dos lançamentos quando o histórico abre: cada
+  // linha surge em cascata (um único valor vai de 0 a 1 e cada linha
+  // usa uma fatia dele para opacidade e deslize).
+  useEffect(() => {
+    if (historyExpanded) {
+      historyAnim.setValue(0);
+      Animated.timing(historyAnim, {
+        toValue: 1,
+        duration: 350,
+        useNativeDriver: true,
+      }).start();
+    } else {
+      historyAnim.setValue(0);
+    }
+  }, [historyExpanded, historyAnim]);
   const [pendingPayLater, setPendingPayLater] = useState(null);
   const [buyerName, setBuyerName] = useState("");
   const [payLaterBuyerWarning, setPayLaterBuyerWarning] = useState(false);
@@ -1632,6 +1642,7 @@ export default function Sales(props = {}) {
                           )
                         }
                         activeOpacity={0.75}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                         style={[
                           styles.methodTab,
                           {
@@ -1678,14 +1689,31 @@ export default function Sales(props = {}) {
                           Nenhum registro neste caixa ainda.
                         </AppText>
                       ) : (
-                        historyRecords.map((item, index) => (
-                          <View
-                            key={item.__idHistorico || `hist_${index}`}
-                            style={[
-                              styles.historyRow,
-                              { borderBottomColor: borderSubtle },
-                            ]}
-                          >
+                        historyRecords.map((item, index) => {
+                          const start = index / historyRecords.length;
+                          const end = (index + 1) / historyRecords.length;
+                          const rowOpacity = historyAnim.interpolate({
+                            inputRange: [start, end],
+                            outputRange: [0, 1],
+                            extrapolate: "clamp",
+                          });
+                          const rowTranslateY = historyAnim.interpolate({
+                            inputRange: [start, end],
+                            outputRange: [10, 0],
+                            extrapolate: "clamp",
+                          });
+                          return (
+                            <Animated.View
+                              key={item.__idHistorico || `hist_${index}`}
+                              style={[
+                                styles.historyRow,
+                                { borderBottomColor: borderSubtle },
+                                {
+                                  opacity: rowOpacity,
+                                  transform: [{ translateY: rowTranslateY }],
+                                },
+                              ]}
+                            >
                             <AppText
                               variant="regular"
                               numberOfLines={1}
@@ -1718,8 +1746,9 @@ export default function Sales(props = {}) {
                                 )}
                               </AppText>
                             </View>
-                          </View>
-                        ))
+                            </Animated.View>
+                          );
+                        })
                       )}
                     </View>
                   ) : (
@@ -1742,45 +1771,7 @@ export default function Sales(props = {}) {
                             : ""}
                     </AppText>
                   )}
-                  <View
-                    style={[
-                      styles.calcDisplayValueRow,
-                      historyExpanded && { justifyContent: "flex-end" },
-                    ]}
-                  >
-                    {!historyExpanded && (
-                      <View
-                        style={[
-                          styles.calcDisplayIcons,
-                          {
-                            backgroundColor: softBg,
-                            borderColor: borderSubtle,
-                          },
-                        ]}
-                      >
-                        {selectedMethodTotals.length > 0 ? (
-                          ["especie", "pix", "depois"]
-                            .filter((m) => selectedMethodTotals.includes(m))
-                            .map((m) => {
-                              const Icon = METHOD_DISPLAY_ICON[m];
-                              return (
-                                <Icon
-                                  key={m}
-                                  size={18}
-                                  color={muted}
-                                  strokeWidth={1.75}
-                                />
-                              );
-                            })
-                        ) : (
-                          <ShoppingCart
-                            size={18}
-                            color={muted}
-                            strokeWidth={1.75}
-                          />
-                        )}
-                      </View>
-                    )}
+                  <View style={styles.calcDisplayValueRow}>
                     <AppText
                       variant="bold"
                       numberOfLines={1}
@@ -1953,7 +1944,15 @@ export default function Sales(props = {}) {
                       </View>
                     </View>
 
-                    <View style={{ flex: 1 }}>
+                    <View
+                      style={{
+                        flex: 1,
+                        backgroundColor: softBg,
+                        borderRadius: 12,
+                        padding: 6,
+                        gap: 6,
+                      }}
+                    >
                       <TouchableOpacity
                         disabled={
                           !hasCartValue || finalizingSale || closingCashRegister
@@ -2083,7 +2082,12 @@ export default function Sales(props = {}) {
       <View style={styles.basketContainer}>
         <ScrollView
           style={{ flex: 1 }}
-          contentContainerStyle={[styles.listContent, { paddingBottom: 8 }]}
+          contentContainerStyle={[
+            styles.listContent,
+            adHocModeActive
+              ? { paddingHorizontal: 0, paddingTop: 0, paddingBottom: 0 }
+              : { paddingBottom: 8 },
+          ]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           refreshControl={
@@ -2369,7 +2373,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   topConfirmPixButtonText: { fontSize: 13.5 },
-  adHocCard: { borderRadius: 20, padding: 16, gap: 10 },
+  adHocCard: { borderRadius: 0, padding: 16, gap: 10 },
   headerIconButton: {
     width: 40,
     height: 40,
@@ -2379,41 +2383,29 @@ const styles = StyleSheet.create({
   methodTabsRow: {
     flexDirection: "row",
     width: "100%",
-    gap: 4,
+    justifyContent: "space-between",
   },
   methodTab: {
-    flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 6,
+    paddingVertical: 12,
+    paddingHorizontal: 20,
   },
   methodTabText: { fontSize: 12, letterSpacing: 0.5 },
   calcDisplay: {
     alignItems: "flex-end",
     justifyContent: "flex-end",
-    paddingTop: 10,
-    paddingBottom: 6,
-    minHeight: 120,
+    paddingTop: 16,
+    paddingBottom: 12,
+    minHeight: 160,
   },
   calcDisplaySmall: { fontSize: 13, lineHeight: 18, textAlign: "right" },
   calcDisplayValue: { fontSize: 48, lineHeight: 56, textAlign: "right" },
   calcDisplayValueRow: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
+    justifyContent: "flex-end",
     width: "100%",
-  },
-  calcDisplayIcons: {
-    flexDirection: "column",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 4,
-    marginRight: 10,
-    paddingVertical: 6,
-    paddingHorizontal: 6,
-    borderWidth: 1,
-    borderRadius: 8,
-    opacity: 0.7,
   },
   historyChevronButton: {
     alignSelf: "center",
