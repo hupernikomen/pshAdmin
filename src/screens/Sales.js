@@ -1800,7 +1800,12 @@ export default function Sales(props = {}) {
                         </View>
                       )}
                     <View
-                      style={{ flexDirection: "row", width: "100%", flex: 1 }}
+                      style={{
+                        flexDirection: "row",
+                        width: "100%",
+                        flex: 1,
+                        justifyContent: "center",
+                      }}
                     >
                       <TouchableOpacity
                         disabled={
@@ -1811,7 +1816,7 @@ export default function Sales(props = {}) {
                         style={[
                           styles.calcAction,
                           {
-                            flex: 1,
+                            width: "33.33%",
                             backgroundColor: brand,
                             borderRadius: 12,
                             paddingVertical: 12,
@@ -1926,6 +1931,8 @@ export default function Sales(props = {}) {
                         style={[
                           styles.calcKey,
                           {
+                            backgroundColor: income,
+                            borderRadius: 12,
                             opacity:
                               caixaBloqueadoPorAprovacao ||
                               currentAdHocAmount <= 0
@@ -1936,7 +1943,7 @@ export default function Sales(props = {}) {
                       >
                         <Plus
                           size={26}
-                          color={income}
+                          color={textOnColor}
                           strokeWidth={1.75}
                         />
                       </TouchableOpacity>
