@@ -3,7 +3,6 @@ import {
   View,
   TouchableOpacity,
   TextInput,
-  FlatList,
   ActivityIndicator,
   RefreshControl,
   ScrollView,
@@ -22,7 +21,6 @@ import {
   CircleX,
   Clock,
   Delete,
-  History,
   Lock,
   QrCode,
   Receipt,
@@ -41,7 +39,6 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { doc, updateDoc } from "firebase/firestore";
 import { db } from "../firebaseConnection";
 import AppText from "../componentes/AppText";
-import SwipeCard from "../componentes/SwipeCard";
 import { useAppAlert } from "../context/AlertContext";
 import { useAuth } from "../context/AuthContext";
 import { useChurch } from "../context/ChurchContext";
@@ -63,7 +60,6 @@ import {
   listQrCashRegistersPendingApproval,
   buildCashRegisterScopeKeys,
   removeItemFromCollection,
-  summarizeRecordItems,
   saveQrCashRegisterCache,
   sumEntryList,
 } from "../services/salesService";
@@ -127,7 +123,6 @@ export default function Sales(props = {}) {
   const auth = useAuth();
   const churchCtx = useChurch?.() || {};
 
-  const listRef = useRef(null);
   const buyerInputRef = useRef(null);
   const previousScopeRef = useRef("");
 
@@ -141,9 +136,7 @@ export default function Sales(props = {}) {
 
   // Só existem duas visões: "avulso" (calculadora, inicial e única forma
   // de venda) e "historico". Não há mais produtos nesta tela.
-  const [contentType, setContentType] = useState("avulso");
   const [qrCashRegisterHistoryDoc, setQrCashRegisterHistoryDoc] = useState(null);
-  const [loadingHistory, setLoadingHistory] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [openHistoryId, setOpenHistoryId] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
@@ -643,25 +636,10 @@ export default function Sales(props = {}) {
     showAlert,
   ]);
 
-  const historyModeActive = contentType === "historico";
   const paymentModeActive =
-    !historyModeActive && !caixaBloqueadoPorAprovacao && paymentMethodsVisible;
+    !caixaBloqueadoPorAprovacao && paymentMethodsVisible;
   const adHocModeActive =
-    contentType === "avulso" && !paymentModeActive && !caixaBloqueadoPorAprovacao;
-
-  // Botão de Histórico do Header: alterna entre a calculadora (avulso)
-  // e o histórico. Ao ir para o histórico, fecha a seleção de pagamento,
-  // como faziam as antigas abas.
-  const toggleHistory = useCallback(() => {
-    if (historyModeActive) {
-      setContentType("avulso");
-      return;
-    }
-    setPaymentMethodsVisible(false);
-    setSelectedMethod(null);
-    setPayLaterBuyerWarning(false);
-    setContentType("historico");
-  }, [historyModeActive]);
+    !paymentModeActive && !caixaBloqueadoPorAprovacao;
 
   // "Fechar Caixa" (o botão largo no fim da tela): abre o modal de
   // encerramento do caixa para aprovação. Mesmas condições do antigo
@@ -705,18 +683,6 @@ export default function Sales(props = {}) {
             </TouchableOpacity>
           )}
           <TouchableOpacity
-            onPress={toggleHistory}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            activeOpacity={0.75}
-            style={styles.headerIconButton}
-          >
-            <History
-              size={22}
-              color={historyModeActive ? brand : text}
-              strokeWidth={1.75}
-            />
-          </TouchableOpacity>
-          <TouchableOpacity
             onPress={requestCloseCashRegister}
             disabled={
               !canCloseCashRegister || closingCashRegister || finalizingSale
@@ -749,8 +715,6 @@ export default function Sales(props = {}) {
     brand,
     caixaBloqueadoPorAprovacao,
     openGuestQrModal,
-    toggleHistory,
-    historyModeActive,
     requestCloseCashRegister,
     canCloseCashRegister,
     closingCashRegister,
@@ -764,15 +728,10 @@ export default function Sales(props = {}) {
         setQrCashRegisterHistoryDoc(null);
         return;
       }
-      try {
-        setLoadingHistory(true);
-        const fetchedDoc = await fetchQrCashRegisterDocumentById(targetId);
-        setQrCashRegisterHistoryDoc(
-          fetchedDoc || (cashRegisterHasEntries(openCashRegister) ? openCashRegister : null)
-        );
-      } finally {
-        setLoadingHistory(false);
-      }
+      const fetchedDoc = await fetchQrCashRegisterDocumentById(targetId);
+      setQrCashRegisterHistoryDoc(
+        fetchedDoc || (cashRegisterHasEntries(openCashRegister) ? openCashRegister : null)
+      );
     },
     [caixaBloqueadoPorAprovacao, currentCashRegisterId, openCashRegister]
   );
@@ -800,19 +759,12 @@ export default function Sales(props = {}) {
     }
   }, [caixaBloqueadoPorAprovacao, limparVendaAtual]);
 
-  useEffect(() => {
-    if (contentType === "historico") loadQrCashRegisterHistory();
-    else setOpenHistoryId(null);
-  }, [contentType, loadQrCashRegisterHistory]);
 
   async function onRefresh() {
     setRefreshing(true);
     setOpenHistoryId(null);
     await loadChurchDefaultConfig();
     const updatedCashRegister = await loadChurchCashRegister();
-    if (contentType === "historico") {
-      await loadQrCashRegisterHistory(updatedCashRegister?.id || currentCashRegisterId);
-    }
     setRefreshing(false);
   }
 
@@ -952,8 +904,6 @@ export default function Sales(props = {}) {
       setPayLaterBuyerWarning(false);
       setSelectedMethod(null);
       setPaymentMethodsVisible(true);
-      setContentType("avulso");
-      listRef.current?.scrollToOffset?.({ offset: 0, animated: true });
     },
     [finalizingSale, caixaBloqueadoPorAprovacao]
   );
@@ -1301,7 +1251,6 @@ export default function Sales(props = {}) {
     });
   }, [hasCartValue, adHocCents, limparVendaAtual, showAlert]);
 
-  const listData = historyModeActive ? historyRecords : [];
 
   const confirmEnabled =
     !caixaBloqueadoPorAprovacao &&
@@ -1343,8 +1292,6 @@ export default function Sales(props = {}) {
           </View>
         )}
 
-        {!historyModeActive && (
-          <>
             {(paymentModeActive || caixaBloqueadoPorAprovacao) && (
             <View
               style={[
@@ -1676,7 +1623,14 @@ export default function Sales(props = {}) {
                           )
                         }
                         activeOpacity={0.75}
-                        style={styles.methodTab}
+                        style={[
+                          styles.methodTab,
+                          {
+                            borderWidth: 1,
+                            borderRadius: 10,
+                            borderColor: selected ? brand : "transparent",
+                          },
+                        ]}
                       >
                         <AppText
                           variant={selected ? "bold" : "medium"}
@@ -1709,17 +1663,7 @@ export default function Sales(props = {}) {
                     style={[styles.calcDisplaySmall, { color: muted }]}
                   >
                     {selectedMethodTotals.length > 0
-                      ? ["especie", "pix", "depois"]
-                          .filter((m) => selectedMethodTotals.includes(m))
-                          .map(
-                            (m) =>
-                              ({
-                                especie: "Espécie",
-                                pix: "Pix",
-                                depois: "Depois",
-                              })[m]
-                          )
-                          .join(" + ")
+                      ? ""
                       : currentAdHocAmount > 0
                         ? `Total ${formatCurrencyBRL(basketTotal).replace(
                             /^R\$\s*/,
@@ -1732,7 +1676,15 @@ export default function Sales(props = {}) {
                           : ""}
                   </AppText>
                   <View style={styles.calcDisplayValueRow}>
-                    <View style={styles.calcDisplayIcons}>
+                    <View
+                      style={[
+                        styles.calcDisplayIcons,
+                        {
+                          backgroundColor: softBg,
+                          borderColor: borderSubtle,
+                        },
+                      ]}
+                    >
                       {selectedMethodTotals.length > 0 ? (
                         ["especie", "pix", "depois"]
                           .filter((m) => selectedMethodTotals.includes(m))
@@ -1741,7 +1693,7 @@ export default function Sales(props = {}) {
                             return (
                               <Icon
                                 key={m}
-                                size={24}
+                                size={18}
                                 color={muted}
                                 strokeWidth={1.75}
                               />
@@ -1749,14 +1701,14 @@ export default function Sales(props = {}) {
                           })
                       ) : (
                         <ShoppingCart
-                          size={24}
+                          size={18}
                           color={muted}
                           strokeWidth={1.75}
                         />
                       )}
                     </View>
                     <AppText
-                      variant="extrabold"
+                      variant="bold"
                       numberOfLines={1}
                       adjustsFontSizeToFit
                       minimumFontScale={0.5}
@@ -1803,62 +1755,6 @@ export default function Sales(props = {}) {
                   )}
                 </TouchableOpacity>
 
-                {historyExpanded && (
-                  <ScrollView
-                    style={styles.historyPanel}
-                    showsVerticalScrollIndicator={false}
-                    keyboardShouldPersistTaps="handled"
-                    nestedScrollEnabled
-                  >
-                    {historyRecords.length === 0 ? (
-                      <AppText
-                        variant="regular"
-                        style={[styles.historyEmpty, { color: muted }]}
-                      >
-                        Nenhum registro neste caixa ainda.
-                      </AppText>
-                    ) : (
-                      historyRecords.map((item, index) => (
-                        <View
-                          key={item.__idHistorico || `hist_${index}`}
-                          style={[
-                            styles.historyRow,
-                            { borderBottomColor: borderSubtle },
-                          ]}
-                        >
-                          <AppText
-                            variant="regular"
-                            numberOfLines={1}
-                            style={[styles.historyRowDate, { color: muted }]}
-                          >
-                            {formatRecordDateTime(item)}
-                          </AppText>
-                          <AppText
-                            variant="medium"
-                            numberOfLines={1}
-                            style={[styles.historyRowMethod, { color: text }]}
-                          >
-                            {
-                              {
-                                especie: "Espécie",
-                                pix: "Pix",
-                                depois: "Depois",
-                              }[item.__forma] || "Venda"
-                            }
-                          </AppText>
-                          <AppText
-                            variant="semibold"
-                            numberOfLines={1}
-                            style={[styles.historyRowValue, { color: text }]}
-                          >
-                            {formatCurrencyBRL(item.__valor)}
-                          </AppText>
-                        </View>
-                      ))
-                    )}
-                  </ScrollView>
-                )}
-
                 {/* Teclado plano, como na primeira imagem: só o
                     caractere ou o ícone, sem fundo, sem sombra e sem
                     borda, preenchendo o resto da tela até o fim. Dígitos
@@ -1866,187 +1762,248 @@ export default function Sales(props = {}) {
                     lugar dos operadores — lixeira (Desistir), cestinha
                     (Registrar) e, em azul no fim como o "=" da imagem, o
                     nome PAGAR. Sem botões de operadores matemáticos. */}
-                <View
-                  style={{ flexDirection: "row", width: "100%", flex: 1 }}
-                >
-                  <View style={{ flex: 3 }}>
-                    {[
-                      [1, 2, 3],
-                      [4, 5, 6],
-                      [7, 8, 9],
-                    ].map((row) => (
-                      <View
-                        key={row.join("-")}
-                        style={{ flexDirection: "row", width: "100%", flex: 1 }}
-                      >
-                        {row.map((digit) => (
-                          <TouchableOpacity
-                            key={digit}
-                            disabled={caixaBloqueadoPorAprovacao}
-                            onPress={() => handleCalculatorDigit(digit)}
-                            activeOpacity={0.75}
-                            style={[
-                              styles.calcKey,
-                              {
-                                opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1,
-                              },
-                            ]}
-                          >
-                            <AppText
-                              variant="medium"
-                              style={[styles.calcKeyText, { color: text }]}
+                <View style={{ flex: 1, width: "100%", position: "relative" }}>
+                  <View
+                    style={{ flexDirection: "row", width: "100%", flex: 1 }}
+                  >
+                    <View style={{ flex: 3 }}>
+                      {[
+                        [1, 2, 3],
+                        [4, 5, 6],
+                        [7, 8, 9],
+                      ].map((row) => (
+                        <View
+                          key={row.join("-")}
+                          style={{ flexDirection: "row", width: "100%", flex: 1 }}
+                        >
+                          {row.map((digit) => (
+                            <TouchableOpacity
+                              key={digit}
+                              disabled={caixaBloqueadoPorAprovacao}
+                              onPress={() => handleCalculatorDigit(digit)}
+                              activeOpacity={0.75}
+                              style={[
+                                styles.calcKey,
+                                {
+                                  opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1,
+                                },
+                              ]}
                             >
-                              {String(digit)}
-                            </AppText>
-                          </TouchableOpacity>
-                        ))}
-                      </View>
-                    ))}
+                              <AppText
+                                variant="medium"
+                                style={[styles.calcKeyText, { color: text }]}
+                              >
+                                {String(digit)}
+                              </AppText>
+                            </TouchableOpacity>
+                          ))}
+                        </View>
+                      ))}
 
-                    <View
-                      style={{
-                        flexDirection: "row",
-                        width: "100%",
-                        flex: 1,
-                      }}
-                    >
-                      <TouchableOpacity
-                        disabled={caixaBloqueadoPorAprovacao}
-                        onPress={handleCalculatorClear}
-                        activeOpacity={0.75}
-                        style={[
-                          styles.calcKey,
-                          {
-                            opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1,
-                          },
-                        ]}
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          width: "100%",
+                          flex: 1,
+                        }}
                       >
-                        <AppText
-                          variant="medium"
+                        <TouchableOpacity
+                          disabled={caixaBloqueadoPorAprovacao}
+                          onPress={handleCalculatorClear}
+                          activeOpacity={0.75}
                           style={[
-                            styles.calcKeyTextSmall,
-                            { color: negative },
+                            styles.calcKey,
+                            {
+                              opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1,
+                            },
                           ]}
                         >
-                          C
-                        </AppText>
+                          <AppText
+                            variant="medium"
+                            style={[
+                              styles.calcKeyTextSmall,
+                              { color: negative },
+                            ]}
+                          >
+                            C
+                          </AppText>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          disabled={caixaBloqueadoPorAprovacao}
+                          onPress={() => handleCalculatorDigit(0)}
+                          activeOpacity={0.75}
+                          style={[
+                            styles.calcKey,
+                            {
+                              opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1,
+                            },
+                          ]}
+                        >
+                          <AppText
+                            variant="medium"
+                            style={[styles.calcKeyText, { color: text }]}
+                          >
+                            0
+                          </AppText>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          disabled={caixaBloqueadoPorAprovacao}
+                          onPress={handleCalculatorBackspace}
+                          activeOpacity={0.75}
+                          style={[
+                            styles.calcKey,
+                            {
+                              opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1,
+                            },
+                          ]}
+                        >
+                          <Delete
+                            size={26}
+                            color={text}
+                            strokeWidth={1.75}
+                          />
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+
+                    <View style={{ flex: 1 }}>
+                      <TouchableOpacity
+                        disabled={
+                          !hasCartValue || finalizingSale || closingCashRegister
+                        }
+                        onPress={abandonSale}
+                        activeOpacity={0.85}
+                        style={[
+                          styles.calcAction,
+                          {
+                            flex: 1,
+                            opacity:
+                              !hasCartValue ||
+                              finalizingSale ||
+                              closingCashRegister
+                                ? 0.45
+                                : 1,
+                          },
+                        ]}
+                      >
+                        <Trash size={28} color={brand} strokeWidth={1.75} />
                       </TouchableOpacity>
 
                       <TouchableOpacity
-                        disabled={caixaBloqueadoPorAprovacao}
-                        onPress={() => handleCalculatorDigit(0)}
-                        activeOpacity={0.75}
+                        disabled={
+                          caixaBloqueadoPorAprovacao || currentAdHocAmount <= 0
+                        }
+                        onPress={handleAddAdHocAmount}
+                        activeOpacity={0.85}
                         style={[
-                          styles.calcKey,
+                          styles.calcAction,
                           {
-                            opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1,
+                            flex: 2,
+                            opacity:
+                              caixaBloqueadoPorAprovacao ||
+                              currentAdHocAmount <= 0
+                                ? 0.45
+                                : 1,
+                          },
+                        ]}
+                      >
+                        <ShoppingBasket size={28} color={brand} strokeWidth={1.75} />
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        disabled={
+                          !hasCartValue || finalizingSale || closingCashRegister
+                        }
+                        onPress={handleTogglePaymentMethods}
+                        activeOpacity={0.85}
+                        style={[
+                          styles.calcAction,
+                          {
+                            flex: 1,
+                            opacity:
+                              !hasCartValue ||
+                              finalizingSale ||
+                              closingCashRegister
+                                ? 0.45
+                                : 1,
                           },
                         ]}
                       >
                         <AppText
-                          variant="medium"
-                          style={[styles.calcKeyText, { color: text }]}
+                          variant="bold"
+                          style={[styles.calcActionText, { color: brand }]}
                         >
-                          0
+                          PAGAR
                         </AppText>
-                      </TouchableOpacity>
-
-                      <TouchableOpacity
-                        disabled={caixaBloqueadoPorAprovacao}
-                        onPress={handleCalculatorBackspace}
-                        activeOpacity={0.75}
-                        style={[
-                          styles.calcKey,
-                          {
-                            opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1,
-                          },
-                        ]}
-                      >
-                        <Delete
-                          size={26}
-                          color={text}
-                          strokeWidth={1.75}
-                        />
                       </TouchableOpacity>
                     </View>
                   </View>
-
-                  <View style={{ flex: 1 }}>
-                    <TouchableOpacity
-                      disabled={
-                        !hasCartValue || finalizingSale || closingCashRegister
-                      }
-                      onPress={abandonSale}
-                      activeOpacity={0.85}
+                  {historyExpanded && (
+                    <ScrollView
                       style={[
-                        styles.calcAction,
+                        styles.historyPanel,
                         {
-                          flex: 1,
-                          opacity:
-                            !hasCartValue ||
-                            finalizingSale ||
-                            closingCashRegister
-                              ? 0.45
-                              : 1,
+                          backgroundColor: cardBg,
+                          borderColor: borderSubtle,
                         },
                       ]}
+                      showsVerticalScrollIndicator={false}
+                      keyboardShouldPersistTaps="handled"
+                      nestedScrollEnabled
                     >
-                      <Trash size={28} color={brand} strokeWidth={1.75} />
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      disabled={
-                        caixaBloqueadoPorAprovacao || currentAdHocAmount <= 0
-                      }
-                      onPress={handleAddAdHocAmount}
-                      activeOpacity={0.85}
-                      style={[
-                        styles.calcAction,
-                        {
-                          flex: 2,
-                          opacity:
-                            caixaBloqueadoPorAprovacao ||
-                            currentAdHocAmount <= 0
-                              ? 0.45
-                              : 1,
-                        },
-                      ]}
-                    >
-                      <ShoppingBasket size={28} color={brand} strokeWidth={1.75} />
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      disabled={
-                        !hasCartValue || finalizingSale || closingCashRegister
-                      }
-                      onPress={handleTogglePaymentMethods}
-                      activeOpacity={0.85}
-                      style={[
-                        styles.calcAction,
-                        {
-                          flex: 1,
-                          opacity:
-                            !hasCartValue ||
-                            finalizingSale ||
-                            closingCashRegister
-                              ? 0.45
-                              : 1,
-                        },
-                      ]}
-                    >
-                      <AppText
-                        variant="bold"
-                        style={[styles.calcActionText, { color: brand }]}
-                      >
-                        PAGAR
-                      </AppText>
-                    </TouchableOpacity>
-                  </View>
+                      {historyRecords.length === 0 ? (
+                        <AppText
+                          variant="regular"
+                          style={[styles.historyEmpty, { color: muted }]}
+                        >
+                          Nenhum registro neste caixa ainda.
+                        </AppText>
+                      ) : (
+                        historyRecords.map((item, index) => (
+                          <View
+                            key={item.__idHistorico || `hist_${index}`}
+                            style={[
+                              styles.historyRow,
+                              { borderBottomColor: borderSubtle },
+                            ]}
+                          >
+                            <AppText
+                              variant="regular"
+                              numberOfLines={1}
+                              style={[styles.historyRowDate, { color: muted }]}
+                            >
+                              {formatRecordDateTime(item)}
+                            </AppText>
+                            <AppText
+                              variant="medium"
+                              numberOfLines={1}
+                              style={[styles.historyRowMethod, { color: text }]}
+                            >
+                              {
+                                {
+                                  especie: "Espécie",
+                                  pix: "Pix",
+                                  depois: "Depois",
+                                }[item.__forma] || "Venda"
+                              }
+                            </AppText>
+                            <AppText
+                              variant="semibold"
+                              numberOfLines={1}
+                              style={[styles.historyRowValue, { color: text }]}
+                            >
+                              {formatCurrencyBRL(item.__valor)}
+                            </AppText>
+                          </View>
+                        ))
+                      )}
+                    </ScrollView>
+                  )}
                 </View>
               </View>
             )}            
-          </>
-        )}
       </View>
     ),
     [
@@ -2062,7 +2019,6 @@ export default function Sales(props = {}) {
       closingCashRegister,
       finalizingSale,
       muted,
-      historyModeActive,
       borderSubtle,
       totalsByMethod,
       hasCartValue,
@@ -2095,189 +2051,28 @@ export default function Sales(props = {}) {
     ]
   );
 
-  const isLoadingList =
-    historyModeActive &&
-    loadingHistory &&
-    historyRecords.length === 0;
-
   return (
     <KeyboardAvoidingView
       style={[styles.container, { backgroundColor: bg }]}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
       <View style={styles.basketContainer}>
-        {isLoadingList ? (
-          <View style={styles.loadingCenter}>
-            <ActivityIndicator size="large" color={brand} />
-          </View>
-        ) : historyModeActive ? (
-          <FlatList
-            ref={listRef}
-            style={{ flex: 1 }}
-            data={listData}
-            keyExtractor={(item, index) =>
-              item.__idHistorico || `hist_${index}`
-            }
-            ListHeaderComponent={scrollableHeader}
-            contentContainerStyle={[styles.listContent, { paddingBottom: 8 }]}
-            showsVerticalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-            refreshControl={
-              <RefreshControl
-                refreshing={refreshing}
-                onRefresh={onRefresh}
-                colors={[brand]}
-                tintColor={brand}
-              />
-            }
-            ListEmptyComponent={
-              historyModeActive ? (
-                <View style={styles.emptyState}>
-                  <View
-                    style={[styles.emptyIconBadge, { backgroundColor: cardBg }]}
-                  >
-                    <Receipt size={28} color={muted} strokeWidth={1.75} />
-                  </View>
-                  <AppText
-                    variant="medium"
-                    style={[styles.emptyTitle, { color: text }]}
-                  >
-                    {caixaBloqueadoPorAprovacao
-                      ? "Caixa encerrado e pendente de baixa"
-                      : "Nenhum registro no histórico"}
-                  </AppText>
-                  <AppText
-                    variant="regular"
-                    style={[styles.emptySubtitle, { color: muted }]}
-                  >
-                    {caixaBloqueadoPorAprovacao
-                      ? "O lançamento do histórico deste caixa já foi enviado para confirmação no Home."
-                      : "As contas fechadas por Espécie, PIX ou Depois aparecerão aqui."}
-                  </AppText>
-                </View>
-              ) : null
-            }
-            renderItem={({ item, index }) => {
-              if (historyModeActive) {
-                const isLatestRecorded = index === 0;
-                const isPayLater = item.__forma === "depois";
-                const methodMeta = historyMethodMeta(item.__forma, dark, {
-                  pixColor,
-                  negative,
-                  income,
-                });
-                const buyer = String(
-                  item?.nomeComprador || item?.comprador || ""
-                ).trim();
-                const subParts = [
-                  buyer || null,
-                  formatRecordDateTime(item) || null,
-                  summarizeRecordItems(item, item.__forma) || null,
-                ].filter(Boolean);
-                const isDeleting = deletingId === item.__idHistorico;
-                const alreadySelectedToPay =
-                  pendingPayLater?.__idHistorico === item.__idHistorico;
-
-                return (
-                  <View style={styles.historyItemRow}>
-                    <View style={styles.historySwipeFlex}>
-                      <SwipeCard
-                        icon={methodMeta.icon}
-                        iconColor={methodMeta.color}
-                        tint={methodMeta.tint}
-                        title={methodMeta.label}
-                        subtitle={subParts.join(" · ")}
-                        value={
-                          isDeleting
-                            ? "Excluindo..."
-                            : formatCurrencyBRL(item.__valor)
-                        }
-                        open={
-                          !caixaBloqueadoPorAprovacao &&
-                          isLatestRecorded &&
-                          openHistoryId === item.__idHistorico
-                        }
-                        onOpenChange={(isOpen) =>
-                          setOpenHistoryId(
-                            !caixaBloqueadoPorAprovacao &&
-                              isOpen &&
-                              isLatestRecorded
-                              ? item.__idHistorico
-                              : null
-                          )
-                        }
-                        actions={
-                          !caixaBloqueadoPorAprovacao && isLatestRecorded
-                            ? [
-                                {
-                                  key: "excluir",
-                                  icon: Trash,
-                                  label: "Excluir",
-                                  backgroundColor: negative,
-                                  onPress: () =>
-                                    requestDeleteHistoryConfirmation(item),
-                                },
-                              ]
-                            : []
-                        }
-                      />
-                    </View>
-
-                    {isPayLater && !caixaBloqueadoPorAprovacao && (
-                      <TouchableOpacity
-                        onPress={() => handleSelectPayLater(item)}
-                        disabled={finalizingSale || isDeleting}
-                        activeOpacity={0.85}
-                        style={[
-                          styles.payLaterHistoryButton,
-                          {
-                            borderWidth: 0,
-                            backgroundColor: alreadySelectedToPay
-                              ? softBg
-                              : brand,
-                          },
-                        ]}
-                      >
-                        <AppText
-                          variant="bold"
-                          style={[
-                            styles.payLaterButtonText,
-                            {
-                              color: alreadySelectedToPay
-                                ? brand
-                                : textOnColor,
-                            },
-                          ]}
-                        >
-                          {alreadySelectedToPay ? "Selecionado" : "Pagar"}
-                        </AppText>
-                      </TouchableOpacity>
-                    )}
-                  </View>
-                );
-              }
-
-              return null;
-            }}
-          />
-        ) : (
-          <ScrollView
-            style={{ flex: 1 }}
-            contentContainerStyle={[styles.listContent, { paddingBottom: 8 }]}
-            showsVerticalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-            refreshControl={
-              <RefreshControl
-                refreshing={refreshing}
-                onRefresh={onRefresh}
-                colors={[brand]}
-                tintColor={brand}
-              />
-            }
-          >
-            {scrollableHeader}
-          </ScrollView>
-        )}
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={[styles.listContent, { paddingBottom: 8 }]}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              colors={[brand]}
+              tintColor={brand}
+            />
+          }
+        >
+          {scrollableHeader}
+        </ScrollView>
 
       </View>
 
@@ -2560,6 +2355,7 @@ const styles = StyleSheet.create({
   methodTabsRow: {
     flexDirection: "row",
     width: "100%",
+    gap: 4,
   },
   methodTab: {
     flex: 1,
@@ -2576,7 +2372,7 @@ const styles = StyleSheet.create({
     minHeight: 120,
   },
   calcDisplaySmall: { fontSize: 13, lineHeight: 18, textAlign: "right" },
-  calcDisplayValue: { fontSize: 56, lineHeight: 64 },
+  calcDisplayValue: { fontSize: 48, lineHeight: 56 },
   calcDisplayValueRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -2584,10 +2380,16 @@ const styles = StyleSheet.create({
     width: "100%",
   },
   calcDisplayIcons: {
-    flexDirection: "row",
+    flexDirection: "column",
     alignItems: "center",
-    gap: 6,
+    justifyContent: "center",
+    gap: 4,
     marginRight: 10,
+    paddingVertical: 6,
+    paddingHorizontal: 6,
+    borderWidth: 1,
+    borderRadius: 8,
+    opacity: 0.7,
   },
   historyChevronButton: {
     alignSelf: "center",
@@ -2596,7 +2398,23 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     paddingHorizontal: 16,
   },
-  historyPanel: { width: "100%", maxHeight: 210, marginTop: 2 },
+  historyPanel: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    maxHeight: 210,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    zIndex: 10,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    elevation: 3,
+  },
   historyEmpty: { fontSize: 13, textAlign: "center", paddingVertical: 12 },
   historyRow: {
     flexDirection: "row",
@@ -2632,28 +2450,7 @@ const styles = StyleSheet.create({
   },
   paymentTotalLabel: { fontSize: 13 },
   paymentTotalAmount: { fontSize: 16 },
-  loadingCenter: { flex: 1, justifyContent: "center", alignItems: "center" },
   listContent: { flexGrow: 1, paddingHorizontal: 14, paddingTop: 10, gap: 7 },
-  historyItemRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  historySwipeFlex: { flex: 1, minWidth: 0 },
-  payLaterHistoryButton: {
-    paddingHorizontal: 14,
-    height: 44,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  payLaterButtonText: { fontSize: 13 },
-  emptyState: { marginTop: 56, alignItems: "center", paddingHorizontal: 24 },
-  emptyIconBadge: {
-    width: 56,
-    height: 56,
-    borderRadius: 18,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  emptyTitle: { marginTop: 14, fontSize: 16 },
-  emptySubtitle: { marginTop: 6, fontSize: 13, textAlign: "center", lineHeight: 18 },
   modalBackdrop: {
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.55)",
