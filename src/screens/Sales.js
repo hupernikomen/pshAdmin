@@ -1827,7 +1827,7 @@ export default function Sales(props = {}) {
                               !finalizingSale &&
                               !closingCashRegister
                                 ? brand
-                                : softBg,
+                                : bg,
                             borderRadius: 12,
                             paddingVertical: 12,
                           },
@@ -1939,7 +1939,7 @@ export default function Sales(props = {}) {
                               !caixaBloqueadoPorAprovacao &&
                               currentAdHocAmount > 0
                                 ? brand
-                                : softBg,
+                                : bg,
                             borderRadius: 12,
                           },
                         ]}
