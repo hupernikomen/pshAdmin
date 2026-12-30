@@ -285,8 +285,6 @@ export default function SwipeCard({
     })
   ).current;
 
-  const backgroundContainer = "#eaeef2";
-
   function renderValue() {
     if (isValidElement(value)) return value;
 
@@ -339,12 +337,7 @@ export default function SwipeCard({
   return (
     <View style={styles.wrap}>
       {count > 0 && (
-        <View
-          style={[
-            styles.actionsContainer,
-            { width: maxOpen, backgroundColor: backgroundContainer },
-          ]}
-        >
+        <View style={[styles.actionsContainer, { width: maxOpen }]}>
           <View
             style={[
               styles.actionsBehind,
@@ -547,11 +540,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
     gap: 4,
   },
-  // Ações em vertical: os botões empilham no meio da faixa, um em
-  // cima do outro, com espaço entre eles.
+  // Ações em vertical: os botões empilham alinhados no topo da
+  // faixa, um em cima do outro, com espaço entre eles. Sem fundo
+  // cinza atrás: a faixa é transparente e fica da cor do fundo.
   actionsBehindVertical: {
     flexDirection: "column",
-    justifyContent: "center",
+    justifyContent: "flex-start",
     paddingVertical: 4,
     gap: 8,
   },
