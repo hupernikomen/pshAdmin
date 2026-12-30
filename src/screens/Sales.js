@@ -1371,6 +1371,13 @@ export default function Sales(props = {}) {
                         caixaBloqueadoPorAprovacao ||
                         !hasCartValue ||
                         finalizingSale;
+                      // Cor do método (a mesma do histórico):
+                      // Espécie verde, Pix âmbar, Depois vermelho.
+                      const methodColor = historyMethodMeta(key, dark, {
+                        pixColor,
+                        negative,
+                        income,
+                      }).color;
                       return (
                         <TouchableOpacity
                           key={key}
@@ -1407,7 +1414,7 @@ export default function Sales(props = {}) {
                             numberOfLines={1}
                             style={[
                               styles.methodTabText,
-                              { color: selected ? brand : muted },
+                              { color: methodColor },
                             ]}
                           >
                             {label}
@@ -1417,7 +1424,7 @@ export default function Sales(props = {}) {
                             numberOfLines={1}
                             style={[
                               styles.methodTabValue,
-                              { color: selected ? brand : text },
+                              { color: methodColor },
                             ]}
                           >
                             {formatCurrencyBRL(methodTotal).replace(
