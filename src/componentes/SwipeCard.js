@@ -57,13 +57,13 @@ export default function SwipeCard({
   // altura do card. Nas outras telas continua lado a lado.
   actionsVertical = false,
 }) {
-  const { colors, dark } = useTheme();
+  const { colors } = useTheme();
   const { hideValues } = usePreferences();
 
   const [expanded, setExpanded] = useState(false);
 
-  const muted = colors.muted || "#888";
-  const text = colors.text || "#1f2933";
+  const muted = colors.muted;
+  const text = colors.text;
 
   const count = Array.isArray(actions) ? actions.length : 0;
   // Largura da faixa de ações: na vertical é uma coluna só (um botão
@@ -285,8 +285,6 @@ export default function SwipeCard({
     })
   ).current;
 
-  const backgroundContainer = dark ? "#292929" : "#eaeef2";
-
   function renderValue() {
     if (isValidElement(value)) return value;
 
@@ -339,12 +337,7 @@ export default function SwipeCard({
   return (
     <View style={styles.wrap}>
       {count > 0 && (
-        <View
-          style={[
-            styles.actionsContainer,
-            { width: maxOpen, backgroundColor: backgroundContainer },
-          ]}
-        >
+        <View style={[styles.actionsContainer, { width: maxOpen }]}>
           <View
             style={[
               styles.actionsBehind,
@@ -547,11 +540,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
     gap: 4,
   },
-  // Ações em vertical: os botões empilham no meio da faixa, um em
-  // cima do outro, com espaço entre eles.
+  // Ações em vertical: os botões empilham alinhados no topo da
+  // faixa, um em cima do outro, com espaço entre eles. Sem fundo
+  // cinza atrás: a faixa é transparente e fica da cor do fundo.
   actionsBehindVertical: {
     flexDirection: "column",
-    justifyContent: "center",
+    justifyContent: "flex-start",
     paddingVertical: 4,
     gap: 8,
   },

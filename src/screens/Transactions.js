@@ -564,15 +564,16 @@ export default function History() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [openId, setOpenId] = useState(null);
   // Troca sincronizada de card: ao tocar num card com outro aberto,
-  // o outro fecha primeiro e só depois este abre — o `open` dele só
-  // chega após a espera (o SwipeCard não anima a abertura por conta
-  // própria; ela é guiada pelo efeito do `open`). Sem outro aberto,
-  // abre na hora. O timer é cancelado a cada novo toque e ao sair da
-  // tela, para não abrir um card que o usuário já descartou.
+  // o outro começa a fechar e este começa a abrir logo atrás, com um
+  // pequeno atraso — os movimentos se sobrepõem, sem pausa parada no
+  // meio (a espera total travava: nada acontecia por 300ms e o toque
+  // parecia não responder). Sem outro aberto, abre na hora. O timer
+  // é cancelado a cada novo toque e ao sair da tela, para não abrir
+  // um card que o usuário já descartou.
   const pendingOpenRef = useRef(null);
-  // Espera o outro fechar: o fechar leva 280ms (card) e o texto
-  // recolhe em ~300ms (LayoutAnimation).
-  const SWITCH_OPEN_DELAY = 300;
+  // Atraso entre o outro começar a fechar e este começar a abrir:
+  // o bastante para um seguir o outro, curto para não parecer pausa.
+  const SWITCH_OPEN_DELAY = 120;
 
   function onCardOpenChange(rowId, isOpen) {
     if (isOpen) {
