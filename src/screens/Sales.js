@@ -23,7 +23,6 @@ import {
   ChevronUp,
   CircleX,
   UserRoundPen,
-  Equal,
   QrCode,
   Receipt,
   Trash,
@@ -38,7 +37,8 @@ import {
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { doc, updateDoc } from "firebase/firestore";
 import { db } from "../firebaseConnection";
-import AppText from "../componentes/AppText";
+import AppText, { FontFamilyProvider } from "../componentes/AppText";
+import { POPPINS_FONTS } from "../constants/fonts";
 import AppTextInput from "../componentes/AppTextInput";
 import { useAppAlert } from "../context/AlertContext";
 import { useAuth } from "../context/AuthContext";
@@ -184,6 +184,10 @@ export default function Sales(props = {}) {
   const income = "#10B981";
   const negative = "#EF4444";
   const pixColor = "#F59E0B";
+  // Cores do menu do display (só as abas): Pix violeta, Depois laranja.
+  // Espécie usa o azul da marca (brand).
+  const pixTabColor = "#7C3AED";
+  const depoisTabColor = "#EA580C";
   const text = colors.text;
   const muted = colors.muted;
   const cardBg = colors.card;
@@ -1371,13 +1375,14 @@ export default function Sales(props = {}) {
                         caixaBloqueadoPorAprovacao ||
                         !hasCartValue ||
                         finalizingSale;
-                      // Cor do método (a mesma do histórico):
-                      // Espécie verde, Pix âmbar, Depois vermelho.
-                      const methodColor = historyMethodMeta(key, dark, {
-                        pixColor,
-                        negative,
-                        income,
-                      }).color;
+                      // Cor do método no menu: Espécie azul (brand),
+                      // Pix violeta, Depois laranja.
+                      const methodColor =
+                        key === "pix"
+                          ? pixTabColor
+                          : key === "depois"
+                            ? depoisTabColor
+                            : brand;
                       return (
                         <TouchableOpacity
                           key={key}
@@ -1648,13 +1653,6 @@ export default function Sales(props = {}) {
                     </View>
                   ) : (
                     <View style={styles.calcDisplayValueRow}>
-                      {!historyExpanded &&
-                      selectedPaymentMethod === null &&
-                      currentAdHocAmount > 0 ? (
-                        <Plus size={20} color={muted} strokeWidth={1.75} />
-                      ) : (
-                        <Equal size={20} color={muted} strokeWidth={1.75} />
-                      )}
                       <AppText
                         variant="medium"
                         numberOfLines={1}
@@ -2011,6 +2009,7 @@ export default function Sales(props = {}) {
   );
 
   return (
+    <FontFamilyProvider fonts={POPPINS_FONTS}>
     <KeyboardAvoidingView
       style={[styles.container, { backgroundColor: bg }]}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -2219,6 +2218,7 @@ export default function Sales(props = {}) {
         </View>
       </Modal>
     </KeyboardAvoidingView>
+    </FontFamilyProvider>
   );
 }
 
@@ -2341,7 +2341,7 @@ const styles = StyleSheet.create({
     justifyContent: "flex-end",
     paddingTop: 16,
     paddingBottom: 12,
-    minHeight: 160,
+    minHeight: 144,
     overflow: "hidden",
   },
   calcDisplaySmall: { fontSize: 13, lineHeight: 18, textAlign: "right" },
@@ -2352,7 +2352,7 @@ const styles = StyleSheet.create({
     height: 18,
     width: "100%",
   },
-  calcDisplayValue: { fontSize: 48, lineHeight: 56, textAlign: "right" },
+  calcDisplayValue: { fontSize: 44, lineHeight: 52, textAlign: "right" },
   calcDisplayValueRow: {
     flexDirection: "row",
     alignItems: "center",
