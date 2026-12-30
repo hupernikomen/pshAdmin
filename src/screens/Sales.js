@@ -1603,85 +1603,46 @@ export default function Sales(props = {}) {
                     width: "100%",
                     backgroundColor: cardBg,
                     borderWidth: 0,
-                    padding: 14,
-                    gap: 12,
                   },
                 ]}
               >
-                {/* Cartão de resumo do caixa: à esquerda, os totais
-                    acumulados do caixa aberto por forma de pagamento
-                    (cada venda registrada soma no seu método), numa
-                    listinha bem pequena; à direita, o display em duas
-                    linhas, como uma calculadora: a linha pequena mostra
-                    o valor complementar (o Total da cesta enquanto
-                    digita; a quantidade de itens quando o grande é o
-                    Total) e o número grande reveza entre o Parcial
-                    digitado e o Total da cesta. Abaixo do display, uma
-                    linha fina separa o display do teclado. */}
-                <View
-                  style={[styles.summaryCard, { backgroundColor: cardBg }]}
-                >
-                  <View style={styles.summaryMethods}>
-                    {[
-                      ["ESPÉCIE", totalsByMethod.especie],
-                      ["PIX", totalsByMethod.pix],
-                      ["DEPOIS", totalsByMethod.depois],
-                    ].map(([label, value]) => (
-                      <View key={label} style={styles.summaryMethodRow}>
-                        <AppText
-                          variant="medium"
-                          numberOfLines={1}
-                          style={[
-                            styles.summaryMethodLabel,
-                            { color: muted },
-                          ]}
-                        >
-                          {label}
-                        </AppText>
-                        <AppText
-                          variant="semibold"
-                          numberOfLines={1}
-                          style={[
-                            styles.summaryMethodValue,
-                            { color: text },
-                          ]}
-                        >
-                          {formatCurrencyBRL(value)}
-                        </AppText>
-                      </View>
-                    ))}
-                  </View>
-                  <View style={styles.summaryTotal}>
-                    <AppText
-                      variant="regular"
-                      numberOfLines={1}
-                      style={[styles.summaryTotalSmall, { color: muted }]}
-                    >
-                      {currentAdHocAmount > 0
-                        ? `Total ${formatCurrencyBRL(basketTotal).replace(
-                            /^R\$\s*/,
-                            ""
-                          )}`
-                        : basketItemCount > 0
-                          ? `${basketItemCount} ${
-                              basketItemCount === 1 ? "item" : "itens"
-                            }`
-                          : ""}
-                    </AppText>
-                    <AppText
-                      variant="extrabold"
-                      numberOfLines={1}
-                      adjustsFontSizeToFit
-                      minimumFontScale={0.5}
-                      style={[styles.summaryTotalValue, { color: text }]}
-                    >
-                      {formatCurrencyBRL(
-                        currentAdHocAmount > 0
-                          ? currentAdHocAmount
-                          : basketTotal
-                      ).replace(/^R\$\s*/, "")}
-                    </AppText>
-                  </View>
+                {/* Display da calculadora, como na imagem: linha pequena +
+                    número grande, alinhados à direita, ocupando toda a
+                    largura. Enquanto digita, a linha pequena mostra o
+                    Total da cesta e o número grande é o valor digitado
+                    (Parcial); depois de registrar o item, o número grande
+                    é o Total e a linha pequena mostra a quantidade de
+                    itens. */}
+                <View style={styles.calcDisplay}>
+                  <AppText
+                    variant="regular"
+                    numberOfLines={1}
+                    style={[styles.calcDisplaySmall, { color: muted }]}
+                  >
+                    {currentAdHocAmount > 0
+                      ? `Total ${formatCurrencyBRL(basketTotal).replace(
+                          /^R\$\s*/,
+                          ""
+                        )}`
+                      : basketItemCount > 0
+                        ? `${basketItemCount} ${
+                            basketItemCount === 1 ? "item" : "itens"
+                          }`
+                        : ""}
+                  </AppText>
+                  <AppText
+                    variant="extrabold"
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.5}
+                    style={[styles.calcDisplayValue, { color: text }]}
+                  >
+                    {formatCurrencyBRL(
+                      currentAdHocAmount > 0
+                        ? currentAdHocAmount
+                        : basketTotal
+                    ).replace(/^R\$\s*/, "")}
+                  </AppText>
                 </View>
 
                 <View
@@ -1692,25 +1653,54 @@ export default function Sales(props = {}) {
                   }}
                 />
 
-                {/* Teclado + ações na mesma grade de 4 colunas: dígitos
-                    à esquerda, PAGAR / DESISTIR / REGISTRAR ITEM à
-                    direita (Registrar ocupa as duas últimas fileiras).
-                    As fileiras esticam (flex: 1) para a calculadora
-                    preencher a altura da tela; as teclas ficam mais
-                    altas que quadradas, sem aspectRatio. Sem botões de
-                    operadores matemáticos: só dígitos, C, 0 e apagar. */}
+                {/* Totais acumulados do caixa aberto por forma de
+                    pagamento, numa linha fina e pequena abaixo do display
+                    (no lugar da fileira de ícones da imagem): cada venda
+                    registrada soma no seu método. */}
+                <View style={styles.calcMethodsRow}>
+                  {[
+                    ["ESPÉCIE", totalsByMethod.especie],
+                    ["PIX", totalsByMethod.pix],
+                    ["DEPOIS", totalsByMethod.depois],
+                  ].map(([label, value]) => (
+                    <View key={label} style={styles.calcMethodItem}>
+                      <AppText
+                        variant="medium"
+                        numberOfLines={1}
+                        style={[styles.calcMethodLabel, { color: muted }]}
+                      >
+                        {label}
+                      </AppText>
+                      <AppText
+                        variant="semibold"
+                        numberOfLines={1}
+                        style={[styles.calcMethodValue, { color: text }]}
+                      >
+                        {formatCurrencyBRL(value)}
+                      </AppText>
+                    </View>
+                  ))}
+                </View>
+
+                {/* Teclado da calculadora, como na imagem: 4 colunas,
+                    teclas brancas com sombra suave e bastante respiro,
+                    preenchendo a altura da tela. Dígitos na ordem da
+                    calculadora (7 em cima, 1 embaixo); à direita as ações
+                    do app no lugar dos operadores — DESISTIR, REGISTRAR
+                    ITEM e, em azul no fim como o "=" da imagem, PAGAR.
+                    Sem botões de operadores matemáticos. */}
                 <View
-                  style={{ flexDirection: "row", gap: 10, width: "100%", flex: 1 }}
+                  style={{ flexDirection: "row", gap: 12, width: "100%", flex: 1 }}
                 >
-                  <View style={{ flex: 3, gap: 10 }}>
+                  <View style={{ flex: 3, gap: 12 }}>
                     {[
-                      [1, 2, 3],
-                      [4, 5, 6],
                       [7, 8, 9],
+                      [4, 5, 6],
+                      [1, 2, 3],
                     ].map((row) => (
                       <View
                         key={row.join("-")}
-                        style={{ flexDirection: "row", width: "100%", gap: 10, flex: 1 }}
+                        style={{ flexDirection: "row", width: "100%", gap: 12, flex: 1 }}
                       >
                         {row.map((digit) => (
                           <TouchableOpacity
@@ -1719,7 +1709,7 @@ export default function Sales(props = {}) {
                             onPress={() => handleCalculatorDigit(digit)}
                             activeOpacity={0.75}
                             style={[
-                              styles.keypadKey,
+                              styles.calcKey,
                               {
                                 backgroundColor: cardBg,
                                 opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1,
@@ -1728,7 +1718,7 @@ export default function Sales(props = {}) {
                           >
                             <AppText
                               variant="medium"
-                              style={[styles.keypadKeyText, { color: text }]}
+                              style={[styles.calcKeyText, { color: text }]}
                             >
                               {String(digit)}
                             </AppText>
@@ -1741,7 +1731,7 @@ export default function Sales(props = {}) {
                       style={{
                         flexDirection: "row",
                         width: "100%",
-                        gap: 10,
+                        gap: 12,
                         flex: 1,
                       }}
                     >
@@ -1750,7 +1740,7 @@ export default function Sales(props = {}) {
                         onPress={handleCalculatorClear}
                         activeOpacity={0.75}
                         style={[
-                          styles.keypadKey,
+                          styles.calcKey,
                           {
                             backgroundColor: softBg,
                             opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1,
@@ -1760,7 +1750,7 @@ export default function Sales(props = {}) {
                         <AppText
                           variant="medium"
                           style={[
-                            styles.keypadKeyTextSmall,
+                            styles.calcKeyTextSmall,
                             { color: negative },
                           ]}
                         >
@@ -1773,7 +1763,7 @@ export default function Sales(props = {}) {
                         onPress={() => handleCalculatorDigit(0)}
                         activeOpacity={0.75}
                         style={[
-                          styles.keypadKey,
+                          styles.calcKey,
                           {
                             backgroundColor: cardBg,
                             opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1,
@@ -1782,7 +1772,7 @@ export default function Sales(props = {}) {
                       >
                         <AppText
                           variant="medium"
-                          style={[styles.keypadKeyText, { color: text }]}
+                          style={[styles.calcKeyText, { color: text }]}
                         >
                           0
                         </AppText>
@@ -1793,7 +1783,7 @@ export default function Sales(props = {}) {
                         onPress={handleCalculatorBackspace}
                         activeOpacity={0.75}
                         style={[
-                          styles.keypadKey,
+                          styles.calcKey,
                           {
                             backgroundColor: softBg,
                             opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1,
@@ -1809,7 +1799,64 @@ export default function Sales(props = {}) {
                     </View>
                   </View>
 
-                  <View style={{ flex: 1, gap: 10 }}>
+                  <View style={{ flex: 1, gap: 12 }}>
+                    <TouchableOpacity
+                      disabled={
+                        !hasCartValue || finalizingSale || closingCashRegister
+                      }
+                      onPress={abandonSale}
+                      activeOpacity={0.85}
+                      style={[
+                        styles.calcAction,
+                        {
+                          flex: 1,
+                          backgroundColor: cardBg,
+                          opacity:
+                            !hasCartValue ||
+                            finalizingSale ||
+                            closingCashRegister
+                              ? 0.45
+                              : 1,
+                        },
+                      ]}
+                    >
+                      <AppText
+                        variant="bold"
+                        numberOfLines={1}
+                        style={[styles.calcActionText, { color: text }]}
+                      >
+                        DESISTIR
+                      </AppText>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      disabled={
+                        caixaBloqueadoPorAprovacao || currentAdHocAmount <= 0
+                      }
+                      onPress={handleAddAdHocAmount}
+                      activeOpacity={0.85}
+                      style={[
+                        styles.calcAction,
+                        {
+                          flex: 2,
+                          backgroundColor: cardBg,
+                          opacity:
+                            caixaBloqueadoPorAprovacao ||
+                            currentAdHocAmount <= 0
+                              ? 0.45
+                              : 1,
+                        },
+                      ]}
+                    >
+                      <AppText
+                        variant="bold"
+                        numberOfLines={2}
+                        style={[styles.calcActionText, { color: text }]}
+                      >
+                        REGISTRAR ITEM
+                      </AppText>
+                    </TouchableOpacity>
+
                     <TouchableOpacity
                       disabled={
                         !hasCartValue || finalizingSale || closingCashRegister
@@ -1817,7 +1864,7 @@ export default function Sales(props = {}) {
                       onPress={handleTogglePaymentMethods}
                       activeOpacity={0.85}
                       style={[
-                        styles.keypadAction,
+                        styles.calcAction,
                         {
                           flex: 1,
                           backgroundColor: brand,
@@ -1834,75 +1881,17 @@ export default function Sales(props = {}) {
                         variant="bold"
                         numberOfLines={1}
                         style={[
-                          styles.keypadActionText,
+                          styles.calcActionText,
                           { color: textOnColor },
                         ]}
                       >
                         PAGAR
                       </AppText>
                     </TouchableOpacity>
-
-                    <TouchableOpacity
-                      disabled={
-                        !hasCartValue || finalizingSale || closingCashRegister
-                      }
-                      onPress={abandonSale}
-                      activeOpacity={0.85}
-                      style={[
-                        styles.keypadAction,
-                        {
-                          flex: 1,
-                          backgroundColor: cardBg,
-                          opacity:
-                            !hasCartValue ||
-                            finalizingSale ||
-                            closingCashRegister
-                              ? 0.45
-                              : 1,
-                        },
-                      ]}
-                    >
-                      <AppText
-                        variant="bold"
-                        numberOfLines={1}
-                        style={[styles.keypadActionText, { color: text }]}
-                      >
-                        DESISTIR
-                      </AppText>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      disabled={
-                        caixaBloqueadoPorAprovacao || currentAdHocAmount <= 0
-                      }
-                      onPress={handleAddAdHocAmount}
-                      activeOpacity={0.85}
-                      style={[
-                        styles.keypadAction,
-                        {
-                          flex: 2,
-                          backgroundColor: cardBg,
-                          opacity:
-                            caixaBloqueadoPorAprovacao ||
-                            currentAdHocAmount <= 0
-                              ? 0.45
-                              : 1,
-                        },
-                      ]}
-                    >
-                      <AppText
-                        variant="bold"
-                        numberOfLines={2}
-                        style={[styles.keypadActionText, { color: text }]}
-                      >
-                        REGISTRAR ITEM
-                      </AppText>
-                    </TouchableOpacity>
                   </View>
                 </View>
               </View>
             )}
-
             
           </>
         )}
@@ -1968,6 +1957,7 @@ export default function Sales(props = {}) {
         ) : (
           <FlatList
             ref={listRef}
+            style={{ flex: 1 }}
             data={listData}
             keyExtractor={(item, index) =>
               item.__idHistorico || `hist_${index}`
@@ -2416,56 +2406,64 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   topConfirmPixButtonText: { fontSize: 13.5 },
-  adHocCard: { borderRadius: 18, padding: 14, gap: 12 },
+  adHocCard: { borderRadius: 20, padding: 16, gap: 12 },
   headerIconButton: {
     width: 40,
     height: 40,
     alignItems: "center",
     justifyContent: "center",
   },
-  summaryCard: {
-    borderRadius: 16,
-    paddingVertical: 16,
-    paddingHorizontal: 18,
+  calcDisplay: {
+    alignItems: "flex-end",
+    justifyContent: "flex-end",
+    paddingTop: 8,
+    paddingBottom: 4,
+    minHeight: 96,
+  },
+  calcDisplaySmall: { fontSize: 13, lineHeight: 18, textAlign: "right" },
+  calcDisplayValue: { fontSize: 44, lineHeight: 52 },
+  calcMethodsRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 12,
+    paddingVertical: 2,
   },
-  summaryMethods: { gap: 6, flexShrink: 1 },
-  summaryMethodRow: {
-    flexDirection: "row",
-    alignItems: "baseline",
-    gap: 8,
-  },
-  summaryMethodLabel: { fontSize: 10, letterSpacing: 0.5, minWidth: 52 },
-  summaryMethodValue: { fontSize: 13 },
-  summaryTotal: { alignItems: "flex-end", flexShrink: 1 },
-  summaryTotalSmall: { fontSize: 13, lineHeight: 18, textAlign: "right" },
-  summaryTotalValue: { fontSize: 44, lineHeight: 52 },
-  keypadKey: {
+  calcMethodItem: { flex: 1, minWidth: 0 },
+  calcMethodLabel: { fontSize: 10, letterSpacing: 0.5 },
+  calcMethodValue: { fontSize: 13 },
+  calcKey: {
     flex: 1,
     minWidth: 0,
-    minHeight: 64,
-    borderRadius: 16,
+    minHeight: 56,
+    borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.08,
+    shadowRadius: 3,
+    elevation: 2,
   },
-  keypadKeyText: { fontSize: 30 },
-  keypadKeyTextSmall: { fontSize: 26 },
-  keypadAction: {
-    borderRadius: 16,
+  calcKeyText: { fontSize: 30 },
+  calcKeyTextSmall: { fontSize: 26 },
+  calcAction: {
+    borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 4,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.08,
+    shadowRadius: 3,
+    elevation: 2,
   },
-  keypadActionText: {
+  calcActionText: {
     fontSize: 12.5,
     letterSpacing: 0.5,
     textAlign: "center",
     lineHeight: 17,
-  },
-  closeCashRegisterButton: {
+  },  closeCashRegisterButton: {
     marginHorizontal: 14,
     marginTop: 8,
     marginBottom: 12,
