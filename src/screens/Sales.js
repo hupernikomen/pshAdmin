@@ -1968,6 +1968,7 @@ export default function Sales(props = {}) {
         ) : (
           <FlatList
             ref={listRef}
+            style={{ flex: 1 }}
             data={listData}
             keyExtractor={(item, index) =>
               item.__idHistorico || `hist_${index}`
