@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   View,
   TouchableOpacity,
-  TextInput,
   ActivityIndicator,
   Animated,
   RefreshControl,
@@ -41,6 +40,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { doc, updateDoc } from "firebase/firestore";
 import { db } from "../firebaseConnection";
 import AppText from "../componentes/AppText";
+import AppTextInput from "../componentes/AppTextInput";
 import { useAppAlert } from "../context/AlertContext";
 import { useAuth } from "../context/AuthContext";
 import { useChurch } from "../context/ChurchContext";
@@ -148,11 +148,9 @@ export default function Sales(props = {}) {
   const [openCashRegister, setOpenCashRegister] = useState(null);
   const [pendingApprovalCashRegister, setPendingApprovalCashRegister] = useState(null);
 
-  const [paymentMethodsVisible, setPaymentMethodsVisible] = useState(false);
-  const [selectedMethod, setSelectedMethod] = useState(null);
   const [adHocCents, setAdHocCents] = useState(0);
   const [basketMap, setBasketMap] = useState({});
-  const [selectedMethodTotals, setSelectedMethodTotals] = useState([]);
+  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState(null);
   const [historyExpanded, setHistoryExpanded] = useState(false);
 
   // Animação de entrada dos lançamentos quando o histórico abre: cada
@@ -193,16 +191,13 @@ export default function Sales(props = {}) {
   const bg = colors.background;
   const softBg = colors.soft;
   const borderSubtle = colors.border;
-  const placeholder = "#b7babcff";
-  const payLaterInactiveBg = "#f5f7f8";
   const textOnColor = "#ffffff";
 
   const limparVendaAtual = useCallback(() => {
     setBasketMap({});
     setAdHocCents(0);
     setPendingPayLater(null);
-    setSelectedMethod(null);
-    setPaymentMethodsVisible(false);
+    setSelectedPaymentMethod(null);
     setBuyerName("");
     setPayLaterBuyerWarning(false);
   }, []);
@@ -659,10 +654,7 @@ export default function Sales(props = {}) {
     showAlert,
   ]);
 
-  const paymentModeActive =
-    !caixaBloqueadoPorAprovacao && paymentMethodsVisible;
-  const adHocModeActive =
-    !paymentModeActive && !caixaBloqueadoPorAprovacao;
+  const adHocModeActive = !caixaBloqueadoPorAprovacao;
 
   // "Fechar Caixa" (o botão largo no fim da tela): abre o modal de
   // encerramento do caixa para aprovação. Mesmas condições do antigo
@@ -1033,7 +1025,7 @@ export default function Sales(props = {}) {
   const handleCalculatorDigit = useCallback(
     (digit) => {
       if (caixaBloqueadoPorAprovacao) return;
-      setSelectedMethodTotals([]);
+      setSelectedPaymentMethod(null);
       setAdHocCents((prev) => {
         const prox = prev * 10 + digit;
         if (prox > 99999999) return prev;
@@ -1045,19 +1037,18 @@ export default function Sales(props = {}) {
 
   const handleCalculatorBackspace = useCallback(() => {
     if (caixaBloqueadoPorAprovacao) return;
-    setSelectedMethodTotals([]);
+    setSelectedPaymentMethod(null);
     setAdHocCents((prev) => Math.floor(prev / 10));
   }, [caixaBloqueadoPorAprovacao]);
 
   const handleCalculatorClear = useCallback(() => {
     if (caixaBloqueadoPorAprovacao) return;
-    setSelectedMethodTotals([]);
+    setSelectedPaymentMethod(null);
     setAdHocCents(0);
   }, [caixaBloqueadoPorAprovacao]);
 
   const handleAddAdHocAmount = useCallback(() => {
     if (caixaBloqueadoPorAprovacao) return;
-    setSelectedMethodTotals([]);
     const amountNum = Number((adHocCents / 100).toFixed(2));
     if (!Number.isFinite(amountNum) || amountNum <= 0) {
       showAlert({
@@ -1218,8 +1209,11 @@ export default function Sales(props = {}) {
     ]
   );
 
+  // Confirma a venda com o método escolhido nas abas do display
+  // (sem modal): Pix mostra o QR no display, Espécie só confirma,
+  // Depois pede o nome do devedor no campo acima dos botões.
   const handleConfirmSelected = useCallback(() => {
-    if (!selectedMethod) return;
+    if (!selectedPaymentMethod) return;
     if (caixaBloqueadoPorAprovacao) {
       showAlert({
         title: "Caixa aguardando aprovação",
@@ -1235,7 +1229,7 @@ export default function Sales(props = {}) {
       });
       return;
     }
-    if (selectedMethod === "depois") {
+    if (selectedPaymentMethod === "depois") {
       if (pendingPayLater) return;
       const trimmedBuyer = buyerName.trim();
       if (!trimmedBuyer) {
@@ -1247,44 +1241,15 @@ export default function Sales(props = {}) {
       confirmSaleClose("depois", trimmedBuyer);
       return;
     }
-    confirmSaleClose(selectedMethod);
+    confirmSaleClose(selectedPaymentMethod);
   }, [
-    selectedMethod,
+    selectedPaymentMethod,
     caixaBloqueadoPorAprovacao,
     hasCartValue,
     pendingPayLater,
     buyerName,
     confirmSaleClose,
     showAlert,
-  ]);
-
-  const handleTogglePaymentMethods = useCallback(() => {
-    if (caixaBloqueadoPorAprovacao || !hasCartValue) return;
-    // O valor digitado e ainda não registrado entra na cesta antes
-    // de abrir o pagamento: a venda grava só a cesta, então sem isso
-    // o valor digitado se perdia (não era cobrado nem registrado).
-    if (adHocCents > 0) {
-      handleAddAdHocAmount();
-    }
-    // Novo txid do Pix a cada abertura do pagamento.
-    if (!paymentMethodsVisible) {
-      setPixTxNonce((n) => n + 1);
-    }
-    setSelectedMethodTotals([]);
-    setPaymentMethodsVisible((prev) => {
-      const proximo = !prev;
-      if (!proximo) {
-        setSelectedMethod(null);
-        setPayLaterBuyerWarning(false);
-      }
-      return proximo;
-    });
-  }, [
-    caixaBloqueadoPorAprovacao,
-    hasCartValue,
-    adHocCents,
-    handleAddAdHocAmount,
-    paymentMethodsVisible,
   ]);
 
   // "Zerar a venda" apaga a venda em andamento (itens da cesta e o
@@ -1303,7 +1268,7 @@ export default function Sales(props = {}) {
           onPress: () => {
             limparVendaAtual();
             setAdHocCents(0);
-            setSelectedMethodTotals([]);
+            setSelectedPaymentMethod(null);
           },
         },
       ],
@@ -1314,8 +1279,8 @@ export default function Sales(props = {}) {
   const confirmEnabled =
     !caixaBloqueadoPorAprovacao &&
     hasCartValue &&
-    Boolean(selectedMethod) &&
-    (selectedMethod !== "depois" || canUsePayLater);
+    Boolean(selectedPaymentMethod) &&
+    (selectedPaymentMethod !== "depois" || canUsePayLater);
 
   const scrollableHeader = useMemo(
     () => (
@@ -1351,18 +1316,17 @@ export default function Sales(props = {}) {
           </View>
         )}
 
-            {(paymentModeActive || caixaBloqueadoPorAprovacao) && (
-            <View
-              style={[
-                styles.singleCashRegisterCard,
-                {
-                  backgroundColor: cardBg,
-                  width: "100%",
-                  overflow: "hidden",
-                },
-              ]}
-            >
-              {caixaBloqueadoPorAprovacao ? (
+            {caixaBloqueadoPorAprovacao && (
+              <View
+                style={[
+                  styles.singleCashRegisterCard,
+                  {
+                    backgroundColor: cardBg,
+                    width: "100%",
+                    overflow: "hidden",
+                  },
+                ]}
+              >
                 <View
                   style={[
                     styles.paymentTotalRow,
@@ -1384,268 +1348,9 @@ export default function Sales(props = {}) {
                     {formatCurrencyBRL(pendingApprovalCashRegister?.totalGeral || 0)}
                   </AppText>
                 </View>
-              ) : (
-                <View
-                  style={[
-                    styles.paymentTotalRow,
-                    { borderBottomColor: borderSubtle },
-                  ]}
-                >
-                  <AppText
-                    variant="regular"
-                    numberOfLines={1}
-                    style={[styles.paymentTotalLabel, { color: muted }]}
-                  >
-                    Total a pagar
-                  </AppText>
-                  <AppText
-                    variant="medium"
-                    numberOfLines={1}
-                    style={[styles.paymentTotalAmount, { color: text }]}
-                  >
-                    {formatCurrencyBRL(basketTotal)}
-                  </AppText>
-                </View>
-              )}
-
-              {paymentModeActive && (
-                <View
-                  style={{
-                    width: "100%",
-                    alignSelf: "stretch",
-                    overflow: "hidden",
-                  }}
-                >
-                  <View
-                    style={[
-                      styles.singleRowBody,
-                      { width: "100%", overflow: "hidden" },
-                    ]}
-                  >
-                    <View
-                      style={[
-                        styles.leftCashRegisterColumn,
-                        { minWidth: 0, flexShrink: 1 },
-                      ]}
-                    >
-                      {[
-                        { key: "pix", label: "Pix", divisor: true },
-                        { key: "especie", label: "Espécie", divisor: true },
-                        { key: "depois", label: "Pagar Depois", divisor: false },
-                      ].map((button) => {
-                        const blockedByPayLater =
-                          button.key === "depois" && !!pendingPayLater;
-                        const disabled =
-                          finalizingSale ||
-                          !hasCartValue ||
-                          blockedByPayLater;
-                        return (
-                          <TouchableOpacity
-                            key={button.key}
-                            style={[
-                              styles.paymentSelectionButton,
-                              button.divisor && styles.paymentSelectionDivider,
-                              {
-                                borderWidth: 0,
-                                borderBottomWidth: button.divisor ? 1 : 0,
-                                borderBottomColor: borderSubtle,
-                                opacity: disabled ? 0.4 : 1,
-                              },
-                            ]}
-                            onPress={() => {
-                              if (disabled) return;
-                              setSelectedMethod(button.key);
-                              if (button.key !== "depois")
-                                setPayLaterBuyerWarning(false);
-                            }}
-                            disabled={disabled}
-                            activeOpacity={0.8}
-                          >
-                            <AppText
-                              variant={
-                                selectedMethod === button.key ? "bold" : "medium"
-                              }
-                              numberOfLines={1}
-                              style={[
-                                styles.topPaymentButtonText,
-                                { color: text },
-                              ]}
-                            >
-                              {button.label}
-                            </AppText>
-                          </TouchableOpacity>
-                        );
-                      })}
-                    </View>
-
-                    <View
-                      style={[
-                        styles.singleQrColumn,
-                        {
-                          minWidth: 0,
-                          flexShrink: 1,
-                          overflow: "hidden",
-                          borderLeftColor: borderSubtle,
-                          backgroundColor: cardBg,
-                        },
-                      ]}
-                    >
-                      {!selectedMethod ? (
-                        <AppText
-                          variant="medium"
-                          style={[
-                            styles.samplingWarningText,
-                            { color: muted },
-                          ]}
-                        >
-                          Selecione method de pagamento ao lado
-                        </AppText>
-                      ) : selectedMethod === "pix" ? (
-                        <View style={styles.qrFrame}>
-                          {livePixPayload ? (
-                            <QRCode
-                              value={livePixPayload}
-                              size={112}
-                              quietZone={3}
-                            />
-                          ) : (
-                            <View style={{ alignItems: "center" }}>
-                              <QrCode
-                                size={52}
-                                color={text}
-                               strokeWidth={1.75}
-                              />
-                              {!cashRegisterPixConfig.chavePix ? (
-                                <AppText
-                                  variant="medium"
-                                  style={[
-                                    styles.samplingWarningText,
-                                    { color: muted },
-                                  ]}
-                                >
-                                  Configure a key Pix da igreja em
-                                  Configurações antes de gerar o QR.
-                                </AppText>
-                              ) : null}
-                            </View>
-                          )}
-                        </View>
-                      ) : selectedMethod === "depois" &&
-                        !pendingPayLater ? (
-                        <View
-                          style={[
-                            styles.buyerFieldRow,
-                            {
-                              width: "100%",
-                              minWidth: 0,
-                              backgroundColor: payLaterInactiveBg,
-                              borderWidth: 0,
-                            },
-                          ]}
-                        >
-                          <TextInput
-                            ref={buyerInputRef}
-                            value={buyerName}
-                            onChangeText={(inputText) => {
-                              setBuyerName(inputText);
-                              if (payLaterBuyerWarning && inputText.trim()) {
-                                setPayLaterBuyerWarning(false);
-                              }
-                            }}
-                            placeholder="Comprador"
-                            placeholderTextColor={placeholder}
-                            returnKeyType="done"
-                            onSubmitEditing={() => Keyboard.dismiss()}
-                            style={[
-                              styles.topBuyerInput,
-                              { color: text, minWidth: 0, flex: 1 },
-                            ]}
-                          />
-                          {!!buyerName && (
-                            <TouchableOpacity
-                              onPress={() => {
-                                setBuyerName("");
-                                setPayLaterBuyerWarning(false);
-                              }}
-                              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                              activeOpacity={0.75}
-                              style={{ borderWidth: 0 }}
-                            >
-                              <CircleX
-                                size={16}
-                                color={muted}
-                               strokeWidth={1.75}
-                              />
-                            </TouchableOpacity>
-                          )}
-                        </View>
-                      ) : (
-                        <AppText
-                          variant="regular"
-                          style={[
-                            styles.samplingWarningText,
-                            { color: muted },
-                          ]}
-                        >
-                          Pronto para confirmar em espécie.
-                        </AppText>
-                      )}
-                    </View>
-                  </View>
-
-                  <View
-                    style={{
-                      width: "100%",
-                      alignSelf: "stretch",
-                      paddingHorizontal: 12,
-                      paddingBottom: 12,
-                      paddingTop: 4,
-                    }}
-                  >
-                    <TouchableOpacity
-                      style={[
-                        styles.confirmBelowCashRegisterButton,
-                        {
-                          width: "auto",
-                          alignSelf: "stretch",
-                          flexShrink: 1,
-                          minWidth: 0,
-                          marginHorizontal: 0,
-                          borderWidth: 0,
-                          backgroundColor: brand,
-                          opacity: confirmEnabled ? 1 : 0.45,
-                        },
-                      ]}
-                      onPress={handleConfirmSelected}
-                      disabled={
-                        finalizingSale ||
-                        closingCashRegister ||
-                        !confirmEnabled ||
-                        (selectedMethod === "depois" &&
-                          !!pendingPayLater)
-                      }
-                      activeOpacity={0.85}
-                    >
-                      {finalizingSale ? (
-                        <ActivityIndicator size="small" color={textOnColor} />
-                      ) : (
-                        <AppText
-                          variant="bold"
-                          numberOfLines={1}
-                          style={[
-                            styles.topConfirmPixButtonText,
-                            { color: textOnColor },
-                          ]}
-                        >
-                          Confirmar
-                        </AppText>
-                      )}
-                    </TouchableOpacity>
-                  </View>
-                </View>
-              )}
               </View>
             )}
+
 
             {adHocModeActive && (
               <View
@@ -1659,11 +1364,13 @@ export default function Sales(props = {}) {
                   },
                 ]}
               >
-                {/* Abas de comando acima do display, como as abas da
-                    primeira imagem: tocar num método soma o total
-                    acumulado dele no display — dá para selecionar mais
-                    de um; tocar de novo tira ele da soma. Sem nenhum
-                    selecionado, o display volta para a venda atual. */}
+                {/* Abas de comando acima do display: cada uma mostra
+                    o nome e o saldo acumulado do método no caixa
+                    aberto. Tocar escolhe o método da venda atual
+                    (tocar de novo desmarca); sem método, o display
+                    volta para a venda. Pix mostra o QR no display,
+                    Espécie só deixa o Confirmar ativo e Depois abre
+                    o campo do nome do devedor acima dos botões. */}
                 {!historyExpanded && (
                   <View style={styles.methodTabsRow}>
                     {[
@@ -1671,17 +1378,31 @@ export default function Sales(props = {}) {
                       ["pix", "Pix"],
                       ["depois", "Depois"],
                     ].map(([key, label]) => {
-                      const selected = selectedMethodTotals.includes(key);
+                      const selected = selectedPaymentMethod === key;
+                      const methodTotal = totalsByMethod[key] || 0;
+                      const disabled =
+                        caixaBloqueadoPorAprovacao ||
+                        !hasCartValue ||
+                        finalizingSale;
                       return (
                         <TouchableOpacity
                           key={key}
-                          onPress={() =>
-                            setSelectedMethodTotals((prev) =>
-                              prev.includes(key)
-                                ? prev.filter((m) => m !== key)
-                                : [...prev, key]
-                            )
-                          }
+                          onPress={() => {
+                            if (disabled) return;
+                            // O valor digitado entra na cesta antes
+                            // de escolher o método, senão o QR e o
+                            // total ficariam com o valor antigo.
+                            if (currentAdHocAmount > 0) {
+                              handleAddAdHocAmount();
+                            }
+                            const next =
+                              selectedPaymentMethod === key ? null : key;
+                            if (next === "pix") {
+                              setPixTxNonce((n) => n + 1);
+                            }
+                            setSelectedPaymentMethod(next);
+                          }}
+                          disabled={disabled}
                           activeOpacity={0.75}
                           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                           style={[
@@ -1690,6 +1411,7 @@ export default function Sales(props = {}) {
                               borderWidth: 1,
                               borderRadius: 10,
                               borderColor: selected ? brand : "transparent",
+                              opacity: disabled ? 0.45 : 1,
                             },
                           ]}
                         >
@@ -1702,6 +1424,19 @@ export default function Sales(props = {}) {
                             ]}
                           >
                             {label}
+                          </AppText>
+                          <AppText
+                            variant="semibold"
+                            numberOfLines={1}
+                            style={[
+                              styles.methodTabValue,
+                              { color: selected ? brand : text },
+                            ]}
+                          >
+                            {formatCurrencyBRL(methodTotal).replace(
+                              /^R\$\s*/,
+                              ""
+                            )}
                           </AppText>
                         </TouchableOpacity>
                       );
@@ -1825,16 +1560,7 @@ export default function Sales(props = {}) {
                       )}
                     </View>
                   ) : (
-                    selectedMethodTotals.length > 0 ? (
-                      <AppText
-                        variant="regular"
-                        numberOfLines={1}
-                        style={[styles.calcDisplaySmall, { color: muted }]}
-                      >
-                        {""}
-                      </AppText>
-                    ) : (
-                      <View style={styles.calcDisplaySmallRow}>
+                    <View style={styles.calcDisplaySmallRow}>
                         {basketSumParts.map((part, index) => (
                           <TouchableOpacity
                             key={part.id || `parte_${index}`}
@@ -1855,45 +1581,78 @@ export default function Sales(props = {}) {
                             </AppText>
                           </TouchableOpacity>
                         ))}
-                      </View>
-                    )
+                    </View>
                   )}
-                  <View style={styles.calcDisplayValueRow}>
-                    {!historyExpanded &&
-                    selectedMethodTotals.length === 0 &&
-                    currentAdHocAmount > 0 ? (
-                      <Plus size={20} color={text} strokeWidth={1.75} />
-                    ) : (
-                      <Equal size={20} color={text} strokeWidth={1.75} />
-                    )}
-                    <AppText
-                      variant="bold"
-                      numberOfLines={1}
-                      adjustsFontSizeToFit
-                      minimumFontScale={0.5}
-                      style={[
-                        { flexShrink: 1 },
-                        styles.calcDisplayValue,
-                        { color: text },
-                      ]}
-                    >
-                      {formatCurrencyBRL(
+                  {selectedPaymentMethod === "pix" && !historyExpanded ? (
+                    <View style={styles.pixDisplayQr}>
+                      {livePixPayload ? (
+                        <QRCode
+                          value={livePixPayload}
+                          size={112}
+                          quietZone={3}
+                        />
+                      ) : (
+                        <View style={{ alignItems: "center" }}>
+                          <QrCode
+                            size={52}
+                            color={text}
+                            strokeWidth={1.75}
+                          />
+                          {!cashRegisterPixConfig.chavePix ? (
+                            <AppText
+                              variant="medium"
+                              style={[
+                                styles.samplingWarningText,
+                                { color: muted },
+                              ]}
+                            >
+                              Configure a chave Pix da igreja em
+                              Configurações antes de gerar o QR.
+                            </AppText>
+                          ) : null}
+                        </View>
+                      )}
+                      <AppText
+                        variant="semibold"
+                        numberOfLines={1}
+                        style={[{ color: text }]}
+                      >
+                        {formatCurrencyBRL(basketTotal)}
+                      </AppText>
+                    </View>
+                  ) : (
+                    <View style={styles.calcDisplayValueRow}>
+                      {!historyExpanded &&
+                      selectedPaymentMethod === null &&
+                      currentAdHocAmount > 0 ? (
+                        <Plus size={28} color={text} strokeWidth={1.75} />
+                      ) : (
+                        <Equal size={28} color={text} strokeWidth={1.75} />
+                      )}
+                      <AppText
+                        variant="bold"
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.5}
+                        style={[
+                          { flexShrink: 1 },
+                          styles.calcDisplayValue,
+                          { color: text },
+                        ]}
+                      >
+                        {formatCurrencyBRL(
                           historyExpanded
                             ? historyRecords.reduce(
                                 (acc, item) => acc + (item.__valor || 0),
                                 0
                               )
-                            : selectedMethodTotals.length > 0
-                              ? selectedMethodTotals.reduce(
-                                  (acc, m) => acc + (totalsByMethod[m] || 0),
-                                  0
-                                )
-                              : currentAdHocAmount > 0
-                                ? currentAdHocAmount
-                                : basketTotal
+                            : currentAdHocAmount > 0
+                              ? currentAdHocAmount
+                              : basketTotal
                         ).replace(/^R\$\s*/, "")}
-                    </AppText>
-                  </View>
+                      </AppText>
+                    </View>
+                  )}
                 </View>
 
                 <View
@@ -1958,13 +1717,60 @@ export default function Sales(props = {}) {
                     sem fundo, sem sombra e sem borda, preenchendo o
                     resto da tela até o fim. Três colunas por cinco
                     linhas: em cima as ações (Zerar, Registrar e
-                    Pagar, em nomes pequenos), depois os dígitos na
+                    Confirmar, em nomes pequenos), depois os dígitos na
                     ordem da imagem (1 em cima) e por último C, 0 e
                     apagar. Sem botões de operadores matemáticos. */}
                 {!historyExpanded && (
                   <View
                     style={{ flexDirection: "column", width: "100%", flex: 1 }}
                   >
+                    {/* Depois: o nome do devedor aparece acima dos
+                        botões, para confirmar no botão Confirmar. */}
+                    {selectedPaymentMethod === "depois" &&
+                      !pendingPayLater && (
+                        <View style={{ width: "100%", paddingBottom: 4 }}>
+                          <AppTextInput
+                            ref={buyerInputRef}
+                            label="Nome do devedor"
+                            value={buyerName}
+                            onChangeText={(inputText) => {
+                              setBuyerName(inputText);
+                              if (
+                                payLaterBuyerWarning &&
+                                inputText.trim()
+                              ) {
+                                setPayLaterBuyerWarning(false);
+                              }
+                            }}
+                            placeholder="Nome do devedor"
+                            returnKeyType="done"
+                            onSubmitEditing={() => Keyboard.dismiss()}
+                            rightElement={
+                              buyerName ? (
+                                <TouchableOpacity
+                                  onPress={() => {
+                                    setBuyerName("");
+                                    setPayLaterBuyerWarning(false);
+                                  }}
+                                  hitSlop={{
+                                    top: 8,
+                                    bottom: 8,
+                                    left: 8,
+                                    right: 8,
+                                  }}
+                                  activeOpacity={0.75}
+                                >
+                                  <CircleX
+                                    size={16}
+                                    color={muted}
+                                    strokeWidth={1.75}
+                                  />
+                                </TouchableOpacity>
+                              ) : null
+                            }
+                          />
+                        </View>
+                      )}
                     <View
                       style={{ flexDirection: "row", width: "100%", flex: 1 }}
                     >
@@ -2020,16 +1826,18 @@ export default function Sales(props = {}) {
 
                       <TouchableOpacity
                         disabled={
-                          !hasCartValue || finalizingSale || closingCashRegister
+                          !confirmEnabled || finalizingSale || closingCashRegister
                         }
-                        onPress={handleTogglePaymentMethods}
+                        onPress={handleConfirmSelected}
                         activeOpacity={0.85}
                         style={[
                           styles.calcAction,
                           {
                             flex: 1,
                             opacity:
-                              !hasCartValue || finalizingSale || closingCashRegister
+                              !confirmEnabled ||
+                              finalizingSale ||
+                              closingCashRegister
                                 ? 0.45
                                 : 1,
                           },
@@ -2039,7 +1847,7 @@ export default function Sales(props = {}) {
                           variant="bold"
                           style={[styles.calcActionText, { color: brand }]}
                         >
-                          Pagar
+                          Confirmar
                         </AppText>
                       </TouchableOpacity>
                     </View>
@@ -2153,7 +1961,6 @@ export default function Sales(props = {}) {
       dark,
       negative,
       text,
-      paymentModeActive,
       brand,
       cardBg,
       textOnColor,
@@ -2165,13 +1972,11 @@ export default function Sales(props = {}) {
       totalsByMethod,
       hasCartValue,
       pendingPayLater,
-      selectedMethod,
+      selectedPaymentMethod,
       livePixPayload,
       cashRegisterPixConfig,
-      payLaterInactiveBg,
       payLaterBuyerWarning,
       buyerName,
-      placeholder,
       confirmEnabled,
       handleConfirmSelected,
       adHocModeActive,
@@ -2181,7 +1986,6 @@ export default function Sales(props = {}) {
       handleCalculatorClear,
       handleCalculatorBackspace,
       handleAddAdHocAmount,
-      handleTogglePaymentMethods,
       abandonSale,
       basketTotal,
       basketSumParts,
@@ -2191,7 +1995,6 @@ export default function Sales(props = {}) {
       showAlert,
       isQrGuest,
       requestCloseCashRegister,
-      selectedMethodTotals,
       totalsByMethod,
       historyExpanded,
       historyRecords,
@@ -2517,6 +2320,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
   },
   methodTabText: { fontSize: 12, letterSpacing: 0.5 },
+  methodTabValue: { fontSize: 14 },
+  pixDisplayQr: {
+    alignItems: "center",
+    justifyContent: "center",
+    width: "100%",
+    gap: 8,
+    paddingTop: 8,
+  },
   calcDisplay: {
     alignItems: "flex-end",
     justifyContent: "flex-end",
