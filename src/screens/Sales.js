@@ -1862,9 +1862,9 @@ export default function Sales(props = {}) {
                     {!historyExpanded &&
                     selectedMethodTotals.length === 0 &&
                     currentAdHocAmount > 0 ? (
-                      <Plus size={28} color={text} strokeWidth={1.75} />
+                      <Plus size={20} color={text} strokeWidth={1.75} />
                     ) : (
-                      <Equal size={28} color={text} strokeWidth={1.75} />
+                      <Equal size={20} color={text} strokeWidth={1.75} />
                     )}
                     <AppText
                       variant="bold"
