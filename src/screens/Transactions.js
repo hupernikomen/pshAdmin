@@ -563,6 +563,43 @@ export default function History() {
   const [visibleCount, setVisibleCount] = useState(HISTORY_BATCH);
   const [loadingMore, setLoadingMore] = useState(false);
   const [openId, setOpenId] = useState(null);
+  // Troca sincronizada de card: ao tocar num card com outro aberto,
+  // o outro fecha primeiro e só depois este abre — o `open` dele só
+  // chega após a espera (o SwipeCard não anima a abertura por conta
+  // própria; ela é guiada pelo efeito do `open`). Sem outro aberto,
+  // abre na hora. O timer é cancelado a cada novo toque e ao sair da
+  // tela, para não abrir um card que o usuário já descartou.
+  const pendingOpenRef = useRef(null);
+  // Espera o outro fechar: o fechar leva 280ms (card) e o texto
+  // recolhe em ~300ms (LayoutAnimation).
+  const SWITCH_OPEN_DELAY = 300;
+
+  function onCardOpenChange(rowId, isOpen) {
+    if (isOpen) {
+      if (openId && openId !== rowId) {
+        if (pendingOpenRef.current) clearTimeout(pendingOpenRef.current);
+        pendingOpenRef.current = setTimeout(() => {
+          pendingOpenRef.current = null;
+          setOpenId(rowId);
+        }, SWITCH_OPEN_DELAY);
+        setOpenId(null);
+        return;
+      }
+      if (pendingOpenRef.current) clearTimeout(pendingOpenRef.current);
+      setOpenId(rowId);
+      return;
+    }
+    if (pendingOpenRef.current) clearTimeout(pendingOpenRef.current);
+    setOpenId(null);
+  }
+
+  // Cancela uma abertura pendente ao sair da tela.
+  useEffect(
+    () => () => {
+      if (pendingOpenRef.current) clearTimeout(pendingOpenRef.current);
+    },
+    []
+  );
   const loadTimerRef = useRef(null);
 
   const clearLoadTimer = useCallback(() => {
@@ -885,10 +922,9 @@ export default function History() {
               subtitle={subtitle}
               value={amountText}
               actions={actions}
+              actionsVertical
               open={openId === item.rowId}
-              onOpenChange={(isOpen) =>
-                setOpenId(isOpen ? item.rowId : null)
-              }
+              onOpenChange={(isOpen) => onCardOpenChange(item.rowId, isOpen)}
             />
           );
         }}
