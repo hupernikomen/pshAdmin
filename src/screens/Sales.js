@@ -945,6 +945,15 @@ export default function Sales(props = {}) {
     [basketItems]
   );
 
+  const basketItemCount = useMemo(
+    () =>
+      basketItems.reduce(
+        (acc, entry) => acc + (Number(entry.quantidade) || 0),
+        0
+      ),
+    [basketItems]
+  );
+
   const hasCartValue =
     !caixaBloqueadoPorAprovacao && basketTotal > 0 && basketItems.length > 0;
   const canUsePayLater =
@@ -1590,6 +1599,7 @@ export default function Sales(props = {}) {
                 style={[
                   styles.adHocCard,
                   {
+                    flex: 1,
                     width: "100%",
                     backgroundColor: cardBg,
                     borderWidth: 0,
@@ -1601,9 +1611,13 @@ export default function Sales(props = {}) {
                 {/* Cartão de resumo do caixa: à esquerda, os totais
                     acumulados do caixa aberto por forma de pagamento
                     (cada venda registrada soma no seu método), numa
-                    listinha bem pequena; à direita, o display que reveza:
-                    "Parcial" + valor digitado enquanto digita, "Total" +
-                    total da cesta quando nada está sendo digitado. */}
+                    listinha bem pequena; à direita, o display em duas
+                    linhas, como uma calculadora: a linha pequena mostra
+                    o valor complementar (o Total da cesta enquanto
+                    digita; a quantidade de itens quando o grande é o
+                    Total) e o número grande reveza entre o Parcial
+                    digitado e o Total da cesta. Abaixo do display, uma
+                    linha fina separa o display do teclado. */}
                 <View
                   style={[styles.summaryCard, { backgroundColor: cardBg }]}
                 >
@@ -1639,11 +1653,20 @@ export default function Sales(props = {}) {
                   </View>
                   <View style={styles.summaryTotal}>
                     <AppText
-                      variant="medium"
+                      variant="regular"
                       numberOfLines={1}
-                      style={[styles.summaryTotalLabel, { color: muted }]}
+                      style={[styles.summaryTotalSmall, { color: muted }]}
                     >
-                      {currentAdHocAmount > 0 ? "Parcial" : "Total"}
+                      {currentAdHocAmount > 0
+                        ? `Total ${formatCurrencyBRL(basketTotal).replace(
+                            /^R\$\s*/,
+                            ""
+                          )}`
+                        : basketItemCount > 0
+                          ? `${basketItemCount} ${
+                              basketItemCount === 1 ? "item" : "itens"
+                            }`
+                          : ""}
                     </AppText>
                     <AppText
                       variant="extrabold"
@@ -1661,11 +1684,23 @@ export default function Sales(props = {}) {
                   </View>
                 </View>
 
+                <View
+                  style={{
+                    height: StyleSheet.hairlineWidth,
+                    backgroundColor: borderSubtle,
+                    width: "100%",
+                  }}
+                />
+
                 {/* Teclado + ações na mesma grade de 4 colunas: dígitos
                     à esquerda, PAGAR / DESISTIR / REGISTRAR ITEM à
-                    direita (Registrar ocupa as duas últimas fileiras). */}
+                    direita (Registrar ocupa as duas últimas fileiras).
+                    As fileiras esticam (flex: 1) para a calculadora
+                    preencher a altura da tela; as teclas ficam mais
+                    altas que quadradas, sem aspectRatio. Sem botões de
+                    operadores matemáticos: só dígitos, C, 0 e apagar. */}
                 <View
-                  style={{ flexDirection: "row", gap: 10, width: "100%" }}
+                  style={{ flexDirection: "row", gap: 10, width: "100%", flex: 1 }}
                 >
                   <View style={{ flex: 3, gap: 10 }}>
                     {[
@@ -1675,7 +1710,7 @@ export default function Sales(props = {}) {
                     ].map((row) => (
                       <View
                         key={row.join("-")}
-                        style={{ flexDirection: "row", width: "100%", gap: 10 }}
+                        style={{ flexDirection: "row", width: "100%", gap: 10, flex: 1 }}
                       >
                         {row.map((digit) => (
                           <TouchableOpacity
@@ -1707,6 +1742,7 @@ export default function Sales(props = {}) {
                         flexDirection: "row",
                         width: "100%",
                         gap: 10,
+                        flex: 1,
                       }}
                     >
                       <TouchableOpacity
@@ -1716,7 +1752,7 @@ export default function Sales(props = {}) {
                         style={[
                           styles.keypadKey,
                           {
-                            backgroundColor: cardBg,
+                            backgroundColor: softBg,
                             opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1,
                           },
                         ]}
@@ -1759,7 +1795,7 @@ export default function Sales(props = {}) {
                         style={[
                           styles.keypadKey,
                           {
-                            backgroundColor: cardBg,
+                            backgroundColor: softBg,
                             opacity: caixaBloqueadoPorAprovacao ? 0.45 : 1,
                           },
                         ]}
@@ -1909,6 +1945,7 @@ export default function Sales(props = {}) {
       handleTogglePaymentMethods,
       abandonSale,
       basketTotal,
+      basketItemCount,
       pendingApprovalCashRegister?.totalGeral,
     ]
   );
@@ -2404,12 +2441,12 @@ const styles = StyleSheet.create({
   summaryMethodLabel: { fontSize: 10, letterSpacing: 0.5, minWidth: 52 },
   summaryMethodValue: { fontSize: 13 },
   summaryTotal: { alignItems: "flex-end", flexShrink: 1 },
-  summaryTotalLabel: { fontSize: 12, letterSpacing: 0.5 },
+  summaryTotalSmall: { fontSize: 13, lineHeight: 18, textAlign: "right" },
   summaryTotalValue: { fontSize: 44, lineHeight: 52 },
   keypadKey: {
     flex: 1,
     minWidth: 0,
-    aspectRatio: 1,
+    minHeight: 64,
     borderRadius: 16,
     alignItems: "center",
     justifyContent: "center",
