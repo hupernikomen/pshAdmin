@@ -1485,13 +1485,34 @@ export default function Sales(props = {}) {
                                 },
                               ]}
                             >
-                            <AppText
-                              variant="regular"
-                              numberOfLines={1}
-                              style={[styles.historyRowDate, { color: muted }]}
-                            >
-                              {formatRecordDateTime(item).replace(",", "")}
-                            </AppText>
+                            <View style={styles.historyRowLeft}>
+                              <AppText
+                                variant="regular"
+                                numberOfLines={1}
+                                style={[
+                                  styles.historyRowDate,
+                                  { color: muted },
+                                ]}
+                              >
+                                {formatRecordDateTime(item).replace(
+                                  ",",
+                                  ""
+                                )}
+                              </AppText>
+                              {item.__forma === "depois" &&
+                              (item.nomeComprador || item.comprador) ? (
+                                <AppText
+                                  variant="medium"
+                                  numberOfLines={1}
+                                  style={[
+                                    styles.historyRowBuyer,
+                                    { color: text },
+                                  ]}
+                                >
+                                  {item.nomeComprador || item.comprador}
+                                </AppText>
+                              ) : null}
+                            </View>
                             <View style={styles.displayHistoryRight}>
                               <AppText
                                 variant="medium"
@@ -1743,28 +1764,34 @@ export default function Sales(props = {}) {
                             placeholder="Nome do devedor"
                             returnKeyType="done"
                             onSubmitEditing={() => Keyboard.dismiss()}
+                            // O botão existe sempre (invisível e
+                            // desativado sem nome): se ele aparecesse
+                            // só com texto, o AppTextInput trocava de
+                            // estrutura no primeiro caractere e o
+                            // TextInput era remontado — o teclado
+                            // fechava sozinho ao começar a digitar.
                             rightElement={
-                              buyerName ? (
-                                <TouchableOpacity
-                                  onPress={() => {
-                                    setBuyerName("");
-                                    setPayLaterBuyerWarning(false);
-                                  }}
-                                  hitSlop={{
-                                    top: 8,
-                                    bottom: 8,
-                                    left: 8,
-                                    right: 8,
-                                  }}
-                                  activeOpacity={0.75}
-                                >
-                                  <CircleX
-                                    size={16}
-                                    color={muted}
-                                    strokeWidth={1.75}
-                                  />
-                                </TouchableOpacity>
-                              ) : null
+                              <TouchableOpacity
+                                onPress={() => {
+                                  setBuyerName("");
+                                  setPayLaterBuyerWarning(false);
+                                }}
+                                disabled={!buyerName}
+                                hitSlop={{
+                                  top: 8,
+                                  bottom: 8,
+                                  left: 8,
+                                  right: 8,
+                                }}
+                                activeOpacity={0.75}
+                                style={{ opacity: buyerName ? 1 : 0 }}
+                              >
+                                <CircleX
+                                  size={16}
+                                  color={muted}
+                                  strokeWidth={1.75}
+                                />
+                              </TouchableOpacity>
                             }
                           />
                         </View>
@@ -2364,7 +2391,9 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  historyRowDate: { fontSize: 12, flex: 1, minWidth: 0 },
+  historyRowLeft: { flex: 1, minWidth: 0 },
+  historyRowDate: { fontSize: 12, minWidth: 0 },
+  historyRowBuyer: { fontSize: 13 },
   historyRowMethod: { fontSize: 13 },
   historyRowValue: { fontSize: 13 },
   displayHistoryList: { width: "100%" },
