@@ -1812,6 +1812,9 @@ export default function Sales(props = {}) {
                           styles.calcAction,
                           {
                             flex: 1,
+                            backgroundColor: brand,
+                            borderRadius: 12,
+                            paddingVertical: 12,
                             opacity:
                               !confirmEnabled ||
                               finalizingSale ||
@@ -1823,7 +1826,10 @@ export default function Sales(props = {}) {
                       >
                         <AppText
                           variant="bold"
-                          style={[styles.calcActionText, { color: brand }]}
+                          style={[
+                            styles.calcActionText,
+                            { color: textOnColor },
+                          ]}
                         >
                           Confirmar
                         </AppText>
@@ -1930,7 +1936,7 @@ export default function Sales(props = {}) {
                       >
                         <Plus
                           size={26}
-                          color={text}
+                          color={income}
                           strokeWidth={1.75}
                         />
                       </TouchableOpacity>
