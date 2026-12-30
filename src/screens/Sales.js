@@ -1817,15 +1817,14 @@ export default function Sales(props = {}) {
                           styles.calcAction,
                           {
                             width: "33.33%",
-                            backgroundColor: brand,
+                            backgroundColor:
+                              confirmEnabled &&
+                              !finalizingSale &&
+                              !closingCashRegister
+                                ? brand
+                                : softBg,
                             borderRadius: 12,
                             paddingVertical: 12,
-                            opacity:
-                              !confirmEnabled ||
-                              finalizingSale ||
-                              closingCashRegister
-                                ? 0.45
-                                : 1,
                           },
                         ]}
                       >
@@ -1833,7 +1832,14 @@ export default function Sales(props = {}) {
                           variant="bold"
                           style={[
                             styles.calcActionText,
-                            { color: textOnColor },
+                            {
+                              color:
+                                confirmEnabled &&
+                                !finalizingSale &&
+                                !closingCashRegister
+                                  ? textOnColor
+                                  : muted,
+                            },
                           ]}
                         >
                           Confirmar
@@ -1931,13 +1937,12 @@ export default function Sales(props = {}) {
                         style={[
                           styles.calcKey,
                           {
-                            backgroundColor: income,
+                            backgroundColor:
+                              !caixaBloqueadoPorAprovacao &&
+                              currentAdHocAmount > 0
+                                ? brand
+                                : softBg,
                             borderRadius: 12,
-                            opacity:
-                              caixaBloqueadoPorAprovacao ||
-                              currentAdHocAmount <= 0
-                                ? 0.45
-                                : 1,
                           },
                         ]}
                       >
