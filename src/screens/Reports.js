@@ -101,9 +101,11 @@ export default function Reports() {
   const insets = useSafeAreaInsets();
 
   const now = new Date();
-  const [selectedMonths, setSelectedMonths] = useState(() => [
-    monthKey(now),
-  ]);
+  // Nenhum mês selecionado ao abrir: o usuário escolhe os meses
+  // (antes o mês atual já vinha selecionado). Tudo que depende da
+  // seleção já trata o vazio — os botões pedem "Selecione um mês" e
+  // o "Pedir aprovação" fica desabilitado sem seleção.
+  const [selectedMonths, setSelectedMonths] = useState(() => []);
   const [calendarYear, setCalendarYear] = useState(now.getFullYear());
   const [generating, setGenerating] = useState(false);
   const [currentShare, setCurrentShare] = useState(null);
