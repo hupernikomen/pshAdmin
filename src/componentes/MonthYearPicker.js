@@ -23,22 +23,23 @@ export default function MonthYearPicker({
   selectedMonths = [],
   onToggleMonth,
   // Meses com relatório aprovado pelo Conselho Fiscal (chaves
-  // "AAAA-MM"): o chip do mês aprovado fica verde, com ✓. Um mês
-  // aprovado não entra de novo na seleção (não volta para análise).
-  // Só vale no modo de vários meses — a tela de Relatórios é a única
-  // que usa `multiple` (e a única que tem aprovações).
+  // "AAAA-MM"): um mini ícone CheckCheck verde no canto superior do
+  // chip. Um mês aprovado não entra de novo na seleção (não volta
+  // para análise). Só vale no modo de vários meses — a tela de
+  // Relatórios é a única que usa `multiple` (e a única que tem
+  // aprovações).
   approvedMonths = [],
-  // Meses com pedido de aprovação pendente (chaves "AAAA-MM"): o chip
-  // fica âmbar (aguardando parecer). Só vale no modo de vários meses.
+  // Meses com pedido de aprovação pendente (chaves "AAAA-MM"): um
+  // mini ícone de relógio âmbar no canto superior do chip
+  // (aguardando parecer). Só vale no modo de vários meses.
   pendingMonths = [],
 }) {
   const { colors } = useTheme();
   const text = colors.text;
-  const muted = colors.muted || text;
   const brand = colors.brand || colors.primary;
-  // Cores do ciclo de aprovação no calendário: verde = aprovado,
-  // âmbar = pedido pendente. A seleção comum (para ver/gerar o
-  // relatório) continua na cor da marca.
+  // Cores do ciclo de aprovação no calendário (só para os ícones de
+  // parecer): verde = aprovado, âmbar = pedido pendente. O chip não
+  // pinta mais — a seleção é uma borda na cor da marca.
   const approvedGreen = colors.income || "#16A34A";
   const pendingAmber = "#D97706";
 
@@ -72,26 +73,28 @@ export default function MonthYearPicker({
           const active = multiple
             ? selectedMonths.includes(monthKeyStr)
             : month === idx;
-          // Mês com relatório aprovado: chip verde, com ✓. O estado
-          // do parecer vale mais que a seleção comum — um mês aprovado
-          // ou pendente mostra a cor do parecer, não a da seleção.
+          // Mês com relatório aprovado ou pedido pendente: o parecer
+          // é um mini ícone no canto superior do chip (verde = aprovado,
+          // âmbar = aguardando parecer). Um mês apenas selecionado ganha
+          // uma borda na cor da marca — o chip não pinta mais. No modo
+          // de mês único (Dízimos, Projeção) continua o preenchimento.
           const approved =
             multiple && (approvedMonths || []).includes(monthKeyStr);
           const pending =
             multiple && (pendingMonths || []).includes(monthKeyStr);
-          const chipColor = approved
+          const chipFill = !multiple && active ? brand : null;
+          const statusColor = approved
             ? approvedGreen
             : pending
               ? pendingAmber
-              : active
-                ? brand
-                : null;
+              : null;
           return (
             <TouchableOpacity
               key={label}
               style={[
                 styles.monthChip,
-                chipColor && { backgroundColor: chipColor },
+                chipFill && { backgroundColor: chipFill },
+                multiple && active && { borderColor: brand },
               ]}
               onPress={() =>
                 multiple ? onToggleMonth?.(year, idx) : onChangeMonth?.(idx)
@@ -102,49 +105,34 @@ export default function MonthYearPicker({
                 style={[
                   styles.monthText,
                   { color: text },
-                  chipColor && { color: "#fff" },
+                  chipFill && { color: "#fff" },
                 ]}
               >
                 {label}
               </Text>
-              {approved && (
-                <CheckCheck size={12} color="#fff" strokeWidth={2.5} />
-              )}
-              {pending && !approved && (
-                <Clock size={12} color="#fff" strokeWidth={2.5} />
+              {multiple && statusColor && (
+                <>
+                  {approved ? (
+                    <CheckCheck
+                      size={12}
+                      color={statusColor}
+                      strokeWidth={2.5}
+                      style={styles.statusIcon}
+                    />
+                  ) : (
+                    <Clock
+                      size={12}
+                      color={statusColor}
+                      strokeWidth={2.5}
+                      style={styles.statusIcon}
+                    />
+                  )}
+                </>
               )}
             </TouchableOpacity>
           );
         })}
       </View>
-
-      {/* Legenda do ciclo de aprovação (só no modo de vários meses). */}
-      {multiple && (
-        <View style={styles.legendRow}>
-          <View style={styles.legendItem}>
-            <View style={[styles.legendDot, { backgroundColor: brand }]} />
-            <Text style={[styles.legendText, { color: muted }]}>
-              Selecionado
-            </Text>
-          </View>
-          <View style={styles.legendItem}>
-            <View
-              style={[styles.legendDot, { backgroundColor: pendingAmber }]}
-            />
-            <Text style={[styles.legendText, { color: muted }]}>
-              Aguardando parecer
-            </Text>
-          </View>
-          <View style={styles.legendItem}>
-            <View
-              style={[styles.legendDot, { backgroundColor: approvedGreen }]}
-            />
-            <Text style={[styles.legendText, { color: muted }]}>
-              Aprovado
-            </Text>
-          </View>
-        </View>
-      )}
     </View>
   );
 }
@@ -179,33 +167,21 @@ const styles = StyleSheet.create({
     width: "22%",
     paddingVertical: 9,
     borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: "transparent",
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 3,
+  },
+  // Mini ícone de parecer no canto superior do chip (verde =
+  // aprovado, âmbar = aguardando parecer).
+  statusIcon: {
+    position: "absolute",
+    top: 3,
+    right: 4,
   },
   monthText: {
     fontSize: 12,
     fontFamily: "Roboto-Medium",
-  },
-  legendRow: {
-    flexDirection: "row",
-    justifyContent: "center",
-    gap: 14,
-    marginTop: 28,
-  },
-  legendItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-  },
-  legendDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 2,
-  },
-  legendText: {
-    fontSize: 11,
-    fontFamily: "Roboto-Regular",
   },
 });

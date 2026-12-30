@@ -58,10 +58,10 @@ import {
   STATUS_APROVACAO,
 } from "../services/aprovacaoRelatorioService";
 import { fetchChurchMembers } from "../services/membersService";
-import { MONTHS } from "../constants/months";
+import { MONTHS, SHORT_MONTHS } from "../constants/months";
 
-// Formata um timestamp em ms como "DD/MM/AAAA HH:MM" (mesmo formato
-// usado na lista de exibições ativas).
+// Formata um timestamp em ms como "DD/MM/AAAA HH:MM" (usado nas
+// linhas de parecer das aprovações).
 function formatDateTime(ms) {
   if (!ms) return "agora mesmo";
   return new Date(ms).toLocaleString("pt-BR", {
@@ -71,6 +71,18 @@ function formatDateTime(ms) {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+// Data de criação da partilha com o mês por nome ("30 de Dez de
+// 2026, 05:37") — o mesmo nome abreviado do calendário.
+function formatShareDate(value) {
+  if (!value) return "agora mesmo";
+  const d = new Date(value);
+  const day = String(d.getDate()).padStart(2, "0");
+  const month = SHORT_MONTHS[d.getMonth()] || "";
+  const hour = String(d.getHours()).padStart(2, "0");
+  const minute = String(d.getMinutes()).padStart(2, "0");
+  return `${day} de ${month} de ${d.getFullYear()}, ${hour}:${minute}`;
 }
 
 function ReportHeader({ title = "Relatórios", paddingTop, text }) {
@@ -839,6 +851,14 @@ export default function Reports() {
 
 
         <View style={[styles.block, { backgroundColor: card }]}>
+          <View style={[styles.sectionHeader, { marginBottom: 12 }]}>
+            <AppText
+              variant="medium"
+              style={[styles.sectionTitle, { color: text }]}
+            >
+              Compartilhamento e Visualização
+            </AppText>
+          </View>
           <ReportActions
             generating={generating}
             hasActiveShare={hasActiveShare}
@@ -1106,7 +1126,7 @@ export default function Reports() {
           </View>
         )}
 
-        {/* Exibições ativas — linha limpa. A lista aparece para todos os
+        {/* Compartilhados — linha limpa. A lista aparece para todos os
             papéis (inclusive fiscal, que também pode criar partilhas): a
             exclusão continua limitada pelas regras do Firestore — só o
             criador da igreja ou quem criou a partilha. */}
@@ -1116,21 +1136,8 @@ export default function Reports() {
                 variant="medium"
                 style={[styles.sectionTitle, { color: text }]}
               >
-                Exibições ativas
+                Compartilhados
               </AppText>
-              {hasActiveShare && (
-                <View style={styles.activeRow}>
-                  <View
-                    style={[styles.activeDot, { backgroundColor: brand }]}
-                  />
-                  <AppText
-                    variant="regular"
-                    style={[styles.activeLabel, { color: brand }]}
-                  >
-                    Ativo
-                  </AppText>
-                </View>
-              )}
             </View>
 
             {loadingList && shares.length === 0 ? (
@@ -1166,15 +1173,7 @@ export default function Reports() {
                       variant="regular"
                       style={[styles.shareDate, { color: muted }]}
                     >
-                      {p.criadoEm
-                        ? new Date(p.criadoEm).toLocaleString("pt-BR", {
-                            day: "2-digit",
-                            month: "2-digit",
-                            year: "numeric",
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })
-                        : "agora mesmo"}
+                      {formatShareDate(p.criadoEm)}
                     </AppText>
                   </TouchableOpacity>
 
@@ -1375,16 +1374,6 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     fontSize: 15,
-  },
-  activeRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-  },
-  activeDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 999,
   },
   activeLabel: {
     fontSize: 12,

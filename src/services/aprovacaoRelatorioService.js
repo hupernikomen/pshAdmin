@@ -47,6 +47,7 @@ import {
   REPORT_APPROVAL_REQUEST_BACKEND_URL,
   REPORT_APPROVAL_RESPOND_BACKEND_URL,
 } from "../constants/appConfig";
+import { SHORT_MONTHS } from "../constants/months";
 import { openReportPdf } from "./sharedReportService";
 import { uint8ArrayToBase64 } from "../utils/reportPdf";
 
@@ -58,13 +59,16 @@ export const STATUS_APROVACAO = {
   REPROVADO: "reprovado",
 };
 
-// Formata a chave "AAAA-MM" como "MM/AAAA" para exibição.
+// Formata a chave "AAAA-MM" como "Dez 2026" para exibição — o mês
+// por nome (mesma abreviação do calendário), com o ano.
 export function formatarMesAprovacao(key) {
   if (typeof key !== "string" || key.length !== 7) return key || "";
-  return `${key.slice(5, 7)}/${key.slice(0, 4)}`;
+  const month = SHORT_MONTHS[Number(key.slice(5, 7)) - 1];
+  if (!month) return key;
+  return `${month} ${key.slice(0, 4)}`;
 }
 
-// "2026-10, 2026-11" -> "10/2026, 11/2026".
+// "2026-10, 2026-11" -> "Out 2026, Nov 2026".
 export function formatarMesesAprovacao(meses) {
   if (!Array.isArray(meses) || meses.length === 0) return "";
   return [...meses].sort().map(formatarMesAprovacao).join(", ");
