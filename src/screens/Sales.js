@@ -15,11 +15,11 @@ import {
 import QRCode from "react-native-qrcode-svg";
 import {
   ArrowLeft,
-  Banknote,
+  HandCoins,
   ChevronDown,
   ChevronUp,
   CircleX,
-  Clock,
+  UserRoundPen,
   Delete,
   Lock,
   QrCode,
@@ -71,9 +71,9 @@ const DEFAULT_CASH_REGISTER_NAME = "Caixa Vendas";
 // Ícone de cada método no display (Depois usa o relógio: é o valor
 // que fica para depois).
 const METHOD_DISPLAY_ICON = {
-  especie: Banknote,
+  especie: HandCoins,
   pix: QrCode,
-  depois: Clock,
+  depois: UserRoundPen,
 };
 const QR_SESSION_KEYS = [
   "@tig_sessao_qr_v1",
@@ -102,14 +102,14 @@ function historyMethodMeta(method, dark, palette) {
   if (method === "depois") {
     return {
       label: "Depois",
-      icon: Clock,
+      icon: UserRoundPen,
       color: palette.negative,
       tint: "#FEF2F2",
     };
   }
   return {
     label: "Espécie",
-    icon: Banknote,
+    icon: HandCoins,
     color: palette.income,
     tint: "#F0FDF4",
   };
