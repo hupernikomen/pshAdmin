@@ -70,14 +70,14 @@ const styles = StyleSheet.create({
   },
   emptyTitle: {
     fontSize: 21,
-    fontFamily: "Roboto-Bold",
+    fontFamily: "Inter-Bold",
     textAlign: "center",
     marginBottom: 8,
     letterSpacing: -0.3,
   },
   emptyText: {
     fontSize: 14,
-    fontFamily: "Roboto-Regular",
+    fontFamily: "Inter-Regular",
     textAlign: "center",
     lineHeight: 21,
     marginBottom: 32,
@@ -99,7 +99,7 @@ const styles = StyleSheet.create({
   emptyBtnText: {
     color: "#fff",
     fontSize: 15,
-    fontFamily: "Roboto-Bold",
+    fontFamily: "Inter-Bold",
   },
   logoutTextBtn: {
     marginTop: 20,
@@ -107,7 +107,7 @@ const styles = StyleSheet.create({
   },
   logoutText: {
     fontSize: 14,
-    fontFamily: "Roboto-Medium",
+    fontFamily: "Inter-Medium",
     textDecorationLine: "underline",
   },
 });

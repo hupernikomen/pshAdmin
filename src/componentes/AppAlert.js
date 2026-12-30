@@ -108,14 +108,14 @@ const styles = StyleSheet.create({
     paddingTop: 22,
   },
   title: {
-    fontFamily: "Roboto-Bold",
+    fontFamily: "Inter-Bold",
     fontSize: 17,
     textAlign: "center",
     paddingHorizontal: 20,
     marginBottom: 8,
   },
   message: {
-    fontFamily: "Roboto-Regular",
+    fontFamily: "Inter-Regular",
     fontSize: 14,
     lineHeight: 20,
     textAlign: "center",
@@ -140,13 +140,13 @@ const styles = StyleSheet.create({
     width: "100%",
   },
   btnText: {
-    fontFamily: "Roboto-Medium",
+    fontFamily: "Inter-Medium",
     fontSize: 15,
   },
   btnTextBold: {
-    fontFamily: "Roboto-Bold",
+    fontFamily: "Inter-Bold",
   },
   btnTextCancel: {
-    fontFamily: "Roboto-Regular",
+    fontFamily: "Inter-Regular",
   },
 });

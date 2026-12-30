@@ -811,7 +811,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 12,
     fontSize: 15,
-    fontFamily: "Roboto-Regular",
+    fontFamily: "Inter-Regular",
     marginBottom: 12,
     borderWidth: StyleSheet.hairlineWidth,
   },

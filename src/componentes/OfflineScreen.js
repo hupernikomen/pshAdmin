@@ -67,13 +67,13 @@ const styles = StyleSheet.create({
   },
   title: {
     fontSize: 18,
-    fontFamily: "Roboto-Bold",
+    fontFamily: "Inter-Bold",
     textAlign: "center",
     marginBottom: 10,
   },
   sub: {
     fontSize: 14,
-    fontFamily: "Roboto-Regular",
+    fontFamily: "Inter-Regular",
     textAlign: "center",
     lineHeight: 21,
     marginBottom: 28,
@@ -89,6 +89,6 @@ const styles = StyleSheet.create({
   btnText: {
     color: "#fff",
     fontSize: 15,
-    fontFamily: "Roboto-Bold",
+    fontFamily: "Inter-Bold",
   },
 });

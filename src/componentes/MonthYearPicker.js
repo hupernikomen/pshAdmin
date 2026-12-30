@@ -154,7 +154,7 @@ const styles = StyleSheet.create({
   },
   yearText: {
     fontSize: 17,
-    fontFamily: "Roboto-Bold",
+    fontFamily: "Inter-Bold",
     minWidth: 64,
     textAlign: "center",
   },
@@ -183,6 +183,6 @@ const styles = StyleSheet.create({
   },
   monthText: {
     fontSize: 12,
-    fontFamily: "Roboto-Medium",
+    fontFamily: "Inter-Medium",
   },
 });

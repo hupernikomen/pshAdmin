@@ -8,14 +8,3 @@ export const FONTS = {
   semibold: `${ACTIVE_FAMILY}-SemiBold`,
   light: `${ACTIVE_FAMILY}-Light`,
 };
-
-// Poppins, usada só no Caixa (o resto do app continua Inter).
-// Tem todos os pesos, então o mapeamento é direto.
-export const POPPINS_FONTS = {
-  regular: "Poppins-Regular",
-  medium: "Poppins-Medium",
-  bold: "Poppins-Bold",
-  extrabold: "Poppins-ExtraBold",
-  semibold: "Poppins-SemiBold",
-  light: "Poppins-Light",
-};

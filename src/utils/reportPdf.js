@@ -188,7 +188,7 @@ async function embedFont(pdfDoc, nomeArquivo) {
 async function loadFonts(pdfDoc) {
   let font;
   try {
-    font = await embedFont(pdfDoc, "Roboto-Regular.ttf");
+    font = await embedFont(pdfDoc, "Inter-Regular.ttf");
   } catch (e) {
     const h = await pdfDoc.embedFont(StandardFonts.Helvetica);
     const hb = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
@@ -197,12 +197,12 @@ async function loadFonts(pdfDoc) {
 
   let fontMedium = font;
   try {
-    fontMedium = await embedFont(pdfDoc, "Roboto-Medium.ttf");
+    fontMedium = await embedFont(pdfDoc, "Inter-Medium.ttf");
   } catch (e) {}
 
   let fontBold = fontMedium;
   try {
-    fontBold = await embedFont(pdfDoc, "Roboto-Bold.ttf");
+    fontBold = await embedFont(pdfDoc, "Inter-Bold.ttf");
   } catch (e) {}
 
   return { font, fontMedium, fontBold };

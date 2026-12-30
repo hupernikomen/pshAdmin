@@ -37,8 +37,7 @@ import {
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { doc, updateDoc } from "firebase/firestore";
 import { db } from "../firebaseConnection";
-import AppText, { FontFamilyProvider } from "../componentes/AppText";
-import { POPPINS_FONTS } from "../constants/fonts";
+import AppText from "../componentes/AppText";
 import AppTextInput from "../componentes/AppTextInput";
 import { useAppAlert } from "../context/AlertContext";
 import { useAuth } from "../context/AuthContext";
@@ -2002,7 +2001,6 @@ export default function Sales(props = {}) {
   );
 
   return (
-    <FontFamilyProvider fonts={POPPINS_FONTS}>
     <KeyboardAvoidingView
       style={[styles.container, { backgroundColor: bg }]}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -2211,7 +2209,6 @@ export default function Sales(props = {}) {
         </View>
       </Modal>
     </KeyboardAvoidingView>
-    </FontFamilyProvider>
   );
 }
 

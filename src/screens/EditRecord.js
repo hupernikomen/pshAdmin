@@ -1084,12 +1084,12 @@ const styles = StyleSheet.create({
   },
   label: {
     fontSize: 11,
-    fontFamily: "Roboto-Regular",
+    fontFamily: "Inter-Regular",
     marginBottom: 6,
   },
   input: {
     fontSize: 15,
-    fontFamily: "Roboto-Regular",
+    fontFamily: "Inter-Regular",
     padding: 0,
   },
   segment: {
@@ -1149,7 +1149,7 @@ const styles = StyleSheet.create({
   },
   dateOkText: {
     fontSize: 14,
-    fontFamily: "Roboto-Medium",
+    fontFamily: "Inter-Medium",
   },
   saveButton: {
     height: 52,
@@ -1161,7 +1161,7 @@ const styles = StyleSheet.create({
   saveText: {
     color: "#fff",
     fontSize: 16,
-    fontFamily: "Roboto-Bold",
+    fontFamily: "Inter-Bold",
   },
   deleteButton: {
     height: 52,
@@ -1173,7 +1173,7 @@ const styles = StyleSheet.create({
   },
   deleteText: {
     fontSize: 15,
-    fontFamily: "Roboto-Medium",
+    fontFamily: "Inter-Medium",
   },
   modalOverlay: {
     flex: 1,

@@ -142,12 +142,12 @@ const styles = StyleSheet.create({
   },
   churchName: {
     fontSize: 14,
-    fontFamily: "Roboto-Medium",
+    fontFamily: "Inter-Medium",
     marginBottom: 1,
   },
   churchRole: {
     fontSize: 12,
-    fontFamily: "Roboto-Regular",
+    fontFamily: "Inter-Regular",
     textTransform: "capitalize",
   },
   activeBadge: {
