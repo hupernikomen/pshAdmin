@@ -19,12 +19,13 @@ import QRCode from "react-native-qrcode-svg";
 import {
   ArrowLeft,
   HandCoins,
+  Plus,
   ChevronDown,
   ChevronUp,
   CircleX,
   UserRoundPen,
   Delete,
-  Lock,
+  Equal,
   QrCode,
   Receipt,
   X,
@@ -700,27 +701,6 @@ export default function Sales(props = {}) {
               <QrCode size={22} color={text} strokeWidth={1.75} />
             </TouchableOpacity>
           )}
-          <TouchableOpacity
-            onPress={requestCloseCashRegister}
-            disabled={
-              !canCloseCashRegister || closingCashRegister || finalizingSale
-            }
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            activeOpacity={0.75}
-            style={[
-              styles.headerIconButton,
-              {
-                opacity:
-                  !canCloseCashRegister ||
-                  closingCashRegister ||
-                  finalizingSale
-                    ? 0.45
-                    : 1,
-              },
-            ]}
-          >
-            <Lock size={22} color={text} strokeWidth={1.75} />
-          </TouchableOpacity>
         </View>
       ),
     });
@@ -733,10 +713,6 @@ export default function Sales(props = {}) {
     brand,
     caixaBloqueadoPorAprovacao,
     openGuestQrModal,
-    requestCloseCashRegister,
-    canCloseCashRegister,
-    closingCashRegister,
-    finalizingSale,
   ]);
 
   const loadQrCashRegisterHistory = useCallback(
@@ -1252,18 +1228,18 @@ export default function Sales(props = {}) {
     });
   }, [caixaBloqueadoPorAprovacao, hasCartValue]);
 
-  // "Desistir da venda" apaga a venda em andamento (itens da cesta e o
+  // "Zerar a venda" apaga a venda em andamento (itens da cesta e o
   // valor digitado) e volta para a calculadora limpa. Pede confirmação
   // porque é destrutivo; o registro do caixa não é tocado.
   const abandonSale = useCallback(() => {
     if (!hasCartValue && adHocCents <= 0) return;
     showAlert({
-      title: "Desistir da venda",
+      title: "Zerar a venda",
       message: "Os itens desta venda serão apagados. Deseja continuar?",
       buttons: [
         { text: "Cancelar", style: "cancel" },
         {
-          text: "Desistir",
+          text: "Zerar",
           style: "destructive",
           onPress: () => {
             limparVendaAtual();
@@ -1764,6 +1740,13 @@ export default function Sales(props = {}) {
                     </AppText>
                   )}
                   <View style={styles.calcDisplayValueRow}>
+                    {!historyExpanded &&
+                    selectedMethodTotals.length === 0 &&
+                    currentAdHocAmount > 0 ? (
+                      <Plus size={28} color={text} strokeWidth={1.75} />
+                    ) : (
+                      <Equal size={28} color={text} strokeWidth={1.75} />
+                    )}
                     <AppText
                       variant="bold"
                       numberOfLines={1}
@@ -1775,12 +1758,7 @@ export default function Sales(props = {}) {
                         { color: text },
                       ]}
                     >
-                      {(!historyExpanded &&
-                      selectedMethodTotals.length === 0 &&
-                      currentAdHocAmount > 0
-                        ? "+ "
-                        : "= ") +
-                        formatCurrencyBRL(
+                      {formatCurrencyBRL(
                           historyExpanded
                             ? historyRecords.reduce(
                                 (acc, item) => acc + (item.__valor || 0),
@@ -1860,7 +1838,7 @@ export default function Sales(props = {}) {
                 {/* Teclado plano, como na primeira imagem: só o texto,
                     sem fundo, sem sombra e sem borda, preenchendo o
                     resto da tela até o fim. Três colunas por cinco
-                    linhas: em cima as ações (Desistir, Registrar e
+                    linhas: em cima as ações (Zerar, Registrar e
                     Pagar, em nomes pequenos), depois os dígitos na
                     ordem da imagem (1 em cima) e por último C, 0 e
                     apagar. Sem botões de operadores matemáticos. */}
@@ -1892,7 +1870,7 @@ export default function Sales(props = {}) {
                           variant="semibold"
                           style={[styles.calcActionText, { color: text }]}
                         >
-                          Desistir
+                          Zerar
                         </AppText>
                       </TouchableOpacity>
 
@@ -2429,6 +2407,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "flex-end",
     width: "100%",
+    gap: 8,
   },
   historyChevronButton: {
     alignSelf: "center",
