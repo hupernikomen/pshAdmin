@@ -1837,14 +1837,7 @@ export default function Sales(props = {}) {
                           variant="bold"
                           style={[
                             styles.calcActionText,
-                            {
-                              color:
-                                confirmEnabled &&
-                                !finalizingSale &&
-                                !closingCashRegister
-                                  ? textOnColor
-                                  : muted,
-                            },
+                            { color: textOnColor },
                           ]}
                         >
                           Confirmar
