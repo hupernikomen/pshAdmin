@@ -341,9 +341,19 @@ async function chamadorTemPermissaoDev(uid, email, permissao) {
   if (!emailNormalizado) return false;
   try {
     const snap = await db.collection("permissoesDev").doc(emailNormalizado).get();
-    if (!snap.exists) return false;
+    if (!snap.exists) {
+      console.log(`permissoesDev: documento ${emailNormalizado} não existe.`);
+      return false;
+    }
     const permissoes = snap.data()?.permissoes;
-    return Array.isArray(permissoes) && permissoes.includes(permissao);
+    // Log de diagnóstico (31 Dez 2026): mostra o que veio do banco.
+    console.log(`permissoesDev: ${emailNormalizado} permissoes=${JSON.stringify(permissoes)} (tipo ${Array.isArray(permissoes) ? "array" : typeof permissoes}).`);
+    // Aceita lista, texto único ou mapa — o Console deixa criar o
+    // campo de mais de um jeito e a permissão vale em qualquer um.
+    if (Array.isArray(permissoes)) return permissoes.includes(permissao);
+    if (typeof permissoes === "string") return permissoes === permissao;
+    if (permissoes && typeof permissoes === "object") return Object.values(permissoes).includes(permissao);
+    return false;
   } catch (e) {
     console.warn("permissoesDev: falha ao ler a permissão.", e?.message || e);
     return false;
