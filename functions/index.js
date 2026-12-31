@@ -345,15 +345,37 @@ async function chamadorTemPermissaoDev(uid, email, permissao) {
       console.log(`permissoesDev: documento ${emailNormalizado} não existe.`);
       return false;
     }
-    const permissoes = snap.data()?.permissoes;
-    // Log de diagnóstico (31 Dez 2026): mostra o que veio do banco.
-    console.log(`permissoesDev: ${emailNormalizado} permissoes=${JSON.stringify(permissoes)} (tipo ${Array.isArray(permissoes) ? "array" : typeof permissoes}).`);
-    // Aceita lista, texto único ou mapa — o Console deixa criar o
-    // campo de mais de um jeito e a permissão vale em qualquer um.
-    if (Array.isArray(permissoes)) return permissoes.includes(permissao);
-    if (typeof permissoes === "string") return permissoes === permissao;
-    if (permissoes && typeof permissoes === "object") return Object.values(permissoes).includes(permissao);
-    return false;
+    const dados = snap.data() || {};
+    // Procura o campo de permissões pelo nome normalizado (minúsculas,
+    // sem acento) — aceita "permissoes", "permissões", "Permissoes" etc.
+    // Se não achar pelo nome, procura a permissão em qualquer campo do
+    // documento: só o dono do projeto escreve aqui, então o valor vale
+    // onde estiver.
+    const contemPermissao = (valor) => {
+      if (Array.isArray(valor)) return valor.includes(permissao);
+      if (typeof valor === "string") return valor === permissao;
+      if (valor && typeof valor === "object") return Object.values(valor).includes(permissao);
+      return false;
+    };
+    let permissoes;
+    for (const [chave, valor] of Object.entries(dados)) {
+      if (String(chave).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase() === "permissoes") {
+        permissoes = valor;
+        break;
+      }
+    }
+    if (permissoes === undefined) {
+      for (const valor of Object.values(dados)) {
+        if (contemPermissao(valor)) {
+          permissoes = valor;
+          break;
+        }
+      }
+    }
+    // Log de diagnóstico (31 Dez 2026): mostra os campos que o
+    // documento realmente tem e o valor encontrado.
+    console.log(`permissoesDev: ${emailNormalizado} campos=${JSON.stringify(Object.keys(dados))} permissoes=${JSON.stringify(permissoes)} (tipo ${Array.isArray(permissoes) ? "array" : typeof permissoes}).`);
+    return contemPermissao(permissoes);
   } catch (e) {
     console.warn("permissoesDev: falha ao ler a permissão.", e?.message || e);
     return false;
