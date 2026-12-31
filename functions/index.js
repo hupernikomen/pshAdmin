@@ -320,6 +320,36 @@ async function chamadorEhAdminDaIgreja(uid, igrejaId) {
   return snap.docs[0].data()?.papel === "admin";
 }
 
+// Permissão especial de desenvolvedor (dono do app).
+// Coleção `permissoesDev`: um documento por e-mail (id = e-mail em
+// minúsculas), com `permissoes` = lista de nomes, ex.: ["excluirIgreja"].
+// Quem tem a permissão pode fazer aquela ação em QUALQUER igreja, sem
+// precisar ser membro dela. Gerenciado no Console do Firebase (só o
+// dono do projeto edita — as regras negam o acesso do app).
+async function chamadorTemPermissaoDev(uid, email, permissao) {
+  if (!permissao) return false;
+  let emailNormalizado = String(email || "").trim().toLowerCase();
+  if (!emailNormalizado && uid) {
+    try {
+      const usuario = await admin.auth().getUser(String(uid));
+      emailNormalizado = String(usuario?.email || "").trim().toLowerCase();
+    } catch (e) {
+      console.warn("permissoesDev: não foi possível obter o e-mail do chamador.", e?.message || e);
+      return false;
+    }
+  }
+  if (!emailNormalizado) return false;
+  try {
+    const snap = await db.collection("permissoesDev").doc(emailNormalizado).get();
+    if (!snap.exists) return false;
+    const permissoes = snap.data()?.permissoes;
+    return Array.isArray(permissoes) && permissoes.includes(permissao);
+  } catch (e) {
+    console.warn("permissoesDev: falha ao ler a permissão.", e?.message || e);
+    return false;
+  }
+}
+
 // Extrai e valida o ID token do Firebase do header Authorization.
 // Devolve o uid do chamador, ou null quando não há token ou ele é inválido.
 // Mesmo padrão do `excluirIgreja` (abaixo).
@@ -819,9 +849,11 @@ exports.excluirIgreja = onRequest(async (req, res) => {
   }
 
   let uid;
+  let emailChamador = "";
   try {
     const decodificado = await admin.auth().verifyIdToken(token);
     uid = decodificado?.uid;
+    emailChamador = String(decodificado?.email || "");
   } catch (error) {
     console.warn("excluirIgreja: token inválido.", error?.message || error);
     return res.status(401).json({ erro: "Não autenticado." });
@@ -830,9 +862,12 @@ exports.excluirIgreja = onRequest(async (req, res) => {
     return res.status(401).json({ erro: "Não autenticado." });
   }
 
-  // 2. Só um admin da igreja pode excluir.
+  // 2. Pode excluir quem for admin da igreja OU tiver a permissão de
+  // desenvolvedor `excluirIgreja` (coleção `permissoesDev`). A exclusão
+  // por dev fica registrada na auditoria com o motivo "manual-dev".
   try {
-    const ehAdmin = await chamadorEhAdminDaIgreja(uid, igrejaId);
+    const ehDev = await chamadorTemPermissaoDev(uid, emailChamador, "excluirIgreja");
+    const ehAdmin = ehDev ? true : await chamadorEhAdminDaIgreja(uid, igrejaId);
     if (!ehAdmin) {
       console.warn(`excluirIgreja: usuário ${uid} não é admin da igreja ${igrejaId}.`);
       return res.status(403).json({ erro: "Apenas administradores da igreja podem excluí-la." });
@@ -841,7 +876,7 @@ exports.excluirIgreja = onRequest(async (req, res) => {
     // 3. Exclui no servidor (rotina única, idempotente).
     const resultado = await excluirIgrejaCompleta(igrejaId, {
       solicitadoPor: uid,
-      motivo: "manual",
+      motivo: ehDev ? "manual-dev" : "manual",
     });
 
     return res.status(200).json({

@@ -519,6 +519,17 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Permissões especiais de desenvolvedor (coleção `permissoesDev`,
+    // um documento por e-mail): só o servidor lê, pelo Admin SDK, que
+    // ignora as regras. Nenhum usuário do app pode ler nem escrever —
+    // quem gerencia é o dono do projeto, direto no Console do Firebase.
+    // Sem esta regra o acesso já seria negado por padrão, mas a regra
+    // explícita documenta a intenção e protege contra um catch-all
+    // futuro.
+    match /permissoesDev/{email} {
+      allow read, write: if false;
+    }
+
     // CORREÇÃO 10 — o catch-all do console foi REMOVIDO:
     //   match /{document=**} {
     //     allow read, write: if isAuthenticated();
