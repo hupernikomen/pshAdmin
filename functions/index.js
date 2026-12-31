@@ -868,6 +868,11 @@ exports.excluirIgreja = onRequest(async (req, res) => {
   try {
     const ehDev = await chamadorTemPermissaoDev(uid, emailChamador, "excluirIgreja");
     const ehAdmin = ehDev ? true : await chamadorEhAdminDaIgreja(uid, igrejaId);
+    // Log de diagnóstico (31 Dez 2026): prova que o código com a
+    // checagem de dev está no ar e mostra o que ela decidiu. Se esta
+    // linha não aparecer no registro da função, o deploy não atualizou
+    // a função e ela ainda é a versão antiga (só admin da igreja).
+    console.log(`excluirIgreja: chamador ${uid} (${emailChamador || "sem e-mail"}) ehDev=${ehDev} igreja=${igrejaId}.`);
     if (!ehAdmin) {
       console.warn(`excluirIgreja: usuário ${uid} não é admin da igreja ${igrejaId}.`);
       return res.status(403).json({ erro: "Apenas administradores da igreja podem excluí-la." });
