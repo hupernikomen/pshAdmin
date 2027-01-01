@@ -384,11 +384,11 @@ const styles = StyleSheet.create({
   listContainer: {
     paddingHorizontal: 16,
   },
-  // Sem fundo cinza: o grupo é só as linhas no branco, com o
-  // listContainer dando os 16px da lateral.
+  // Sem o fundo cinza o grupo não é mais um bloco: sem recuo interno
+  // e com uma margem pequena, o espaço entre os grupos fica parecido
+  // com o espaço entre as linhas. O listContainer dá os 16px da lateral.
   card: {
-    paddingVertical: 6,
-    marginBottom: 12,
+    marginBottom: 8,
   },
   row: {
     flexDirection: "row",
