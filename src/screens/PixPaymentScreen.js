@@ -8,10 +8,12 @@ import {
 } from "react-native";
 import { useTheme, useNavigation } from "@react-navigation/native";
 import { CircleCheck, Copy } from "lucide-react-native";
+import QRCode from "react-native-qrcode-svg";
 import { useAppAlert } from "../context/AlertContext";
 import { useChurch } from "../context/ChurchContext";
 import { APP_CONFIG } from "../constants/appConfig";
 import { checkPixPaymentStatus } from "../services/paywallService";
+import { formatCurrencyBRL } from "../services/sales/salesFormatting";
 import AppText from "../componentes/AppText";
 
 // CORREÇÃO 4 — liberação de relatórios só no servidor.
@@ -63,6 +65,10 @@ export default function PixPaymentScreen({ route }) {
   const muted = colors.muted;
   const card = colors.card;
   const bg = colors.background;
+  const soft = colors.soft;
+  const income = colors.income;
+  const text = colors.text;
+  const border = colors.border;
 
   const backToReport = useCallback(() => {
     const state = navigation.getState?.();
@@ -183,6 +189,9 @@ export default function PixPaymentScreen({ route }) {
   }
 
   const approved = paymentStatus === "approved";
+  const churchName = activeChurch?.nome || "Sua igreja";
+  const churchInitial = (churchName || "I").charAt(0).toUpperCase();
+  const amountText = formatCurrencyBRL(APP_CONFIG.PIX_ADS_AMOUNT);
 
   return (
     <ScrollView
@@ -190,49 +199,117 @@ export default function PixPaymentScreen({ route }) {
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
     >
-      <AppText variant="medium" style={[styles.sectionLabel, { color: muted }]}>
-        Pagamento via Pix · R$ 14,90 — pagamento único
+      <AppText variant="bold" style={[styles.title, { color: text }]}>
+        Pague com Pix
       </AppText>
 
-      <AppText variant="regular" style={[styles.explanation, { color: muted }]}>
-        Copie o código abaixo e cole no aplicativo do seu banco. Assim que o
-        Pix de R$ 14,90 for confirmado, os anúncios ficam removidos para sempre —
-        é um pagamento único, sem mensalidade.
-      </AppText>
+      {/* QR do pagamento, em círculo suave. Outra pessoa escaneia com
+          o celular dela; no próprio aparelho o pagamento é pelo botão
+          de copiar o código, abaixo. */}
+      {pixData?.qrCode ? (
+        <View style={styles.qrWrap}>
+          <View style={[styles.qrCircle, { backgroundColor: soft }]}>
+            <QRCode value={pixData.qrCode} size={148} />
+          </View>
+        </View>
+      ) : null}
 
-      <View style={[styles.pixCard, { backgroundColor: card }]}>
-        <TouchableOpacity
-          style={[styles.copyButton, { backgroundColor: principal }]}
-          onPress={copyPixCode}
-          activeOpacity={0.85}
-        >
-          <Copy size={18} color="#fff" strokeWidth={1.75} />
-          <AppText variant="bold" style={styles.copyText}>
-            Pix copia e cola
-          </AppText>
-        </TouchableOpacity>
-
-        <View style={styles.loadingRow}>
-          {approved ? (
-            <CircleCheck size={18} color={principal} strokeWidth={1.75} />
-          ) : (
-            <ActivityIndicator size="small" color={principal} />
-          )}
-          <AppText
-            variant="regular"
-            style={[
-              styles.waitingText,
-              { color: approved ? principal : muted },
-            ]}
+      {/* Igreja que recebe o premium + valor em verde. */}
+      <View style={styles.payeeRow}>
+        <View style={styles.payeeLeft}>
+          <View
+            style={[styles.churchAvatar, { backgroundColor: principal }]}
           >
-            {released
-              ? "Pagamento confirmado! Anúncios removidos para sempre. Voltando..."
-              : approved
-                ? "Pagamento confirmado! Removendo anúncios..."
-                : "Aguardando pagamento..."}
+            <AppText variant="bold" style={styles.churchInitial}>
+              {churchInitial}
+            </AppText>
+          </View>
+          <AppText
+            variant="medium"
+            style={[styles.churchName, { color: text }]}
+            numberOfLines={1}
+          >
+            {churchName}
           </AppText>
         </View>
+        <AppText variant="bold" style={[styles.amount, { color: income }]}>
+          {amountText}
+        </AppText>
       </View>
+
+      <View style={[styles.divider, { backgroundColor: border }]} />
+
+      <View style={styles.detailRow}>
+        <AppText variant="regular" style={[styles.detailLabel, { color: muted }]}>
+          Benefício
+        </AppText>
+        <AppText
+          variant="medium"
+          style={[styles.detailValue, { color: text }]}
+        >
+          Premium para sempre
+        </AppText>
+      </View>
+      <View style={[styles.detailRow, styles.detailRowBorder, { borderTopColor: border }]}>
+        <AppText variant="regular" style={[styles.detailLabel, { color: muted }]}>
+          Pagamento
+        </AppText>
+        <AppText
+          variant="medium"
+          style={[styles.detailValue, { color: text }]}
+        >
+          Único · sem mensalidade
+        </AppText>
+      </View>
+      <View style={[styles.detailRow, styles.detailRowBorder, { borderTopColor: border }]}>
+        <AppText variant="regular" style={[styles.detailLabel, { color: muted }]}>
+          Valor
+        </AppText>
+        <AppText
+          variant="medium"
+          style={[styles.detailValue, { color: text }]}
+        >
+          {amountText}
+        </AppText>
+      </View>
+
+      <TouchableOpacity
+        style={[styles.copyButton, { backgroundColor: principal }]}
+        onPress={copyPixCode}
+        activeOpacity={0.85}
+      >
+        <Copy size={18} color="#fff" strokeWidth={1.75} />
+        <AppText variant="bold" style={styles.copyText}>
+          Copiar código Pix
+        </AppText>
+      </TouchableOpacity>
+
+      <View style={styles.loadingRow}>
+        {approved ? (
+          <CircleCheck size={18} color={principal} strokeWidth={1.75} />
+        ) : (
+          <ActivityIndicator size="small" color={principal} />
+        )}
+        <AppText
+          variant="regular"
+          style={[
+            styles.waitingText,
+            { color: approved ? principal : muted },
+          ]}
+        >
+          {released
+            ? "Pagamento confirmado! Anúncios removidos para sempre. Voltando..."
+            : approved
+              ? "Pagamento confirmado! Removendo anúncios..."
+              : "Aguardando pagamento..."}
+        </AppText>
+      </View>
+
+      <AppText variant="regular" style={[styles.hint, { color: muted }]}>
+        Copie o código e cole no aplicativo do seu banco, ou peça para
+        alguém escanear o QR. Assim que o Pix for confirmado, os anúncios
+        ficam removidos para sempre.
+      </AppText>
     </ScrollView>
   );
 }
@@ -240,47 +317,110 @@ export default function PixPaymentScreen({ route }) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    paddingHorizontal: 14,
   },
   content: {
-    paddingTop: 14,
+    paddingTop: 18,
     paddingBottom: 32,
+    paddingHorizontal: 22,
   },
-  sectionLabel: {
-    fontSize: 13,
+  title: {
+    fontSize: 22,
+    textAlign: "center",
+    marginBottom: 22,
+  },
+  qrWrap: {
+    alignItems: "center",
+    marginBottom: 20,
+  },
+  qrCircle: {
+    width: 208,
+    height: 208,
+    borderRadius: 104,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  payeeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+    paddingBottom: 14,
+  },
+  payeeLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    flex: 1,
+    minWidth: 0,
+  },
+  churchAvatar: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: "center",
+    justifyContent: "center",
+    flex: "none",
+  },
+  churchInitial: {
+    color: "#fff",
+    fontSize: 16,
+  },
+  churchName: {
+    fontSize: 14.5,
+    flex: 1,
+  },
+  amount: {
+    fontSize: 17,
+  },
+  divider: {
+    height: StyleSheet.hairlineWidth,
     marginBottom: 6,
-    marginLeft: 2,
   },
-  explanation: {
-    fontSize: 12.5,
-    lineHeight: 18,
-    marginBottom: 14,
-    marginLeft: 2,
+  detailRow: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    justifyContent: "space-between",
+    gap: 12,
+    paddingVertical: 10,
   },
-  pixCard: {
-    borderRadius: 16,
-    padding: 16,
+  detailRowBorder: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  detailLabel: {
+    fontSize: 13.5,
+  },
+  detailValue: {
+    fontSize: 13.5,
+    textAlign: "right",
   },
   copyButton: {
     width: "100%",
-    height: 48,
+    height: 52,
     borderRadius: 14,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
+    marginTop: 20,
   },
   copyText: {
     color: "#fff",
-    fontSize: 14.5,
+    fontSize: 15.5,
   },
   loadingRow: {
-    marginTop: 18,
+    marginTop: 16,
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "center",
     gap: 8,
   },
   waitingText: {
     fontSize: 12.5,
+  },
+  hint: {
+    fontSize: 12.5,
+    lineHeight: 18,
+    textAlign: "center",
+    marginTop: 14,
   },
 });
