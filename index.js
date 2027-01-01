@@ -2,6 +2,9 @@
  * @format
  */
 
+// Tem que ser o primeiro import (antes de qualquer outro): é o que
+// inicializa o Gesture Handler, sem o qual o Drawer não abre por gesto.
+import 'react-native-gesture-handler';
 import { AppRegistry } from 'react-native';
 import App from './App';
 import { name as appName } from './app.json';

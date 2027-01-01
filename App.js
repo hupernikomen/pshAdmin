@@ -1,5 +1,6 @@
 import { useEffect, useContext } from "react";
 import { StatusBar } from "react-native";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { NavigationContainer } from "@react-navigation/native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 
@@ -110,20 +111,24 @@ function AppNavigator() {
 
 export default function App() {
   return (
-    <SafeAreaProvider>
-      <ThemeProvider>
-        <PreferencesProvider>
-          <AlertProvider>
-            <AuthProvider>
-              <ChurchProvider>
-                <FinancialProvider>
-                  <AppNavigator />
-                </FinancialProvider>
-              </ChurchProvider>
-            </AuthProvider>
-          </AlertProvider>
-        </PreferencesProvider>
-      </ThemeProvider>
-    </SafeAreaProvider>
+    // O Drawer precisa do GestureHandlerRootView na raiz do app — sem
+    // ele o gesto de abrir o menu deslizando não funciona.
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
+        <ThemeProvider>
+          <PreferencesProvider>
+            <AlertProvider>
+              <AuthProvider>
+                <ChurchProvider>
+                  <FinancialProvider>
+                    <AppNavigator />
+                  </FinancialProvider>
+                </ChurchProvider>
+              </AuthProvider>
+            </AlertProvider>
+          </PreferencesProvider>
+        </ThemeProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }

@@ -785,7 +785,7 @@ export default function Home() {
     },
     principal,
     text: colors.text,
-    onPressAvatar: () => navigation.navigate("Menu"),
+    onPressAvatar: () => navigation.openDrawer(),
     paddingTop: Math.max(insets.top, 8) + 10,
   };
 

@@ -1,15 +1,16 @@
 /**
- * RESPONSABILIDADE DESTE ARQUIVO (Screen):
- * Tela de Menu Lateral / Gaveta de Opções do App.
+ * RESPONSABILIDADE DESTE ARQUIVO (conteúdo do Drawer):
+ * Conteúdo do Menu Lateral do app (o painel que desliza da esquerda).
  * - Exibe informações da conta do usuário logado (foto, nome, papel na igreja).
  * - Organiza atalhos por hierarquia: financeiro/vendas, gestão da igreja/acessos e conta.
  * - "Retirar Anúncios" (só quando a igreja ativa tem anúncios): abre o fluxo
  *   de pagamento único (rota Paywall) para remover os anúncios da igreja.
  * - Gerencia o encerramento da sessão do usuário.
- * - A exclusão da igreja voltou para Configurações (decisão do Wilson,
- *   28 Dez 2026) — não há mais nada de exclusão aqui.
+ * - A exclusão da igreja fica em Configurações (decisão do Wilson,
+ *   28 Dez 2026) — não há nada de exclusão aqui.
+ * - Ao tocar num item o Drawer fecha e a rota abre no Stack (as telas
+ *   continuam no Stack, o Drawer só envolve as abas).
  */
-import { useEffect } from "react";
 import {
   View,
   StyleSheet,
@@ -17,12 +18,12 @@ import {
   TouchableOpacity,
   ScrollView,
 } from "react-native";
-import { useTheme, useNavigation } from "@react-navigation/native";
+import { useTheme } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChevronRight, User, X } from "lucide-react-native";
 import { useAuth } from "../context/AuthContext";
 import { useAppAlert } from "../context/AlertContext";
-import AppText from "../componentes/AppText";
+import AppText from "./AppText";
 import { useChurch } from "../context/ChurchContext";
 import { APP_CONFIG } from "../constants/appConfig";
 
@@ -32,9 +33,8 @@ const ROLE_LABELS = {
   fiscal: "Conselheiro Fiscal",
 };
 
-export default function MenuScreen() {
+export default function DrawerContent({ navigation }) {
   const { colors } = useTheme();
-  const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const { user, logout } = useAuth();
   const { showAlert } = useAppAlert();
@@ -74,17 +74,10 @@ export default function MenuScreen() {
   const bg = colors.background;
   const border = colors.border;
 
-  useEffect(() => {
-    navigation.setOptions({
-      headerShown: false,
-    });
-  }, [navigation]);
-
+  // Fecha o Drawer e abre a rota no Stack. Fechar antes de navegar
+  // garante que, ao voltar da tela, o menu já esteja fechado.
   function navigateFromMenu(rota, params) {
-    if (typeof navigation.replace === "function") {
-      navigation.replace(rota, params);
-      return;
-    }
+    navigation.closeDrawer();
     navigation.navigate(rota, params);
   }
 
@@ -108,202 +101,198 @@ export default function MenuScreen() {
     });
   }
 
-
   return (
-    <>
-      <View style={[styles.container, { backgroundColor: bg, paddingTop: insets.top }]}>
-        <ScrollView
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={[
-            styles.scrollContent,
-            { paddingBottom: Math.max(insets.bottom, 20) + 20 },
-          ]}
-        >
-          <View style={[styles.userHeader, { borderBottomColor: border }]}>
-            <View style={styles.headerTopRow}>
-              <View style={styles.profileRow}>
-                <View style={[styles.avatarRing, { borderColor: border }]}>
-                  {photo ? (
-                    <Image source={{ uri: photo }} style={styles.avatarInner} />
-                  ) : (
-                    <View
-                      style={[
-                        styles.avatarInner,
-                        styles.avatarFallback,
-                        { backgroundColor: principal },
-                      ]}
-                    >
-                      <User size={22} color="#fff" strokeWidth={1.75} />
-                    </View>
-                  )}
-                </View>
-                <View style={styles.profileTexts}>
+    <View style={[styles.container, { backgroundColor: bg, paddingTop: insets.top }]}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: Math.max(insets.bottom, 20) + 20 },
+        ]}
+      >
+        <View style={[styles.userHeader, { borderBottomColor: border }]}>
+          <View style={styles.headerTopRow}>
+            <View style={styles.profileRow}>
+              <View style={[styles.avatarRing, { borderColor: border }]}>
+                {photo ? (
+                  <Image source={{ uri: photo }} style={styles.avatarInner} />
+                ) : (
+                  <View
+                    style={[
+                      styles.avatarInner,
+                      styles.avatarFallback,
+                      { backgroundColor: principal },
+                    ]}
+                  >
+                    <User size={22} color="#fff" strokeWidth={1.75} />
+                  </View>
+                )}
+              </View>
+              <View style={styles.profileTexts}>
+                <AppText
+                  variant="bold"
+                  style={[styles.profileName, { color: text }]}
+                  numberOfLines={1}
+                >
+                  {name}
+                </AppText>
+                {!!formattedRole && (
                   <AppText
-                    variant="bold"
-                    style={[styles.profileName, { color: text }]}
+                    variant="regular"
+                    style={[styles.profileRole, { color: muted }]}
                     numberOfLines={1}
                   >
-                    {name}
+                    {formattedRole}
                   </AppText>
-                  {!!formattedRole && (
-                    <AppText
-                      variant="regular"
-                      style={[styles.profileRole, { color: muted }]}
-                      numberOfLines={1}
-                    >
-                      {formattedRole}
-                    </AppText>
-                  )}
-                </View>
+                )}
               </View>
-
-              <TouchableOpacity
-                onPress={() => navigation.goBack()}
-                style={[styles.closeButton, { borderColor: border }]}
-                activeOpacity={0.7}
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-              >
-                <X size={20} color={muted} strokeWidth={1.75} />
-              </TouchableOpacity>
             </View>
+
+            <TouchableOpacity
+              onPress={() => navigation.closeDrawer()}
+              style={[styles.closeButton, { borderColor: border }]}
+              activeOpacity={0.7}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            >
+              <X size={20} color={muted} strokeWidth={1.75} />
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        <View style={styles.listContainer}>
+          <View style={[styles.card, { backgroundColor: colors.soft }]}>
+            <TouchableOpacity
+              style={styles.row}
+              onPress={() => navigateFromMenu("Projecao")}
+              activeOpacity={0.6}
+            >
+              <AppText
+                variant="medium"
+                style={[styles.rowTitle, { color: text }]}
+              >
+                Projeção de Gastos
+              </AppText>
+              <ChevronRight size={18} color={muted} strokeWidth={1.75} />
+            </TouchableOpacity>
+
+            {canEdit && (
+              <>
+                <View
+                  style={[styles.separator, { backgroundColor: border }]}
+                />
+                <TouchableOpacity
+                  style={styles.row}
+                  onPress={openCashRegister}
+                  activeOpacity={0.6}
+                >
+                  <AppText
+                    variant="medium"
+                    style={[styles.rowTitle, { color: text }]}
+                  >
+                    Caixa Vendas
+                  </AppText>
+                  <ChevronRight size={18} color={muted} strokeWidth={1.75} />
+                </TouchableOpacity>
+              </>
+            )}
           </View>
 
-          <View style={styles.listContainer}>
-            <View style={[styles.card, { backgroundColor: colors.soft }]}>
+          <View style={[styles.card, { backgroundColor: colors.soft }]}>
+            {multipleChurches && (
               <TouchableOpacity
                 style={styles.row}
-                onPress={() => navigateFromMenu("Projecao")}
+                onPress={() => navigateFromMenu("TrocarIgreja")}
                 activeOpacity={0.6}
               >
                 <AppText
                   variant="medium"
                   style={[styles.rowTitle, { color: text }]}
                 >
-                  Projeção de Gastos
+                  Trocar de Igreja
                 </AppText>
                 <ChevronRight size={18} color={muted} strokeWidth={1.75} />
               </TouchableOpacity>
-
-              {canEdit && (
-                <>
-                  <View
-                    style={[styles.separator, { backgroundColor: border }]}
-                  />
-                  <TouchableOpacity
-                    style={styles.row}
-                    onPress={openCashRegister}
-                    activeOpacity={0.6}
-                  >
-                    <AppText
-                      variant="medium"
-                      style={[styles.rowTitle, { color: text }]}
-                    >
-                      Caixa Vendas
-                    </AppText>
-                    <ChevronRight size={18} color={muted} strokeWidth={1.75} />
-                  </TouchableOpacity>
-                </>
-              )}
-            </View>
-
-            <View style={[styles.card, { backgroundColor: colors.soft }]}>
-              {multipleChurches && (
-                <TouchableOpacity
-                  style={styles.row}
-                  onPress={() => navigateFromMenu("TrocarIgreja")}
-                  activeOpacity={0.6}
-                >
-                  <AppText
-                    variant="medium"
-                    style={[styles.rowTitle, { color: text }]}
-                  >
-                    Trocar de Igreja
-                  </AppText>
-                  <ChevronRight size={18} color={muted} strokeWidth={1.75} />
-                </TouchableOpacity>
-              )}
-
-              {multipleChurches && isAdmin && (
-                <View
-                  style={[styles.separator, { backgroundColor: border }]}
-                />
-              )}
-
-              {isAdmin && (
-                <TouchableOpacity
-                  style={styles.row}
-                  onPress={() => navigateFromMenu("Membros")}
-                  activeOpacity={0.6}
-                >
-                  <AppText
-                    variant="medium"
-                    style={[styles.rowTitle, { color: text }]}
-                  >
-                    Acessos
-                  </AppText>
-                  <ChevronRight size={18} color={muted} strokeWidth={1.75} />
-                </TouchableOpacity>
-              )}
-
-              {(multipleChurches || isAdmin) && (
-                <View
-                  style={[styles.separator, { backgroundColor: border }]}
-                />
-              )}
-
-              <TouchableOpacity
-                style={styles.row}
-                onPress={() => navigateFromMenu("Configuracoes")}
-                activeOpacity={0.6}
-              >
-                <AppText
-                  variant="medium"
-                  style={[styles.rowTitle, { color: text }]}
-                >
-                  Configurações
-                </AppText>
-                <ChevronRight size={18} color={muted} strokeWidth={1.75} />
-              </TouchableOpacity>
-            </View>
-
-            {showRemoveAds && (
-              <View style={[styles.card, { backgroundColor: colors.soft }]}>
-                <TouchableOpacity
-                  style={styles.row}
-                  onPress={() => navigateFromMenu("Paywall")}
-                  activeOpacity={0.6}
-                >
-                  <AppText
-                    variant="medium"
-                    style={[styles.rowTitle, { color: text }]}
-                  >
-                    Retirar Anúncios
-                  </AppText>
-                  <ChevronRight size={18} color={muted} strokeWidth={1.75} />
-                </TouchableOpacity>
-              </View>
             )}
 
-            <View style={[styles.card, { backgroundColor: colors.soft }]}>
+            {multipleChurches && isAdmin && (
+              <View
+                style={[styles.separator, { backgroundColor: border }]}
+              />
+            )}
+
+            {isAdmin && (
               <TouchableOpacity
                 style={styles.row}
-                onPress={handleLogout}
+                onPress={() => navigateFromMenu("Membros")}
                 activeOpacity={0.6}
               >
                 <AppText
                   variant="medium"
                   style={[styles.rowTitle, { color: text }]}
                 >
-                  Sair da conta
+                  Acessos
                 </AppText>
+                <ChevronRight size={18} color={muted} strokeWidth={1.75} />
+              </TouchableOpacity>
+            )}
+
+            {(multipleChurches || isAdmin) && (
+              <View
+                style={[styles.separator, { backgroundColor: border }]}
+              />
+            )}
+
+            <TouchableOpacity
+              style={styles.row}
+              onPress={() => navigateFromMenu("Configuracoes")}
+              activeOpacity={0.6}
+            >
+              <AppText
+                variant="medium"
+                style={[styles.rowTitle, { color: text }]}
+              >
+                Configurações
+              </AppText>
+              <ChevronRight size={18} color={muted} strokeWidth={1.75} />
+            </TouchableOpacity>
+          </View>
+
+          {showRemoveAds && (
+            <View style={[styles.card, { backgroundColor: colors.soft }]}>
+              <TouchableOpacity
+                style={styles.row}
+                onPress={() => navigateFromMenu("Paywall")}
+                activeOpacity={0.6}
+              >
+                <AppText
+                  variant="medium"
+                  style={[styles.rowTitle, { color: text }]}
+                >
+                  Retirar Anúncios
+                </AppText>
+                <ChevronRight size={18} color={muted} strokeWidth={1.75} />
               </TouchableOpacity>
             </View>
+          )}
 
+          <View style={[styles.card, { backgroundColor: colors.soft }]}>
+            <TouchableOpacity
+              style={styles.row}
+              onPress={handleLogout}
+              activeOpacity={0.6}
+            >
+              <AppText
+                variant="medium"
+                style={[styles.rowTitle, { color: text }]}
+              >
+                Sair da conta
+              </AppText>
+            </TouchableOpacity>
           </View>
-        </ScrollView>
-      </View>
 
-    </>
+        </View>
+      </ScrollView>
+    </View>
   );
 }
 

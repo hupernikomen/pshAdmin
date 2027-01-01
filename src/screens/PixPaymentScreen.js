@@ -66,9 +66,14 @@ export default function PixPaymentScreen({ route }) {
 
   const backToReport = useCallback(() => {
     const state = navigation.getState?.();
-    const temTabs = state?.routeNames?.includes("Tabs");
-    if (temTabs) {
-      navigation.navigate("Tabs", { screen: "Relatório Financeiro" });
+    // O Stack agora tem a rota "Drawer" (que envolve as abas) no lugar
+    // da antiga "Tabs" — a navegação aninhada vai até a aba Relatório.
+    const temDrawer = state?.routeNames?.includes("Drawer");
+    if (temDrawer) {
+      navigation.navigate("Drawer", {
+        screen: "Tabs",
+        params: { screen: "Relatório Financeiro" },
+      });
     } else if (navigation.canGoBack()) {
       navigation.goBack();
     }

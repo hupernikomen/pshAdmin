@@ -6,7 +6,7 @@ import { useTheme } from "@react-navigation/native";
 import { useAuth } from "../context/AuthContext";
 import AppText from "../componentes/AppText";
 
-import Tabs from "./tabs";
+import Drawer from "./drawer";
 import Record from "../screens/NewRecord";
 import CashBoxes from "../screens/CashBoxes";
 import Payables from "../screens/Payables";
@@ -16,7 +16,6 @@ import Members from "../screens/Members";
 import Settings from "../screens/Settings";
 import Tithes from "../screens/Tithes";
 import ExpenseProjection from "../screens/ExpenseProjection";
-import MenuScreen from "../screens/Menu";
 import SwitchChurch from "../screens/SwitchChurch";
 import PaywallScreen from "../screens/PaywallScreen";
 import PixPaymentScreen from "../screens/PixPaymentScreen";
@@ -79,9 +78,11 @@ export default function Routes() {
       >
         {!isQrSessionActive && (
           <>
+            {/* O Drawer envolve as abas e é o menu lateral do app
+                (substitui a antiga tela `Menu`). */}
             <Stack.Screen
-              name="Tabs"
-              component={Tabs}
+              name="Drawer"
+              component={Drawer}
               options={{ headerShown: false }}
             />
 
@@ -89,12 +90,6 @@ export default function Routes() {
               name="Projecao"
               component={ExpenseProjection}
               options={{ title: "Projeção de Gastos" }}
-            />
-
-            <Stack.Screen
-              name="Menu"
-              component={MenuScreen}
-              options={{ headerShown: false, animation: "slide_from_left" }}
             />
 
             <Stack.Screen

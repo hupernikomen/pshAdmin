@@ -185,7 +185,9 @@ export default function HomeHeader({
   }
 
   function handleOpenMenu() {
-    navigation?.navigate?.("Menu");
+    // Abre o menu lateral (Drawer). O `openDrawer` está disponível
+    // aqui porque a Home está dentro do Drawer (via Tabs).
+    navigation?.openDrawer?.();
   }
 
   return (

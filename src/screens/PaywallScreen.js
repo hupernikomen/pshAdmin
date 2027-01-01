@@ -31,7 +31,10 @@ export default function PaywallScreen({ route }) {
       if (navigation.canGoBack()) {
         navigation.goBack();
       } else {
-        navigation.navigate("Tabs", { screen: "Relatório Financeiro" });
+        navigation.navigate("Drawer", {
+          screen: "Tabs",
+          params: { screen: "Relatório Financeiro" },
+        });
       }
       return;
     }
@@ -77,7 +80,10 @@ export default function PaywallScreen({ route }) {
               if (navigation.canGoBack()) {
                 navigation.goBack();
               } else {
-                navigation.navigate("Tabs", { screen: "Relatório Financeiro" });
+                navigation.navigate("Drawer", {
+                  screen: "Tabs",
+                  params: { screen: "Relatório Financeiro" },
+                });
               }
             }}
             activeOpacity={0.85}

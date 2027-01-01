@@ -50,7 +50,7 @@ export default function SwitchChurch() {
       if (typeof selectChurch === "function") {
         await selectChurch(churchId);
       }
-      navigation.navigate("Tabs");
+      navigation.navigate("Drawer");
     } catch (error) {
       console.log("Erro ao selecionar igreja:", error);
     }
