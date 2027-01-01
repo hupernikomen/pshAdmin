@@ -32,7 +32,7 @@ import {
   useFocusEffect,
   useNavigation,
   useRoute,
-  useTheme,
+  useTheme
 } from "@react-navigation/native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { doc, updateDoc } from "firebase/firestore";

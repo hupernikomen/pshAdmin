@@ -8,8 +8,8 @@ import {
 } from "react-native";
 import { Circle } from "lucide-react-native";
 
-const TAB_SIZE = 56;
-const PILL_SIZE = 52;
+const TAB_SIZE = 58;
+const PILL_SIZE = 54;
 
 export default function CustomTabBar({
   state,

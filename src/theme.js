@@ -5,14 +5,14 @@ export const AppLightTheme = {
   dark: false,
   colors: {
     ...DefaultTheme.colors,
-    background: "#fafafaff",
+    background: "#f8f8f8ff",
     card: "#FFFFFF",
     text: "#282828ff",
     border: "#D1D5DB",
     soft: "#efefefff",
     brand: "#2B77BB",
     negative: "#8C3027",
-    muted: "#999a9dff",
+    muted: "#747474ff",
     income: "#26BF87",
   },
 };
