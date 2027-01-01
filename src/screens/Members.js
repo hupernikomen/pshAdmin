@@ -19,7 +19,7 @@ import {
   Platform,
 } from "react-native";
 import { useTheme } from "@react-navigation/native";
-import { Shield, Trash, User, UserPlus } from "lucide-react-native";
+import { Shield, Trash, UserRoundPlus } from "lucide-react-native";
 import { useAppAlert } from "../context/AlertContext";
 import Load from "../componentes/Load";
 import SwipeCard from "../componentes/SwipeCard";
@@ -267,7 +267,7 @@ export default function Members() {
 
           return (
             <SwipeCard
-              icon={User}
+              icon={UserRoundPlus}
               iconColor={look.color}
               tint={look.tint}
               title={item.email}
@@ -286,9 +286,9 @@ export default function Members() {
           onPress={openNew}
           activeOpacity={0.85}
         >
-          <UserPlus size={22} color="#fff" strokeWidth={1.75} />
+          <UserRoundPlus size={22} color="#fff" strokeWidth={1.75} />
           <AppText variant="bold" style={styles.fabText}>
-            Cadastrar e-mail
+            Cadastrar membro
           </AppText>
         </TouchableOpacity>
       )}

@@ -101,7 +101,7 @@ export default function Routes() {
             <Stack.Screen
               name="Membros"
               component={Members}
-              options={{ title: "Membros" }}
+              options={{ title: "Acessos" }}
             />
 
             <Stack.Screen
