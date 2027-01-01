@@ -7,7 +7,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 // A contagem é da IGREJA (total de registros dela no Firestore), não
 // do aparelho — então um membro que entra numa igreja com muitos
 // registros vê o pedido logo na entrada, mesmo sem nunca ter inserido
-// nada. O pedido volta a cada 15 registros (marcos 3, 18, 33, 48...),
+// nada. O pedido volta a cada 45 registros (marcos 3, 48, 93, 138...),
 // uma vez por membro em cada marco (por aparelho): a chave inclui o
 // uid do usuário, então cada membro é perguntado.
 // NÃO DÁ PARA SABER SE O USUÁRIO AVALIOU: a API do Play Store não
@@ -22,7 +22,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 // dependia do celular e não da igreja. A contagem por aparelho foi
 // retirada; a chave antiga sem uid não é mais lida.
 const REGISTROS_ATE_AVALIAR = 3;
-const INTERVALO_REAVALIACAO = 15;
+const INTERVALO_REAVALIACAO = 45;
 const CHAVE_MARCO = '@tig_avaliacao_marco';
 
 export function requestGooglePlayReview() {
@@ -55,7 +55,7 @@ export async function verificarAvaliacaoAoEntrar(userId, totalRegistros) {
   if (!userId) return;
   const total = Number(totalRegistros) || 0;
   if (total < REGISTROS_ATE_AVALIAR) return;
-  // Marco atual: 3, 18, 33, 48... (3 + 15 a cada vez).
+  // Marco atual: 3, 48, 93, 138... (3 + 45 a cada vez).
   const marcoAtual =
     REGISTROS_ATE_AVALIAR +
     INTERVALO_REAVALIACAO *
