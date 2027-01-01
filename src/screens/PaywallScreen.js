@@ -95,9 +95,9 @@ export default function PaywallScreen({ route }) {
         </View>
       ) : (
         <>
-          <ActivityIndicator size="small" color={brand} />
+          <ActivityIndicator size="large" color={brand} />
           <AppText variant="regular" style={[styles.messageText, { color: muted }]}>
-            Gerando Pix de R$ 14,90...
+            Gerando Pix
           </AppText>
         </>
       )}

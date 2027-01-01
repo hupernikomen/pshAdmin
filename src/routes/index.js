@@ -150,7 +150,7 @@ export default function Routes() {
             <Stack.Screen
               name="PagamentoPix"
               component={PixPaymentScreen}
-              options={{ title: "Pagamento Pix" }}
+              options={{ title: "" }}
             />
             <Stack.Screen
               name="DespesasFixas"

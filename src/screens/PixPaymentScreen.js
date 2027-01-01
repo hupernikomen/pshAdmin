@@ -305,11 +305,7 @@ export default function PixPaymentScreen({ route }) {
         </AppText>
       </View>
 
-      <AppText variant="regular" style={[styles.hint, { color: muted }]}>
-        Copie o código e cole no aplicativo do seu banco, ou peça para
-        alguém escanear o QR. Assim que o Pix for confirmado, os anúncios
-        ficam removidos para sempre.
-      </AppText>
+
     </ScrollView>
   );
 }

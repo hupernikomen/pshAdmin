@@ -276,7 +276,7 @@ export default function HomeHeader({
           activeOpacity={0.7}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         >
-          <Menu size={24} color={iconColor} strokeWidth={1.75} />
+          <Menu size={22} color={iconColor} strokeWidth={1.75} />
         </TouchableOpacity>
       </View>
     </View>
