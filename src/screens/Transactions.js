@@ -721,6 +721,13 @@ export default function History() {
         contentContainerStyle={styles.listContent}
         onEndReached={loadMoreItems}
         onEndReachedThreshold={0.35}
+        // Janela de renderização menor: menos itens fora da tela em
+        // memória (o padrão é 21). Os outros dois fixam os padrões.
+        // `removeClippedSubviews` fica fora: ele pode cortar a
+        // animação do SwipeCard.
+        windowSize={10}
+        maxToRenderPerBatch={10}
+        initialNumToRender={10}
         ListHeaderComponent={
           <HistoryHeader
             titulo="Histórico"
