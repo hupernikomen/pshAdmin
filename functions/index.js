@@ -229,13 +229,6 @@ async function apagarColecaoPorIgreja(nomeColecao, igrejaId) {
 // documento dela, devolve `jaExcluida: true` sem apagar nada e sem
 // gravar outra auditoria. Se uma execução anterior parou no meio, a
 // próxima retoma e apaga o que restou.
-// Código de erro quando a exclusão é recusada porque a igreja já
-// pagou o Premium (R$ 14,90). A rotina única de exclusão lança este
-// erro e os três caminhos que apagam igreja (endpoint manual, painel
-// e varredura de exclusão agendada) o reconhecem para responder do
-// jeito certo em cada um.
-const ERRO_IGREJA_PREMIUM = "IGREJA_PREMIUM_NAO_PODE_SER_EXCLUIDA";
-
 async function excluirIgrejaCompleta(igrejaId, { solicitadoPor = null, motivo = "manual" } = {}) {
   if (!igrejaId) {
     throw new Error("Igreja não identificada.");
@@ -248,13 +241,6 @@ async function excluirIgrejaCompleta(igrejaId, { solicitadoPor = null, motivo = 
     ? String(igrejaSnap.data()?.nome || "Igreja")
     : null;
 
-  // Igreja Premium (pagou R$ 14,90) não pode ser excluída por ninguém —
-  // nem admin da igreja, nem desenvolvedor. A trava fica aqui, na
-  // rotina única de exclusão, para nenhum caminho (manual, painel ou
-  // exclusão agendada) conseguir apagar uma igreja que já pagou.
-  if (igrejaExiste && igrejaSnap.data()?.isPremium === true) {
-    throw new Error(ERRO_IGREJA_PREMIUM);
-  }
 
   const contagemPorColecao = {};
   let totalExcluidos = 0;
@@ -848,30 +834,31 @@ exports.limpezaIgrejasExcluidas = onSchedule(
 
       for (const d of snap.docs) {
         const dados = d.data() || {};
+        // Igreja Premium (pagou R$ 14,90): a varredura não apaga. O
+        // pagamento é sinal de que querem manter a igreja — se o admin
+        // quiser mesmo excluir, ele faz manual (só ele pode). Cancela
+        // o agendamento para não tentar de novo todo dia.
+        if (dados.isPremium === true) {
+          try {
+            await db.collection("igrejas").doc(d.id).update({
+              exclusaoPrevistaEm: null,
+              exclusaoSolicitadaPor: null,
+            });
+            console.log(`limpezaIgrejasExcluidas: igreja ${d.id} é Premium — agendamento de exclusão cancelado.`);
+          } catch (e) {
+            console.error(`limpezaIgrejasExcluidas: não consegui cancelar o agendamento da igreja Premium ${d.id}:`, e);
+          }
+          continue;
+        }
         try {
           await excluirIgrejaCompleta(d.id, {
             solicitadoPor: dados.exclusaoSolicitadaPor || "agendamento",
             motivo: "exclusao_agendada_vencida",
           });
         } catch (error) {
-          if (error?.message === ERRO_IGREJA_PREMIUM) {
-            // A igreja virou Premium depois de agendar a exclusão:
-            // cancela o agendamento para a varredura não tentar de
-            // novo todo dia. A igreja fica — só o agendamento some.
-            try {
-              await db.collection("igrejas").doc(d.id).update({
-                exclusaoPrevistaEm: null,
-                exclusaoSolicitadaPor: null,
-              });
-              console.log(`limpezaIgrejasExcluidas: igreja ${d.id} é Premium — agendamento de exclusão cancelado.`);
-            } catch (e) {
-              console.error(`limpezaIgrejasExcluidas: não consegui cancelar o agendamento da igreja Premium ${d.id}:`, e);
-            }
-          } else {
-            // Não interrompe a varredura: a igreja fica para a próxima
-            // execução diária (o prazo continua vencido).
-            console.error(`Erro ao excluir igreja ${d.id} na limpeza:`, error);
-          }
+          // Não interrompe a varredura: a igreja fica para a próxima
+          // execução diária (o prazo continua vencido).
+          console.error(`Erro ao excluir igreja ${d.id} na limpeza:`, error);
         }
       }
     }
@@ -927,9 +914,13 @@ exports.excluirIgreja = onRequest(async (req, res) => {
   // 2. Pode excluir quem for admin da igreja OU tiver a permissão de
   // desenvolvedor `excluirIgreja` (coleção `permissoesDev`). A exclusão
   // por dev fica registrada na auditoria com o motivo "manual-dev".
+  // MAS igreja Premium só o admin da igreja pode excluir: a permissão
+  // de dev não vale para ela. Por isso `ehAdminReal` (membro admin
+  // desta igreja) é calculado separado de `ehDev`.
   try {
     const ehDev = await chamadorTemPermissaoDev(uid, emailChamador, "excluirIgreja");
-    const ehAdmin = ehDev ? true : await chamadorEhAdminDaIgreja(uid, igrejaId);
+    const ehAdminReal = await chamadorEhAdminDaIgreja(uid, igrejaId);
+    const ehAdmin = ehDev || ehAdminReal;
     // Log de diagnóstico (31 Dez 2026): prova que o código com a
     // checagem de dev está no ar e mostra o que ela decidiu. Se esta
     // linha não aparecer no registro da função, o deploy não atualizou
@@ -938,6 +929,14 @@ exports.excluirIgreja = onRequest(async (req, res) => {
     if (!ehAdmin) {
       console.warn(`excluirIgreja: usuário ${uid} não é admin da igreja ${igrejaId}.`);
       return res.status(403).json({ erro: "Apenas administradores da igreja podem excluí-la." });
+    }
+
+    // Igreja Premium (pagou R$ 14,90): só o admin da igreja pode
+    // excluir. Nem a permissão de desenvolvedor vale para ela.
+    const igrejaSnap = await db.collection("igrejas").doc(igrejaId).get();
+    if (igrejaSnap.exists && igrejaSnap.data()?.isPremium === true && !ehAdminReal) {
+      console.warn(`excluirIgreja: igreja ${igrejaId} é Premium e o chamador ${uid} não é admin dela.`);
+      return res.status(403).json({ erro: "Esta igreja é Premium. Apenas o administrador desta igreja pode excluí-la." });
     }
 
     // 3. Exclui no servidor (rotina única, idempotente).
@@ -955,10 +954,6 @@ exports.excluirIgreja = onRequest(async (req, res) => {
       contagemPorColecao: resultado.contagemPorColecao,
     });
   } catch (error) {
-    if (error?.message === ERRO_IGREJA_PREMIUM) {
-      console.warn(`excluirIgreja: igreja ${igrejaId} é Premium e não pode ser excluída.`);
-      return res.status(403).json({ erro: "Esta igreja já pagou o Premium e não pode ser excluída." });
-    }
     console.error(`Erro ao excluir igreja ${igrejaId}:`, error);
     return res.status(500).json({ erro: "Não foi possível excluir a igreja." });
   }
