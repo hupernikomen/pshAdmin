@@ -102,7 +102,7 @@ export default function DrawerContent({ navigation }) {
   }
 
   return (
-    <View style={[styles.container, { backgroundColor: bg, paddingTop: insets.top }]}>
+    <View style={[styles.container, { backgroundColor: colors.card, paddingTop: insets.top }]}>
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
@@ -160,7 +160,7 @@ export default function DrawerContent({ navigation }) {
         </View>
 
         <View style={styles.listContainer}>
-          <View style={[styles.card, { backgroundColor: colors.soft }]}>
+          <View style={[styles.card]}>
             <TouchableOpacity
               style={styles.row}
               onPress={() => navigateFromMenu("Projecao")}
@@ -197,7 +197,7 @@ export default function DrawerContent({ navigation }) {
             )}
           </View>
 
-          <View style={[styles.card, { backgroundColor: colors.soft }]}>
+          <View style={[styles.card]}>
             {multipleChurches && (
               <TouchableOpacity
                 style={styles.row}
@@ -258,7 +258,7 @@ export default function DrawerContent({ navigation }) {
           </View>
 
           {showRemoveAds && (
-            <View style={[styles.card, { backgroundColor: colors.soft }]}>
+            <View style={[styles.card]}>
               <TouchableOpacity
                 style={styles.row}
                 onPress={() => navigateFromMenu("Paywall")}
@@ -275,7 +275,7 @@ export default function DrawerContent({ navigation }) {
             </View>
           )}
 
-          <View style={[styles.card, { backgroundColor: colors.soft }]}>
+          <View style={[styles.card]}>
             <TouchableOpacity
               style={styles.row}
               onPress={handleLogout}
