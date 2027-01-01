@@ -66,9 +66,6 @@ import {
   settleLinkedSource,
 } from "../services/recordService";
 import { classifyExpenseCategory } from "../domain/expenseCategoryRules";
-// Pedido de avaliação na Play Store: conta os registros inseridos e,
-// ao chegar no terceiro, pede a avaliação (uma única vez).
-import { registrarRegistroInserido } from "../utils/appReview";
 // CORREÇÃO 27 — opções do registro e galeria de recibo num único lugar:
 // TIPOS_ENTRADA, CONDICOES_PAGAMENTO e NATUREZAS_DESPESA viviam copiados
 // aqui e em EditarRegistro.js; agora vêm de constants/opcoesRegistro.js.
@@ -594,9 +591,6 @@ export default function NewRecord() {
         ]);
 
         navigation.goBack();
-        // Conta o registro inserido: no terceiro, pede a avaliação na
-        // Play Store (uma única vez). Sem `await` para não atrasar a volta.
-        registrarRegistroInserido();
       } catch (e) {
         showAlert({
           title: "Erro",
@@ -706,9 +700,6 @@ export default function NewRecord() {
       ]);
 
       navigation.goBack();
-      // Conta o registro inserido: no terceiro, pede a avaliação na
-      // Play Store (uma única vez). Sem `await` para não atrasar a volta.
-      registrarRegistroInserido();
     } catch (e) {
       showAlert({
         title: "Erro",

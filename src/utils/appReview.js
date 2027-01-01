@@ -2,12 +2,18 @@ import InAppReview from 'react-native-in-app-review';
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-// Regra (Wilson, 31 Dez 2026): pedir a avaliação na Play Store depois
-// que o usuário inserir o terceiro registro. O pedido é feito uma
-// única vez por aparelho — depois que aparece (ou que o Play decide
-// não mostrar, pela cota dele), não pede de novo.
+// Regra (Wilson, 1 Jan 2027): pedir a avaliação na Play Store quando o
+// usuário ENTRA no app e a igreja dele já tem registros suficientes.
+// A contagem é da IGREJA (total de registros dela no Firestore), não
+// do aparelho — então um membro que entra numa igreja com muitos
+// registros vê o pedido logo na entrada, mesmo sem nunca ter inserido
+// nada. O pedido é feito uma única vez por membro (por aparelho): a
+// chave inclui o uid do usuário, então cada membro é perguntado.
+// ANTES (31 Dez 2026): contava os registros inseridos NESTE aparelho
+// (`@tig_avaliacao_registros`) e pedia ao chegar no terceiro — o que
+// dependia do celular e não da igreja. A contagem por aparelho foi
+// retirada; a chave antiga sem uid não é mais lida.
 const REGISTROS_ATE_AVALIAR = 3;
-const CHAVE_CONTAGEM = '@tig_avaliacao_registros';
 const CHAVE_JA_PEDIU = '@tig_avaliacao_ja_pediu';
 
 export function requestGooglePlayReview() {
@@ -30,25 +36,23 @@ export function requestGooglePlayReview() {
     });
 }
 
-// Conta um registro inserido com sucesso e, ao chegar no terceiro,
-// pede a avaliação na Play Store. Não faz nada no iOS, nem se o
-// pedido já foi feito antes. Não bloqueia quem chama (não precisa
-// de `await`): um erro aqui nunca pode atrapalhar o salvamento.
-export async function registrarRegistroInserido() {
+// Verifica, na entrada do app, se a igreja do usuário já tem
+// registros suficientes para pedir a avaliação. Não faz nada no iOS,
+// sem usuário, com poucos registros, nem se este membro já foi
+// perguntado antes. Não bloqueia quem chama (não precisa de `await`):
+// um erro aqui nunca pode atrapalhar a abertura da tela.
+export async function verificarAvaliacaoAoEntrar(userId, totalRegistros) {
   if (Platform.OS !== 'android') return;
+  if (!userId) return;
+  if ((Number(totalRegistros) || 0) < REGISTROS_ATE_AVALIAR) return;
   try {
-    const jaPediu = await AsyncStorage.getItem(CHAVE_JA_PEDIU);
+    const chaveJaPediu = `${CHAVE_JA_PEDIU}_${userId}`;
+    const jaPediu = await AsyncStorage.getItem(chaveJaPediu);
     if (jaPediu === '1') return;
 
-    const atual = parseInt((await AsyncStorage.getItem(CHAVE_CONTAGEM)) || '0', 10) || 0;
-    const proximo = atual + 1;
-    await AsyncStorage.setItem(CHAVE_CONTAGEM, String(proximo));
-
-    if (proximo >= REGISTROS_ATE_AVALIAR) {
-      await AsyncStorage.setItem(CHAVE_JA_PEDIU, '1');
-      requestGooglePlayReview();
-    }
+    await AsyncStorage.setItem(chaveJaPediu, '1');
+    requestGooglePlayReview();
   } catch (e) {
-    console.log('Avaliação: não foi possível contar o registro.', e);
+    console.log('Avaliação: não foi possível verificar.', e);
   }
 }
