@@ -20,7 +20,18 @@ import {
 } from "react-native";
 import { useTheme } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ChevronRight, User, X } from "lucide-react-native";
+import {
+  ArrowLeftRight,
+  Ban,
+  ChevronRight,
+  LogOut,
+  Settings,
+  ShoppingCart,
+  TrendingUp,
+  User,
+  Users,
+  X,
+} from "lucide-react-native";
 import { useAuth } from "../context/AuthContext";
 import { useAppAlert } from "../context/AlertContext";
 import AppText from "./AppText";
@@ -32,6 +43,15 @@ const ROLE_LABELS = {
   tesoureiro: "Tesoureiro",
   fiscal: "Conselheiro Fiscal",
 };
+
+// Cores dos ícones — a mesma paleta já usada no Caixa e no Histórico
+// (violeta do Pix, laranja do "Depois", âmbar e vermelho). Só um toque
+// de cor para o menu não ficar todo preto e branco; Configurações fica
+// neutra para não virar arco-íris.
+const ICON_VIOLET = "#7C3AED";
+const ICON_ORANGE = "#EA580C";
+const ICON_AMBER = "#F59E0B";
+const ICON_RED = "#EF4444";
 
 export default function DrawerContent({ navigation }) {
   const { colors } = useTheme();
@@ -71,7 +91,8 @@ export default function DrawerContent({ navigation }) {
   const text = colors.text;
   const muted = colors.muted;
   const placeholder = colors.muted;
-  const bg = colors.background;
+  // Fundo branco (card), sem o cinza do fundo geral do app.
+  const bg = colors.card;
   const border = colors.border;
 
   // Fecha o Drawer e abre a rota no Stack. Fechar antes de navegar
@@ -160,12 +181,13 @@ export default function DrawerContent({ navigation }) {
         </View>
 
         <View style={styles.listContainer}>
-          <View style={[styles.card, { backgroundColor: colors.soft }]}>
+          <View style={styles.card}>
             <TouchableOpacity
               style={styles.row}
               onPress={() => navigateFromMenu("Projecao")}
               activeOpacity={0.6}
             >
+              <TrendingUp size={20} color={colors.brand} strokeWidth={1.75} />
               <AppText
                 variant="medium"
                 style={[styles.rowTitle, { color: text }]}
@@ -185,6 +207,7 @@ export default function DrawerContent({ navigation }) {
                   onPress={openCashRegister}
                   activeOpacity={0.6}
                 >
+                  <ShoppingCart size={20} color={colors.income} strokeWidth={1.75} />
                   <AppText
                     variant="medium"
                     style={[styles.rowTitle, { color: text }]}
@@ -197,13 +220,14 @@ export default function DrawerContent({ navigation }) {
             )}
           </View>
 
-          <View style={[styles.card, { backgroundColor: colors.soft }]}>
+          <View style={styles.card}>
             {multipleChurches && (
               <TouchableOpacity
                 style={styles.row}
                 onPress={() => navigateFromMenu("TrocarIgreja")}
                 activeOpacity={0.6}
               >
+                <ArrowLeftRight size={20} color={ICON_VIOLET} strokeWidth={1.75} />
                 <AppText
                   variant="medium"
                   style={[styles.rowTitle, { color: text }]}
@@ -226,6 +250,7 @@ export default function DrawerContent({ navigation }) {
                 onPress={() => navigateFromMenu("Membros")}
                 activeOpacity={0.6}
               >
+                <Users size={20} color={ICON_ORANGE} strokeWidth={1.75} />
                 <AppText
                   variant="medium"
                   style={[styles.rowTitle, { color: text }]}
@@ -247,6 +272,7 @@ export default function DrawerContent({ navigation }) {
               onPress={() => navigateFromMenu("Configuracoes")}
               activeOpacity={0.6}
             >
+              <Settings size={20} color={text} strokeWidth={1.75} />
               <AppText
                 variant="medium"
                 style={[styles.rowTitle, { color: text }]}
@@ -258,12 +284,13 @@ export default function DrawerContent({ navigation }) {
           </View>
 
           {showRemoveAds && (
-            <View style={[styles.card, { backgroundColor: colors.soft }]}>
+            <View style={styles.card}>
               <TouchableOpacity
                 style={styles.row}
                 onPress={() => navigateFromMenu("Paywall")}
                 activeOpacity={0.6}
               >
+                <Ban size={20} color={ICON_AMBER} strokeWidth={1.75} />
                 <AppText
                   variant="medium"
                   style={[styles.rowTitle, { color: text }]}
@@ -275,12 +302,13 @@ export default function DrawerContent({ navigation }) {
             </View>
           )}
 
-          <View style={[styles.card, { backgroundColor: colors.soft }]}>
+          <View style={styles.card}>
             <TouchableOpacity
               style={styles.row}
               onPress={handleLogout}
               activeOpacity={0.6}
             >
+              <LogOut size={20} color={ICON_RED} strokeWidth={1.75} />
               <AppText
                 variant="medium"
                 style={[styles.rowTitle, { color: text }]}
@@ -356,9 +384,9 @@ const styles = StyleSheet.create({
   listContainer: {
     paddingHorizontal: 16,
   },
+  // Sem fundo cinza: o grupo é só as linhas no branco, com o
+  // listContainer dando os 16px da lateral.
   card: {
-    borderRadius: 16,
-    paddingHorizontal: 16,
     paddingVertical: 6,
     marginBottom: 12,
   },
