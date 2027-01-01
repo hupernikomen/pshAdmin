@@ -44,14 +44,6 @@ const ROLE_LABELS = {
   fiscal: "Conselheiro Fiscal",
 };
 
-// Cores dos ícones — a mesma paleta já usada no Caixa e no Histórico
-// (violeta do Pix, laranja do "Depois", âmbar e vermelho). Só um toque
-// de cor para o menu não ficar todo preto e branco; Configurações fica
-// neutra para não virar arco-íris.
-const ICON_VIOLET = "#7C3AED";
-const ICON_ORANGE = "#EA580C";
-const ICON_AMBER = "#F59E0B";
-const ICON_RED = "#EF4444";
 
 export default function DrawerContent({ navigation }) {
   const { colors } = useTheme();
@@ -187,7 +179,7 @@ export default function DrawerContent({ navigation }) {
               onPress={() => navigateFromMenu("Projecao")}
               activeOpacity={0.6}
             >
-              <TrendingUp size={20} color={colors.brand} strokeWidth={1.75} />
+              <TrendingUp size={20} color={text} strokeWidth={1.75} />
               <AppText
                 variant="medium"
                 style={[styles.rowTitle, { color: text }]}
@@ -205,7 +197,7 @@ export default function DrawerContent({ navigation }) {
                   onPress={openCashRegister}
                   activeOpacity={0.6}
                 >
-                  <ShoppingCart size={20} color={colors.income} strokeWidth={1.75} />
+                  <ShoppingCart size={20} color={text} strokeWidth={1.75} />
                   <AppText
                     variant="medium"
                     style={[styles.rowTitle, { color: text }]}
@@ -225,7 +217,7 @@ export default function DrawerContent({ navigation }) {
                 onPress={() => navigateFromMenu("TrocarIgreja")}
                 activeOpacity={0.6}
               >
-                <ArrowLeftRight size={20} color={ICON_VIOLET} strokeWidth={1.75} />
+                <ArrowLeftRight size={20} color={text} strokeWidth={1.75} />
                 <AppText
                   variant="medium"
                   style={[styles.rowTitle, { color: text }]}
@@ -244,7 +236,7 @@ export default function DrawerContent({ navigation }) {
                 onPress={() => navigateFromMenu("Membros")}
                 activeOpacity={0.6}
               >
-                <Users size={20} color={ICON_ORANGE} strokeWidth={1.75} />
+                <Users size={20} color={text} strokeWidth={1.75} />
                 <AppText
                   variant="medium"
                   style={[styles.rowTitle, { color: text }]}
@@ -279,7 +271,7 @@ export default function DrawerContent({ navigation }) {
                 onPress={() => navigateFromMenu("Paywall")}
                 activeOpacity={0.6}
               >
-                <Ban size={20} color={ICON_AMBER} strokeWidth={1.75} />
+                <Ban size={20} color={text} strokeWidth={1.75} />
                 <AppText
                   variant="medium"
                   style={[styles.rowTitle, { color: text }]}
@@ -297,7 +289,7 @@ export default function DrawerContent({ navigation }) {
               onPress={handleLogout}
               activeOpacity={0.6}
             >
-              <LogOut size={20} color={ICON_RED} strokeWidth={1.75} />
+              <LogOut size={20} color={text} strokeWidth={1.75} />
               <AppText
                 variant="medium"
                 style={[styles.rowTitle, { color: text }]}
