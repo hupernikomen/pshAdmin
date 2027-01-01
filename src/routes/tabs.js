@@ -18,6 +18,10 @@ export default function Tabs() {
       initialRouteName="Home"
       tabBar={(props) => <TabBar {...props} />}
       screenOptions={{
+        // Abas sob demanda: só a Home monta na abertura; Histórico e
+        // Relatório montam na primeira visita. (Já é o padrão do
+        // React Navigation 7, mas fica explícito aqui.)
+        lazy: true,
         headerStyle: {
           backgroundColor: colors.background,
         },
