@@ -229,6 +229,13 @@ async function apagarColecaoPorIgreja(nomeColecao, igrejaId) {
 // documento dela, devolve `jaExcluida: true` sem apagar nada e sem
 // gravar outra auditoria. Se uma execução anterior parou no meio, a
 // próxima retoma e apaga o que restou.
+// Código de erro quando a exclusão é recusada porque a igreja já
+// pagou o Premium (R$ 14,90). A rotina única de exclusão lança este
+// erro e os três caminhos que apagam igreja (endpoint manual, painel
+// e varredura de exclusão agendada) o reconhecem para responder do
+// jeito certo em cada um.
+const ERRO_IGREJA_PREMIUM = "IGREJA_PREMIUM_NAO_PODE_SER_EXCLUIDA";
+
 async function excluirIgrejaCompleta(igrejaId, { solicitadoPor = null, motivo = "manual" } = {}) {
   if (!igrejaId) {
     throw new Error("Igreja não identificada.");
@@ -240,6 +247,14 @@ async function excluirIgrejaCompleta(igrejaId, { solicitadoPor = null, motivo = 
   const nomeIgreja = igrejaExiste
     ? String(igrejaSnap.data()?.nome || "Igreja")
     : null;
+
+  // Igreja Premium (pagou R$ 14,90) não pode ser excluída por ninguém —
+  // nem admin da igreja, nem desenvolvedor. A trava fica aqui, na
+  // rotina única de exclusão, para nenhum caminho (manual, painel ou
+  // exclusão agendada) conseguir apagar uma igreja que já pagou.
+  if (igrejaExiste && igrejaSnap.data()?.isPremium === true) {
+    throw new Error(ERRO_IGREJA_PREMIUM);
+  }
 
   const contagemPorColecao = {};
   let totalExcluidos = 0;
@@ -839,9 +854,24 @@ exports.limpezaIgrejasExcluidas = onSchedule(
             motivo: "exclusao_agendada_vencida",
           });
         } catch (error) {
-          // Não interrompe a varredura: a igreja fica para a próxima
-          // execução diária (o prazo continua vencido).
-          console.error(`Erro ao excluir igreja ${d.id} na limpeza:`, error);
+          if (error?.message === ERRO_IGREJA_PREMIUM) {
+            // A igreja virou Premium depois de agendar a exclusão:
+            // cancela o agendamento para a varredura não tentar de
+            // novo todo dia. A igreja fica — só o agendamento some.
+            try {
+              await db.collection("igrejas").doc(d.id).update({
+                exclusaoPrevistaEm: null,
+                exclusaoSolicitadaPor: null,
+              });
+              console.log(`limpezaIgrejasExcluidas: igreja ${d.id} é Premium — agendamento de exclusão cancelado.`);
+            } catch (e) {
+              console.error(`limpezaIgrejasExcluidas: não consegui cancelar o agendamento da igreja Premium ${d.id}:`, e);
+            }
+          } else {
+            // Não interrompe a varredura: a igreja fica para a próxima
+            // execução diária (o prazo continua vencido).
+            console.error(`Erro ao excluir igreja ${d.id} na limpeza:`, error);
+          }
         }
       }
     }
@@ -925,6 +955,10 @@ exports.excluirIgreja = onRequest(async (req, res) => {
       contagemPorColecao: resultado.contagemPorColecao,
     });
   } catch (error) {
+    if (error?.message === ERRO_IGREJA_PREMIUM) {
+      console.warn(`excluirIgreja: igreja ${igrejaId} é Premium e não pode ser excluída.`);
+      return res.status(403).json({ erro: "Esta igreja já pagou o Premium e não pode ser excluída." });
+    }
     console.error(`Erro ao excluir igreja ${igrejaId}:`, error);
     return res.status(500).json({ erro: "Não foi possível excluir a igreja." });
   }
