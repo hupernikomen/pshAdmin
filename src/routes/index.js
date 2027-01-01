@@ -21,6 +21,7 @@ import PaywallScreen from "../screens/PaywallScreen";
 import PixPaymentScreen from "../screens/PixPaymentScreen";
 import Sales from "../screens/Sales";
 import FixedExpenses from "../screens/FixedExpenses"
+import ChurchOnboarding from "../screens/ChurchOnboarding";
 
 const Stack = createNativeStackNavigator();
 
@@ -83,6 +84,14 @@ export default function Routes() {
             <Stack.Screen
               name="Drawer"
               component={Drawer}
+              options={{ headerShown: false }}
+            />
+
+            {/* Entrada de criação de igreja em 4 telas (primeiro acesso,
+                sem igreja). Home redireciona para cá quando não há igreja. */}
+            <Stack.Screen
+              name="CriarIgreja"
+              component={ChurchOnboarding}
               options={{ headerShown: false }}
             />
 

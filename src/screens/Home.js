@@ -189,12 +189,14 @@ export default function Home() {
   const muted = colors.muted;
   const bg = colors.background;
 
+  // Sem igreja: vai para a entrada de criação em 4 telas (boas-vindas,
+  // nome, saldo inicial e criando), não para Configurações.
   useEffect(() => {
     if (!noChurch) return;
     if (typeof navigation.replace === "function") {
-      navigation.replace("Configuracoes");
+      navigation.replace("CriarIgreja");
     } else {
-      navigation.navigate("Configuracoes");
+      navigation.navigate("CriarIgreja");
     }
   }, [noChurch, navigation]);
 
