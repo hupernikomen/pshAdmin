@@ -50,6 +50,7 @@ import { projectionHorizonMonths } from "../domain/futureExpensesRules";
 
 import { useFinancial } from "../context/FinancialContext";
 import { useChurch } from "../context/ChurchContext";
+import { verificarAvaliacaoAoEntrar } from "../utils/appReview";
 
 import { incomeInMonth, expensesInMonth } from "../services/homeService";
 import { buildPayablesItems, canSettleInstallment } from "../domain/accountsRules";
@@ -196,6 +197,16 @@ export default function Home() {
       navigation.navigate("Configuracoes");
     }
   }, [noChurch, navigation]);
+
+  // Avaliação na Play Store: ao entrar no app, se a igreja já tem
+  // registros suficientes, pede a avaliação (uma única vez por membro).
+  // A contagem é da igreja (`financeData` = todos os registros dela),
+  // não do aparelho.
+  useEffect(() => {
+    if (!financesReady) return;
+    if (!activeChurch?.id) return;
+    verificarAvaliacaoAoEntrar(user?.uid, financeData.length);
+  }, [financesReady, activeChurch?.id, user?.uid, financeData.length]);
 
   useEffect(() => {
     const unsubscribe = navigation.addListener("focus", () => {
