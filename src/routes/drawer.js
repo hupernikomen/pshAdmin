@@ -24,7 +24,7 @@ export default function AppDrawer() {
         // O painel desliza por cima do conteúdo (o padrão do Drawer).
         drawerType: "front",
         drawerStyle: {
-          backgroundColor: colors.background,
+          backgroundColor: colors.card,
           width: "84%",
         },
         // Fundo escurecido atrás do painel, como no Menu antigo.
