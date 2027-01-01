@@ -199,9 +199,7 @@ export default function DrawerContent({ navigation }) {
 
             {canEdit && (
               <>
-                <View
-                  style={[styles.separator, { backgroundColor: border }]}
-                />
+
                 <TouchableOpacity
                   style={styles.row}
                   onPress={openCashRegister}
@@ -238,11 +236,7 @@ export default function DrawerContent({ navigation }) {
               </TouchableOpacity>
             )}
 
-            {multipleChurches && isAdmin && (
-              <View
-                style={[styles.separator, { backgroundColor: border }]}
-              />
-            )}
+   
 
             {isAdmin && (
               <TouchableOpacity
@@ -261,12 +255,7 @@ export default function DrawerContent({ navigation }) {
               </TouchableOpacity>
             )}
 
-            {(multipleChurches || isAdmin) && (
-              <View
-                style={[styles.separator, { backgroundColor: border }]}
-              />
-            )}
-
+    
             <TouchableOpacity
               style={styles.row}
               onPress={() => navigateFromMenu("Configuracoes")}
@@ -393,14 +382,11 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: "row",
     alignItems: "center",
-    paddingVertical: 13,
-    gap: 10,
+    paddingVertical: 14,
+    gap: 14,
   },
   rowTitle: {
     fontSize: 15,
     flex: 1,
-  },
-  separator: {
-    height: StyleSheet.hairlineWidth,
   },
 });
