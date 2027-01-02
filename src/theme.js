@@ -12,7 +12,7 @@ export const AppLightTheme = {
     soft: "#efefefff",
     brand: "#2B77BB",
     negative: "#8C3027",
-    muted: "#747474ff",
+    muted: "#5f5f5fff",
     income: "#26BF87",
   },
 };

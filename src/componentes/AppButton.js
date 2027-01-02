@@ -21,7 +21,7 @@ import { useTheme } from "@react-navigation/native";
 import AppText from "./AppText";
 
 const ALTURA = 52;
-const RAIO = 14;
+const RAIO = 25;
 const OPACIDADE_DESABILITADO = 0.55;
 
 function colorirIcone(elemento, cor) {
@@ -85,7 +85,7 @@ export default function AppButton({
         styles.base,
         {
           backgroundColor: config.backgroundColor,
-          borderWidth: config.borderWidth,
+          // borderWidth: config.borderWidth,
           borderColor: config.borderColor,
         },
         disabled && !loading && { opacity: OPACIDADE_DESABILITADO },
@@ -115,6 +115,7 @@ export default function AppButton({
 
 const styles = StyleSheet.create({
   base: {
+    elevation:5,
     height: ALTURA,
     borderRadius: RAIO,
     flexDirection: "row",

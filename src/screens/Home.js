@@ -752,7 +752,7 @@ export default function Home() {
     () => [
       {
         id: "1",
-        label: "A receber",
+        label: "A Receber",
         sub: "Recebimentos futuros",
         value: formatValueWithoutCurrency(receivableTotal, "+"),
         icon: ArrowDown,
