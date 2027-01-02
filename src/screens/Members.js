@@ -24,6 +24,7 @@ import { useAppAlert } from "../context/AlertContext";
 import Load from "../componentes/Load";
 import SwipeCard from "../componentes/SwipeCard";
 import AppText from "../componentes/AppText";
+import AppButton from "../componentes/AppButton";
 
 // 👈 Importando o novo hook especializado da Igreja
 import { useChurch } from "../context/ChurchContext";
@@ -281,16 +282,12 @@ export default function Members() {
       />
 
       {isAdmin && (
-        <TouchableOpacity
-          style={[styles.fab, { backgroundColor: principal }]}
+        <AppButton
+          title="Cadastrar membro"
           onPress={openNew}
-          activeOpacity={0.85}
-        >
-          <UserRoundPlus size={22} color="#fff" strokeWidth={1.75} />
-          <AppText variant="bold" style={styles.fabText}>
-            Cadastrar membro
-          </AppText>
-        </TouchableOpacity>
+          icon={<UserRoundPlus size={22} strokeWidth={1.75} />}
+          style={styles.fab}
+        />
       )}
 
       {!isAdmin && (
@@ -426,21 +423,12 @@ const styles = StyleSheet.create({
     textAlign: "center",
     marginTop: 40,
   },
+  // Só o posicionamento do botão flutuante; o visual vem do AppButton.
   fab: {
     position: "absolute",
     bottom: 24,
     left: 18,
     right: 18,
-    height: 52,
-    borderRadius: 14,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-  },
-  fabText: {
-    color: "#fff",
-    fontSize: 15,
   },
   footerNote: {
     textAlign: "center",

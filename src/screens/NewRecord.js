@@ -42,6 +42,7 @@ import { useAuth } from "../context/AuthContext";
 import { useAppAlert } from "../context/AlertContext";
 import { MINISTRIES } from "../constants/ministries";
 import AppText from "../componentes/AppText";
+import AppButton from "../componentes/AppButton";
 import AppTextInput from "../componentes/AppTextInput";
 import AppPicker from "../componentes/AppPicker";
 
@@ -1035,15 +1036,11 @@ export default function NewRecord() {
               />
             </View>
 
-            <TouchableOpacity
-              style={[styles.saveButton, { backgroundColor: brand }]}
+            <AppButton
+              title="Salvar"
               onPress={saveRecord}
-              activeOpacity={0.85}
-            >
-              <AppText variant="bold" style={styles.saveText}>
-                Salvar
-              </AppText>
-            </TouchableOpacity>
+              style={{ marginTop: 6 }}
+            />
           </>
         )}
       </ScrollView>
@@ -1100,12 +1097,4 @@ const styles = StyleSheet.create({
   },
   receiptThumbnail: { width: 48, height: 60, borderRadius: 8, backgroundColor: "#eee" },
   receiptActionText: { fontSize: 13 },
-  saveButton: {
-    height: 52,
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
-    marginTop: 6,
-  },
-  saveText: { color: "#fff", fontSize: 16 },
 });

@@ -32,6 +32,7 @@ import { useAppAlert } from "../context/AlertContext";
 import Load from "../componentes/Load";
 import SwipeCard from "../componentes/SwipeCard";
 import AppText from "../componentes/AppText";
+import AppButton from "../componentes/AppButton";
 
 import { parseNumber } from "../utils/financial";
 
@@ -492,21 +493,12 @@ export default function CashBoxes() {
       />
 
       {canEdit && (cashBoxes || []).length > 0 && (
-        <TouchableOpacity
-          style={[
-            styles.fab,
-            {
-              backgroundColor: principal,
-            },
-          ]}
+        <AppButton
+          title="Nova caixinha"
           onPress={openCreate}
-          activeOpacity={0.85}
-        >
-          <Plus size={22} color="#fff" strokeWidth={1.75} />
-          <AppText variant="bold" style={styles.fabText}>
-            Nova caixinha
-          </AppText>
-        </TouchableOpacity>
+          icon={<Plus size={22} strokeWidth={1.75} />}
+          style={styles.fab}
+        />
       )}
 
       <Modal
@@ -765,21 +757,12 @@ const styles = StyleSheet.create({
     color: "#fff",
     fontSize: 14,
   },
+  // Só o posicionamento do botão flutuante; o visual vem do AppButton.
   fab: {
     position: "absolute",
     bottom: 24,
     left: 18,
     right: 18,
-    height: 52,
-    borderRadius: 14,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-  },
-  fabText: {
-    color: "#fff",
-    fontSize: 15,
   },
   overlay: {
     flex: 1,
