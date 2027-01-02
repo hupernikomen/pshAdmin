@@ -260,7 +260,7 @@ export default function ChurchOnboarding({ navigation }) {
             variant="regular"
             style={[styles.descricao, { color: muted }]}
           >
-            Primeiro, precisamos criar a sua igreja. É rapidinho: só o nome
+            Primeiro, precisamos criar a sua igreja. É rapidinho: Apenas nome
             e o saldo inicial.
           </AppText>
         </View>
@@ -271,14 +271,9 @@ export default function ChurchOnboarding({ navigation }) {
             variant="bold"
             style={[styles.titulo, styles.tituloComTopo, { color: text }]}
           >
-            Qual é o nome da sua igreja?
+            Como se chama sua igreja?
           </AppText>
-          <AppText
-            variant="regular"
-            style={[styles.descricao, { color: muted }]}
-          >
-            Esse é o nome que vai aparecer no app.
-          </AppText>
+
           <AppTextInput
             value={nome}
             onChangeText={setNome}
@@ -299,12 +294,7 @@ export default function ChurchOnboarding({ navigation }) {
           >
             Qual é o saldo inicial?
           </AppText>
-          <AppText
-            variant="regular"
-            style={[styles.descricao, { color: muted }]}
-          >
-            Quanto a igreja tem em caixa agora?
-          </AppText>
+
           <View style={[styles.campoSaldo, { backgroundColor: card }]}>
             <AppText
               variant="regular"

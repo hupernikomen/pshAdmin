@@ -99,7 +99,7 @@ export default function CustomTabBar({
               activeOpacity={0.85}
             >
               <TabIcon
-                size={22}
+                size={24}
                 color={isFocused ? "#fff" : inactiveIcon}
                 strokeWidth={isFocused ? 2.25 : 1.75}
               />
