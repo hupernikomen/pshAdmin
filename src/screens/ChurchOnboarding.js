@@ -409,21 +409,25 @@ export default function ChurchOnboarding({ navigation, route }) {
       </ScrollView>
 
       <View style={[styles.footer, { paddingBottom: insets.bottom + 20 }]}>
-        <View style={styles.dots}>
-          {[0, 1, 2, 3].map((i) => (
-            <Pressable
-              key={i}
-              onPress={() => handleDot(i)}
-              hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
-              style={[
-                styles.dot,
-                { backgroundColor: i === step ? brand : border },
-                i === step && styles.dotAtivo,
-              ]}
-              accessibilityLabel={`Ir para a tela ${i + 1}`}
-            />
-          ))}
-        </View>
+        {/* Na última tela (igreja criada) não há para onde navegar,
+            então os dots não aparecem. */}
+        {step !== 3 && (
+          <View style={styles.dots}>
+            {[0, 1, 2, 3].map((i) => (
+              <Pressable
+                key={i}
+                onPress={() => handleDot(i)}
+                hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                style={[
+                  styles.dot,
+                  { backgroundColor: i === step ? brand : border },
+                  i === step && styles.dotAtivo,
+                ]}
+                accessibilityLabel={`Ir para a tela ${i + 1}`}
+              />
+            ))}
+          </View>
+        )}
 
         {step !== 3 || criada ? (
           <TouchableOpacity
