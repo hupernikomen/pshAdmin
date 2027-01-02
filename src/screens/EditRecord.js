@@ -32,6 +32,7 @@ import { Camera, Check, ChevronDown } from "lucide-react-native";
 import { useAppAlert } from "../context/AlertContext";
 import Load from "../componentes/Load";
 import AppText from "../componentes/AppText";
+import AppButton from "../componentes/AppButton";
 // CORREÇÕES 6 e 12 — regras de edição num único lugar (registroEdit.js):
 // `podeEditarRegistro()` é a única trava de tempo (48h, do appConfig) e
 // `estaEntreUltimosEditaveis()` é a única regra dos últimos N registros
@@ -141,9 +142,7 @@ export default function EditRecord() {
   const surface = "#f4f5f7";
   const separator = "#ececec";
   const placeholder = muted;
-  const deleteBorder = "#ffcdd2";
   const deleteTextColor = "#C62828";
-  const deleteBg = card;
 
   useEffect(() => {
     loadData();
@@ -869,36 +868,20 @@ export default function EditRecord() {
           />
         </View>
 
-        <TouchableOpacity
-          style={[
-            styles.saveButton,
-            { backgroundColor: principal },
-            busy && { opacity: 0.7 },
-          ]}
+        <AppButton
+          title={saving ? "Salvando..." : "Salvar alterações"}
           onPress={saveRecord}
           disabled={busy}
-        >
-          <Text style={styles.saveText}>
-            {saving ? "Salvando..." : "Salvar alterações"}
-          </Text>
-        </TouchableOpacity>
+          style={{ marginTop: 10 }}
+        />
 
-        <TouchableOpacity
-          style={[
-            styles.deleteButton,
-            {
-              backgroundColor: deleteBg,
-              borderColor: deleteBorder,
-            },
-            busy && { opacity: 0.7 },
-          ]}
+        <AppButton
+          variant="danger"
+          title={deleting ? "Excluindo..." : "Excluir registro"}
           onPress={confirmDelete}
           disabled={busy}
-        >
-          <Text style={[styles.deleteText, { color: deleteTextColor }]}>
-            {deleting ? "Excluindo..." : "Excluir registro"}
-          </Text>
-        </TouchableOpacity>
+          style={{ marginTop: 10 }}
+        />
       </ScrollView>
 
       <Modal
@@ -1149,30 +1132,6 @@ const styles = StyleSheet.create({
   },
   dateOkText: {
     fontSize: 14,
-    fontFamily: "Inter-Medium",
-  },
-  saveButton: {
-    height: 52,
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
-    marginTop: 10,
-  },
-  saveText: {
-    color: "#fff",
-    fontSize: 16,
-    fontFamily: "Inter-Bold",
-  },
-  deleteButton: {
-    height: 52,
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
-    marginTop: 10,
-    borderWidth: 1,
-  },
-  deleteText: {
-    fontSize: 15,
     fontFamily: "Inter-Medium",
   },
   modalOverlay: {

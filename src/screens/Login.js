@@ -11,7 +11,6 @@ import {
   View,
   Pressable,
   StyleSheet,
-  ActivityIndicator,
   StatusBar,
   KeyboardAvoidingView,
   Keyboard,
@@ -25,6 +24,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Eye, EyeOff, QrCode } from "lucide-react-native";
 import { useAppAlert } from "../context/AlertContext";
 import AppText from "../componentes/AppText";
+import AppButton from "../componentes/AppButton";
 import AppTextInput from "../componentes/AppTextInput";
 import QrReaderModal from "../componentes/QrReaderModal";
 import { validateAndCreateQrSession } from "../services/qrAccessService";
@@ -58,8 +58,6 @@ export default function Login({ onQrSessionCreated }) {
   const line = colors.soft;
   const bg = colors.background;
   const inputBg = colors.card;
-  const altBg = colors.card;
-  const textOnPrimary = "#ffffff";
 
   const [mode, setMode] = useState("entrar"); // "entrar" | "cadastrar"
   const [name, setName] = useState("");
@@ -329,27 +327,13 @@ export default function Login({ onQrSessionCreated }) {
             </Pressable>
           )}
 
-          <Pressable
+          <AppButton
+            title={mode === "cadastrar" ? "Criar conta" : "Entrar"}
             onPress={handleEmailAuth}
             disabled={busy}
-            style={[
-              styles.btnPrimary,
-              { backgroundColor: principal },
-              mode === "cadastrar" && { marginTop: 8 },
-              busy && loadingAction !== "email" && styles.btnDisabled,
-            ]}
-          >
-            {loadingAction === "email" ? (
-              <ActivityIndicator color={textOnPrimary} />
-            ) : (
-              <AppText
-                variant="bold"
-                style={[styles.btnPrimaryText, { color: textOnPrimary }]}
-              >
-                {mode === "cadastrar" ? "Criar conta" : "Entrar"}
-              </AppText>
-            )}
-          </Pressable>
+            loading={loadingAction === "email"}
+            style={mode === "cadastrar" ? { marginTop: 8 } : undefined}
+          />
 
           <View style={styles.dividerRow}>
             <View style={[styles.dividerLine, { backgroundColor: line }]} />
@@ -363,61 +347,29 @@ export default function Login({ onQrSessionCreated }) {
           </View>
 
           <View style={styles.secondaryStack}>
-            <View style={styles.altItem}>
-              <Pressable
-                onPress={handleGoogleAuth}
-                disabled={busy}
-                style={[
-                  styles.btnAlt,
-                  { backgroundColor: altBg },
-                  busy && loadingAction !== "google" && styles.btnDisabled,
-                ]}
-              >
-                {loadingAction === "google" ? (
-                  <ActivityIndicator color={text} />
-                ) : (
-                  <>
-                    <Image
-                      source={require("../../assets/google-logo.png")}
-                      style={styles.googleLogo}
-                      resizeMode="contain"
-                    />
-                    <AppText
-                      variant="medium"
-                      style={[styles.altButtonTitle, { color: text }]}
-                    >
-                      Continuar com Google
-                    </AppText>
-                  </>
-                )}
-              </Pressable>
-            </View>
+            <AppButton
+              variant="secondary"
+              title="Continuar com Google"
+              onPress={handleGoogleAuth}
+              disabled={busy}
+              loading={loadingAction === "google"}
+              icon={
+                <Image
+                  source={require("../../assets/google-logo.png")}
+                  style={styles.googleLogo}
+                  resizeMode="contain"
+                />
+              }
+            />
 
-            <View style={styles.altItem}>
-              <Pressable
-                onPress={() => setQrReaderOpen(true)}
-                disabled={busy}
-                style={[
-                  styles.btnAlt,
-                  { backgroundColor: altBg },
-                  busy && loadingAction !== "qr" && styles.btnDisabled,
-                ]}
-              >
-                {loadingAction === "qr" ? (
-                  <ActivityIndicator color={text} />
-                ) : (
-                  <>
-                    <QrCode size={20} color={text} strokeWidth={1.75} />
-                    <AppText
-                      variant="medium"
-                      style={[styles.altButtonTitle, { color: text }]}
-                    >
-                      Entrar com QR Code
-                    </AppText>
-                  </>
-                )}
-              </Pressable>
-            </View>
+            <AppButton
+              variant="secondary"
+              title="Entrar com QR Code"
+              onPress={() => setQrReaderOpen(true)}
+              disabled={busy}
+              loading={loadingAction === "qr"}
+              icon={<QrCode size={20} strokeWidth={1.75} />}
+            />
           </View>
 
           <View style={styles.footer}>
@@ -490,18 +442,6 @@ const styles = StyleSheet.create({
   forgot: {
     fontSize: 13,
   },
-  btnPrimary: {
-    height: 52,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  btnPrimaryText: {
-    fontSize: 16,
-  },
-  btnDisabled: {
-    opacity: 0.55,
-  },
   dividerRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -518,25 +458,9 @@ const styles = StyleSheet.create({
   secondaryStack: {
     gap: 12,
   },
-  altItem: {
-    gap: 4,
-  },
-  btnAlt: {
-    height: 52,
-    paddingHorizontal: 14,
-    borderRadius: 14,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 10,
-  },
   googleLogo: {
     width: 19,
     height: 19,
-  },
-  altButtonTitle: {
-    fontSize: 15,
-    textAlign: "center",
   },
   footer: {
     marginTop: 24,

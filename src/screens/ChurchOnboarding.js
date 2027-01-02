@@ -23,6 +23,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "@react-navigation/native";
 import { ArrowRight, Check, ChevronLeft } from "lucide-react-native";
 import AppText from "../componentes/AppText";
+import AppButton from "../componentes/AppButton";
 import AppTextInput from "../componentes/AppTextInput";
 import { useAuth } from "../context/AuthContext";
 import { useChurch } from "../context/ChurchContext";
@@ -430,11 +431,10 @@ export default function ChurchOnboarding({ navigation, route }) {
         )}
 
         {step !== 3 || criada ? (
-          <TouchableOpacity
-            style={[
-              styles.botao,
-              { backgroundColor: acaoDesabilitada ? soft : brand },
-            ]}
+          <AppButton
+            title={
+              step === 3 ? "Ver Igreja" : step === 2 ? "Finalizar" : "Próximo"
+            }
             onPress={
               step === 3
                 ? handleVerIgreja
@@ -443,27 +443,8 @@ export default function ChurchOnboarding({ navigation, route }) {
                   : handleProximo
             }
             disabled={acaoDesabilitada}
-            activeOpacity={0.85}
-          >
-            <AppText
-              variant="bold"
-              style={[
-                styles.botaoTexto,
-                { color: acaoDesabilitada ? muted : "#fff" },
-              ]}
-            >
-              {step === 3
-                ? "Ver Igreja"
-                : step === 2
-                  ? "Finalizar"
-                  : "Próximo"}
-            </AppText>
-            <ArrowRight
-              size={18}
-              color={acaoDesabilitada ? muted : "#fff"}
-              strokeWidth={2}
-            />
-          </TouchableOpacity>
+            iconRight={<ArrowRight size={18} strokeWidth={2} />}
+          />
         ) : null}
       </View>
     </KeyboardAvoidingView>
@@ -583,17 +564,5 @@ const styles = StyleSheet.create({
   },
   dotAtivo: {
     width: 24,
-  },
-  botao: {
-    width: "100%",
-    height: 52,
-    borderRadius: 14,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-  },
-  botaoTexto: {
-    fontSize: 16,
   },
 });

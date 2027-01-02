@@ -3,7 +3,6 @@ import {
   View,
   ScrollView,
   StyleSheet,
-  TouchableOpacity,
   ActivityIndicator,
 } from "react-native";
 import { useTheme, useNavigation } from "@react-navigation/native";
@@ -15,6 +14,7 @@ import { APP_CONFIG } from "../constants/appConfig";
 import { checkPixPaymentStatus } from "../services/paywallService";
 import { formatCurrencyBRL } from "../services/sales/salesFormatting";
 import AppText from "../componentes/AppText";
+import AppButton from "../componentes/AppButton";
 
 // CORREÇÃO 4 — liberação de relatórios só no servidor.
 // ------------------------------------------------------
@@ -273,16 +273,12 @@ export default function PixPaymentScreen({ route }) {
         </AppText>
       </View>
 
-      <TouchableOpacity
-        style={[styles.copyButton, { backgroundColor: principal }]}
+      <AppButton
+        title="Copiar código Pix"
         onPress={copyPixCode}
-        activeOpacity={0.85}
-      >
-        <Copy size={18} color="#fff" strokeWidth={1.75} />
-        <AppText variant="bold" style={styles.copyText}>
-          Copiar código Pix
-        </AppText>
-      </TouchableOpacity>
+        icon={<Copy size={18} strokeWidth={1.75} />}
+        style={{ marginTop: 20 }}
+      />
 
       <View style={styles.loadingRow}>
         {approved ? (
@@ -388,20 +384,6 @@ const styles = StyleSheet.create({
   detailValue: {
     fontSize: 13.5,
     textAlign: "right",
-  },
-  copyButton: {
-    width: "100%",
-    height: 52,
-    borderRadius: 14,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    marginTop: 20,
-  },
-  copyText: {
-    color: "#fff",
-    fontSize: 15.5,
   },
   loadingRow: {
     marginTop: 16,
