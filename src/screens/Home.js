@@ -156,6 +156,7 @@ export default function Home() {
     userChurches,
     selectChurch,
     canEditFinances,
+    pendingOnboardingSuccess,
   } = useChurch();
 
   const { user } = useAuth();
@@ -199,6 +200,19 @@ export default function Home() {
       navigation.navigate("CriarIgreja");
     }
   }, [noChurch, navigation]);
+
+  // Igreja recém-criada pelo onboarding: o App desmonta as rotas e
+  // volta para a Home quando a igreja vira ativa, então a tela de
+  // sucesso ("Igreja criada!") não aparece sozinha — a Home
+  // redireciona de volta para o onboarding no modo sucesso.
+  useEffect(() => {
+    if (!pendingOnboardingSuccess) return;
+    if (typeof navigation.replace === "function") {
+      navigation.replace("CriarIgreja", { sucesso: true });
+    } else {
+      navigation.navigate("CriarIgreja", { sucesso: true });
+    }
+  }, [pendingOnboardingSuccess, navigation]);
 
   // Avaliação na Play Store: ao entrar no app, se a igreja já tem
   // registros suficientes, pede a avaliação (uma única vez por membro).
