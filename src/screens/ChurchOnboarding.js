@@ -6,7 +6,7 @@
 // direita. "Desistir" (telas 1, 2 e 3) sai da conta e volta para o login.
 // A criação usa a mesma lógica da tela de Configurações sem igreja:
 // `createChurch(nome)` + `saveInitialBalanceConfig` para o saldo inicial.
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Dimensions,
@@ -35,13 +35,21 @@ import { saveInitialBalanceConfig } from "../services/settingsService";
 const LOAD_MIN_MS = 3000;
 const NOME_MAX_LENGTH = 25;
 
-export default function ChurchOnboarding({ navigation }) {
+export default function ChurchOnboarding({ navigation, route }) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const { uid, logout } = useAuth();
-  const { createChurch } = useChurch();
+  const { createChurch, pendingOnboardingSuccess, clearPendingOnboardingSuccess } =
+    useChurch();
   const { fetchMovementHistory, fetchFinancialSummary } = useFinancial();
   const { showAlert } = useAppAlert();
+
+  // Modo sucesso: a Home redireciona para cá depois que a igreja é
+  // criada (o App desmonta as rotas e volta para a Home quando a
+  // igreja vira ativa, então a tela de sucesso não sobrevive à
+  // criação). Nesse modo já começa na tela 4, com o load até
+  // completar 3 segundos desde a criação, e depois "Igreja criada!".
+  const sucessoInicial = route?.params?.sucesso === true;
 
   const brand = colors.brand || colors.primary;
   const text = colors.text;
@@ -51,7 +59,7 @@ export default function ChurchOnboarding({ navigation }) {
   const soft = colors.soft;
   const income = colors.income;
 
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState(sucessoInicial ? 3 : 0);
   const [nome, setNome] = useState("");
   const [saldo, setSaldo] = useState("");
   const [criada, setCriada] = useState(false);
@@ -63,6 +71,25 @@ export default function ChurchOnboarding({ navigation }) {
   const scrollRef = useRef(null);
   const creatingRef = useRef(false);
   const createdIdRef = useRef(null);
+
+  // Modo sucesso: já começa na tela 4 e garante o load de 3 segundos
+  // desde a criação antes de mostrar "Igreja criada!".
+  useEffect(() => {
+    if (!sucessoInicial) return;
+    scrollRef.current?.scrollTo({
+      x: 3 * pageWidth,
+      y: 0,
+      animated: false,
+    });
+    const criadoEm = pendingOnboardingSuccess?.criadoEm || Date.now();
+    const restante = LOAD_MIN_MS - (Date.now() - criadoEm);
+    if (restante <= 0) {
+      setCriada(true);
+      return;
+    }
+    const t = setTimeout(() => setCriada(true), restante);
+    return () => clearTimeout(t);
+  }, [sucessoInicial, pageWidth, pendingOnboardingSuccess]);
 
   const nomeLimpo = String(nome || "").trim();
   const podeAvancarNome = nomeLimpo.length > 0;
@@ -79,6 +106,11 @@ export default function ChurchOnboarding({ navigation }) {
   // Cria a igreja de verdade (só entra na tela 4 pelo "Finalizar").
   // Garante no mínimo 3 segundos de load antes de mostrar o sucesso.
   async function iniciarCriacao() {
+    if (sucessoInicial) {
+      // Modo sucesso: a igreja já foi criada, só mostra o sucesso.
+      setCriada(true);
+      return;
+    }
     if (creatingRef.current) {
       // Já criou (ou está criando): só mostra o sucesso, sem criar de novo.
       if (createdIdRef.current) setCriada(true);
@@ -88,7 +120,9 @@ export default function ChurchOnboarding({ navigation }) {
     setCriando(true);
     const inicio = Date.now();
     try {
-      const newChurchId = await createChurch(nomeLimpo);
+      const newChurchId = await createChurch(nomeLimpo, {
+        fromOnboarding: true,
+      });
       createdIdRef.current = newChurchId;
 
       const balanceText = String(saldo || "").trim();
@@ -165,6 +199,7 @@ export default function ChurchOnboarding({ navigation }) {
   }
 
   function handleDot(destino) {
+    if (sucessoInicial) return; // modo sucesso: a igreja já foi criada
     if (criada || criando) return;
     if (destino === step) return;
     if (destino === 3) return; // a tela 4 só entra pelo "Finalizar"
@@ -198,6 +233,7 @@ export default function ChurchOnboarding({ navigation }) {
   }
 
   function handleVerIgreja() {
+    clearPendingOnboardingSuccess?.();
     if (typeof navigation.replace === "function") {
       navigation.replace("Drawer");
     } else {
@@ -243,6 +279,10 @@ export default function ChurchOnboarding({ navigation }) {
         scrollEnabled={false}
         showsHorizontalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
+        contentOffset={{
+          x: sucessoInicial ? 3 * Dimensions.get("window").width : 0,
+          y: 0,
+        }}
         onLayout={(e) => setPageWidth(e.nativeEvent.layout.width)}
         style={styles.pager}
       >

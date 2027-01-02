@@ -102,6 +102,20 @@ export function ChurchProvider({ children }) {
   const [churchesReady, setChurchesReady] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
 
+  // Igreja recém-criada pelo onboarding, aguardando a tela de sucesso
+  // ("Igreja criada!"). O App desmonta as rotas e volta para a Home
+  // quando a igreja vira ativa (o `financesReady` cai e o `Load`
+  // aparece), então a tela de sucesso não sobrevive à criação: a Home
+  // lê este sinal e redireciona de volta para o onboarding no modo
+  // sucesso. Só existe em memória (some ao fechar o app) e só é
+  // marcado quando a criação vem do onboarding.
+  const [pendingOnboardingSuccess, setPendingOnboardingSuccess] =
+    useState(null);
+
+  function clearPendingOnboardingSuccess() {
+    setPendingOnboardingSuccess(null);
+  }
+
   function getUserId() {
     return uid || user?.uid || null;
   }
@@ -372,7 +386,7 @@ export function ChurchProvider({ children }) {
     }
   }
 
-  async function createChurch(name) {
+  async function createChurch(name, opts = {}) {
     const userId = getUserId();
     const email = getEmail();
     if (!userId || !email) {
@@ -441,6 +455,15 @@ export function ChurchProvider({ children }) {
     setActiveChurch(buildActiveChurch(newChurch, newChurch));
     await AsyncStorage.setItem(ACTIVE_CHURCH_KEY, churchRef.id);
 
+    // Criação pelo onboarding: marca para a Home redirecionar para a
+    // tela de sucesso ("Igreja criada!") depois que as rotas remontam.
+    if (opts.fromOnboarding) {
+      setPendingOnboardingSuccess({
+        igrejaId: churchRef.id,
+        criadoEm: Date.now(),
+      });
+    }
+
     return churchRef.id;
   }
 
@@ -474,6 +497,8 @@ export function ChurchProvider({ children }) {
         activeChurch,
         churchesReady,
         isOffline,
+        pendingOnboardingSuccess,
+        clearPendingOnboardingSuccess,
         loadUserChurches,
         selectChurch,
         createChurch,
