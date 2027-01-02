@@ -4,6 +4,7 @@ import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "@react-navigation/native";
 import { useAuth } from "../context/AuthContext";
+import { useChurch } from "../context/ChurchContext";
 import AppText from "../componentes/AppText";
 
 import Drawer from "./drawer";
@@ -35,6 +36,14 @@ export default function Routes() {
     isQrSessionActive,
     signOutQrSession,
   } = useAuth();
+  // Igreja recém-criada pelo onboarding: quando as rotas remontam
+  // depois que a igreja vira ativa, o Stack já nasce direto na tela
+  // de sucesso ("Igreja criada!") em vez de nascer na Home — a Home
+  // aparecia por alguns milissegundos antes do redirecionamento dela.
+  // (Só vale fora da sessão QR: lá só existe a tela do Caixa.)
+  const { pendingOnboardingSuccess } = useChurch();
+  const comecarNoSucesso =
+    !isQrSessionActive && Boolean(pendingOnboardingSuccess);
 
   const brand = colors.brand || colors.primary;
 
@@ -63,6 +72,7 @@ export default function Routes() {
       }}
     >
       <Stack.Navigator
+        initialRouteName={comecarNoSucesso ? "CriarIgreja" : undefined}
         screenOptions={{
           headerStyle: {
             backgroundColor: colors.background,
@@ -93,6 +103,7 @@ export default function Routes() {
               name="CriarIgreja"
               component={ChurchOnboarding}
               options={{ headerShown: false }}
+              initialParams={comecarNoSucesso ? { sucesso: true } : undefined}
             />
 
             <Stack.Screen
