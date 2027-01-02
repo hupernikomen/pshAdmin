@@ -57,7 +57,7 @@ export default function ChurchOnboarding({ navigation, route }) {
   const card = colors.card;
   const border = colors.border;
   const soft = colors.soft;
-  const income = colors.income;
+  const income = colors.brand;
 
   const [step, setStep] = useState(sucessoInicial ? 3 : 0);
   const [nome, setNome] = useState("");
